@@ -1,0 +1,60 @@
+import { supabase } from './supabase';
+
+// App notifications (Web Push) for this device: phone or laptop.
+// iPhone: works only in the app added to the Home Screen (Safari → Share → «На экран Домой»).
+
+export type PushState = 'unsupported' | 'need-install' | 'blocked' | 'off' | 'on';
+
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+
+async function registration() {
+  return (await navigator.serviceWorker.getRegistration()) ??
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
+}
+
+export async function pushState(): Promise<PushState> {
+  if (isIos() && !isStandalone()) return 'need-install';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'denied') return 'blocked';
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  return sub && Notification.permission === 'granted' ? 'on' : 'off';
+}
+
+function keyBytes(b64: string) {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+
+/** Must run from a tap/click. Asks permission, subscribes, saves the device, sends a test. */
+export async function enablePush(): Promise<void> {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Уведомления не разрешены в браузере');
+  const reg = await registration();
+  await navigator.serviceWorker.ready;
+  const { data, error } = await supabase.functions.invoke('push', { body: { action: 'key' } });
+  if (error || !data?.publicKey) throw new Error('Сервер уведомлений недоступен');
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(data.publicKey) });
+  const j = sub.toJSON();
+  const device = `${isIos() ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android' : /mac/i.test(navigator.userAgent) ? 'Mac' : 'Компьютер'}${isStandalone() ? ' (приложение)' : ''}`;
+  const { error: e2 } = await supabase.from('push_subscriptions').upsert({
+    endpoint: j.endpoint, p256dh: j.keys?.p256dh, auth: j.keys?.auth, device,
+  }, { onConflict: 'endpoint' });
+  if (e2) throw new Error('Не удалось сохранить устройство: ' + e2.message);
+  await supabase.functions.invoke('push', { body: { action: 'test' } });
+}
+
+export async function disablePush(): Promise<void> {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return;
+  await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+  await sub.unsubscribe();
+}
+
+export async function testPush(): Promise<void> {
+  await supabase.functions.invoke('push', { body: { action: 'test' } });
+}

@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell } from 'lucide-react';
 import { getCredentials, saveCredentials, getAssistantCredentials, saveAssistantCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
 import type { DeviceMode } from '../App';
+import { pushState, enablePush, disablePush, testPush, type PushState } from '../lib/push';
 
 interface Props {
   onLogout: () => void;
@@ -18,6 +19,18 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
   const [showPw, setShowPw] = useState(false);
   const [showNewPw, setShowNewPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [push, setPush] = useState<PushState | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
+  useEffect(() => { void pushState().then(setPush); }, []);
+  async function togglePush() {
+    setPushBusy(true); setPushMsg('');
+    try {
+      if (push === 'on') { await disablePush(); setPushMsg('Выключено на этом устройстве'); }
+      else { await enablePush(); setPushMsg('Готово — пришло тестовое уведомление'); }
+    } catch (e) { setPushMsg(e instanceof Error ? e.message : String(e)); }
+    setPush(await pushState()); setPushBusy(false);
+  }
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -166,7 +179,35 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
           <h2 className="text-[26px] font-semibold leading-none tracking-[-0.025em] text-zinc-900">Настройки</h2>
           <p className="mt-1.5 text-[13px] text-zinc-500">Управление аккаунтом</p>
 
-          <div className={`mt-6 overflow-hidden rounded-[18px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]`}>
+          <div className="mt-6 overflow-hidden rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]">
+            <div className="flex items-center gap-3.5">
+              <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[9px] bg-accent-600 text-white"><Bell size={16} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14.5px] font-medium text-zinc-900">Уведомления на этом устройстве</p>
+                <p className="text-[12.5px] text-zinc-500">
+                  {push === 'on' ? 'Включены · «Напомнить» и сроки «Кто даст», с 9:00'
+                    : push === 'need-install' ? 'На iPhone: Поделиться → «На экран Домой», затем откройте приложение RT'
+                    : push === 'blocked' ? 'Запрещены в настройках браузера — разрешите для этого сайта'
+                    : push === 'unsupported' ? 'Этот браузер не умеет уведомления'
+                    : 'Напоминания придут на телефон или ноутбук'}
+                </p>
+              </div>
+              {(push === 'on' || push === 'off') && (
+                <button onClick={() => void togglePush()} disabled={pushBusy}
+                  className={`h-8 flex-shrink-0 rounded-lg px-3 text-[13px] font-semibold transition-colors disabled:opacity-50 ${push === 'on' ? 'border border-zinc-200 text-zinc-600 hover:bg-zinc-50' : 'bg-zinc-900 text-white hover:bg-zinc-800'}`}>
+                  {pushBusy ? '…' : push === 'on' ? 'Выключить' : 'Включить'}
+                </button>
+              )}
+            </div>
+            {(pushMsg || push === 'on') && (
+              <div className="mt-2 flex items-center gap-3 pl-[46px] text-[12px]">
+                {pushMsg && <span className="text-zinc-500">{pushMsg}</span>}
+                {push === 'on' && <button onClick={() => void testPush()} className="font-medium text-accent-600 hover:underline">Проверить</button>}
+              </div>
+            )}
+          </div>
+
+          <div className={`mt-5 overflow-hidden rounded-[18px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]`}>
             {menuItems.map((item, i) => (
               <button key={i} onClick={item.onClick}
                 className="group flex w-full items-center gap-3.5 pl-4 text-left transition-colors hover:bg-zinc-50">

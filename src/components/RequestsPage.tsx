@@ -71,7 +71,7 @@ const MARK_ICON: Record<Exclude<CheckKey, 'check_archived'>, typeof CreditCard> 
   check_marked: Flag,
 };
 
-// Telegram reminder on the «Напомнить» date (Supabase job reminders.run, 9:00 Dubai, daily until moved):
+// App notification on the «Напомнить» date (Supabase job rt-push → push function, 9:00 Dubai, daily until moved):
 // the text depends on where the request is.
 const REMIND_TEXT: Record<string, string> = {
   recieved: 'дай обратную связь клиенту',
@@ -837,7 +837,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-[12.5px] font-medium text-zinc-600">Напомнить в Telegram <span className="font-normal text-zinc-400">— необязательно</span></label>
+                <label className="mb-1.5 block text-[12.5px] font-medium text-zinc-600">Напомнить <span className="font-normal text-zinc-400">— необязательно</span></label>
                 <div className="flex items-center gap-1.5">
                   {[{ l: '1 день', d: 1 }, { l: '3 дня', d: 3 }, { l: '7 дней', d: 7 }].map(o => (
                     <button key={o.l} type="button" onClick={() => setNewDue(addDays(o.d))}
@@ -1279,7 +1279,7 @@ function KanbanColumn({
                           <span className="pt-1.5 text-[11.5px] text-zinc-400">или дата:</span>
                           <DateButton value={request.due} onPick={day => { void onUpdateRequest(request.id, { due: day }); onSetDueEditId(null); }} />
                         </div>
-                        {remindText && <p className="w-full text-[11px] leading-snug text-zinc-400">Telegram в 9:00 в этот день: «{remindText}»</p>}
+                        {remindText && <p className="w-full text-[11px] leading-snug text-zinc-400">Уведомление в 9:00 в этот день: «{remindText}»</p>}
                       </div>
                     ) : colorPickerId === request.id ? (
                       <div className="mt-1.5 flex items-center gap-1.5">
@@ -1329,7 +1329,7 @@ function KanbanColumn({
                     {((request.due && dueEditId !== request.id) || !!request.files) && (
                       <div className="mt-1 flex items-center gap-1.5">
                         {request.due && dueEditId !== request.id && (
-                          <button type="button" onClick={() => onSetDueEditId(request.id)} title={`Напоминание в Telegram: «${remindText}» — нажмите, чтобы изменить`}
+                          <button type="button" onClick={() => onSetDueEditId(request.id)} title={`Уведомление: «${remindText}» — нажмите, чтобы изменить`}
                             className={`inline-flex items-center gap-1 rounded px-1.5 py-px text-[11px] font-medium tabular-nums ${
                               !dueActive ? 'bg-zinc-100 text-zinc-500'
                               : dueState === 'over' ? 'bg-red-50 text-red-600'

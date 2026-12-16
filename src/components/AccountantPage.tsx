@@ -40,8 +40,8 @@ const todayISO = () => {
 // Lines inside a group keep the list in merged_children[i].debtors; a top-level row
 // keeps it at the end of its notes after DEBTORS_MARK (no database change needed).
 // When a line has such a list, «Должны дать» = the sum of the list.
-// due: the day the person promised to give (YYYY-MM-DD). On that day (9:00 Dubai) Supabase sends a
-// Telegram reminder, then once a day until «Оплатил» is ticked or the date is moved.
+// due: the day the person promised to give (YYYY-MM-DD). On that day (9:00 Dubai) Supabase sends an
+// app notification, then once a day until «Оплатил» is ticked or the date is moved.
 interface Debtor { amount: number; who: string; paid?: boolean; since?: string; due?: string }
 const DEBTORS_MARK = '\n⟦кто даст⟧';
 // «На картах»: money on cards, shown apart and NOT counted in «Сумма в наличии».
