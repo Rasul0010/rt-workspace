@@ -15,7 +15,24 @@ const cors = {
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-type Sub = { endpoint: string; p256dh: string; auth: string };
+type Sub = { endpoint: string; p256dh: string; auth: string; user_id?: string };
+type Item = { k: string; kind: string; target: string | null; owner: string; title: string; body: string };
+
+/** Devices grouped by section (admin / assistant), from app_users roles. */
+async function subsByOwner() {
+  const [{ data: subs }, { data: users }] = await Promise.all([
+    db.from('push_subscriptions').select('endpoint, p256dh, auth, user_id'),
+    db.from('app_users').select('user_id, role'),
+  ]);
+  const role = new Map((users ?? []).map(u => [u.user_id as string, u.role as string]));
+  const by = new Map<string, Sub[]>();
+  for (const s of (subs ?? []) as Sub[]) {
+    const r = role.get(s.user_id ?? '') ?? 'admin';
+    by.set(r, [...(by.get(r) ?? []), s]);
+  }
+  return by;
+}
+const openUrl = (kind: string, target: string | null) => target ? `./?open=${kind}:${encodeURIComponent(target)}` : './';
 
 async function keys() {
   const got = await db.from('push_keys').select('public_key, private_key').eq('id', 1).maybeSingle();
@@ -55,19 +72,26 @@ Deno.serve(async req => {
       const { data: u } = await db.auth.getUser(token);
       if (!u?.user) return json({ error: 'not signed in' }, 401);
       const { data: subs } = await db.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', u.user.id);
-      return json({ sent: await send(subs ?? [], { title: 'RT Workspace', body: 'Уведомления включены ✓', tag: 'test' }) });
+      const { data: me } = await db.from('app_users').select('role').eq('user_id', u.user.id).maybeSingle();
+      const msg = { title: 'RT Workspace', body: 'Уведомления включены ✓' };
+      const sent = await send(subs ?? [], { ...msg, tag: 'test', url: './' });
+      await db.from('push_log').insert({ k: 'test', kind: 'test', owner: me?.role ?? 'admin', ...msg, devices: sent });
+      return json({ sent });
     }
 
     if (body.action === 'run') {
       const { data: items, error } = await db.rpc('push_due_items');
       if (error) return json({ error: error.message }, 500);
       if (!items?.length) return json({ items: 0 });
-      const { data: subs } = await db.from('push_subscriptions').select('endpoint, p256dh, auth');
+      const by = await subsByOwner();
       let sent = 0;
-      for (const it of items as { k: string; title: string; body: string }[]) {
-        sent += await send(subs ?? [], { title: it.title, body: it.body, tag: it.k });
+      for (const it of items as Item[]) {
+        const n = await send(by.get(it.owner) ?? [], { title: it.title, body: it.body, tag: it.k, url: openUrl(it.kind, it.target) });
+        sent += n;
+        await db.from('push_log').insert({ k: it.k, kind: it.kind, target: it.target, owner: it.owner, title: it.title, body: it.body, devices: n });
       }
-      await db.rpc('push_mark_sent', { keys: (items as { k: string }[]).map(i => i.k) });
+      await db.rpc('push_mark_sent', { keys: (items as Item[]).map(i => i.k) });
+      await db.from('push_log').delete().lt('sent_at', new Date(Date.now() - 90 * 864e5).toISOString());
       return json({ items: items.length, sent });
     }
     return json({ error: 'unknown action' }, 400);

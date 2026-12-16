@@ -16,11 +16,13 @@ self.addEventListener('push', e => {
   }));
 });
 
+// Tap → the app opens on that exact request / «Кто даст» row.
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    for (const c of list) if (c.url.startsWith(self.registration.scope)) { c.focus(); return c.navigate(url); }
+    const c = list.find(w => w.url.startsWith(self.registration.scope));
+    if (c) { c.postMessage({ type: 'rt-open', url }); return c.focus(); }
     return self.clients.openWindow(url);
   }));
 });

@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Fragment } from 'react';
+import { takeFocus } from '../lib/focus';
 import { DateButton } from './MiniCalendar';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
@@ -365,9 +366,20 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     const now = monthKey(new Date().toISOString());
     const months = [...new Set(rows.filter(e => !isPaidArchive(e)).map(e => e.month))].sort((a, b) => b.localeCompare(a));
     const current = months.includes(now) ? now : (months[0] ?? now);
-    setSelectedMonth(current);
+    const focus = takeFocus('debt'); // from a notification: "<entry id>" or "<entry id>:<line index>"
+    const hit = focus ? rows.find(e => e.id === focus.split(':')[0]) : undefined;
+    setSelectedMonth(hit ? hit.month : current);
+    if (hit) focusDebt.current = focus;
     setLoading(false);
   }
+  const focusDebt = useRef<string | null>(null);
+  useEffect(() => {
+    const f = focusDebt.current;
+    if (!f || loading) return;
+    focusDebt.current = null;
+    const [id, idx] = f.split(':');
+    openDebtors(id, idx === undefined || idx === '' ? null : Number(idx));
+  }, [entries, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const monthEntries = useMemo(() => {
     const rows = entries

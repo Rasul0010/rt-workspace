@@ -4,6 +4,8 @@ import { getAccountantPassword, getDeliveryPassword } from './LoginPage';
 import { supabase } from '../lib/supabase';
 import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib/openProforma';
 import type { DeviceMode } from '../App';
+import NotificationBell from './NotificationBell';
+import { requestFocus, takeOpenFromUrl, parseOpen, type FocusKind } from '../lib/focus';
 import type { Role } from './LoginPage';
 
 // Pages load on first open: the site starts faster.
@@ -159,6 +161,28 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     setShowSettings(false);
   }
 
+  // Notification tap / bell item → that section, opened on the exact item.
+  function openTarget(kind: FocusKind, target: string) {
+    requestFocus(kind, target);
+    const t: Tab = kind === 'request' ? 'requests' : 'accountant';
+    setShowSettings(false);
+    if (t === tab) setRefreshKey(k => k + 1); // remount → the page reads the target
+    else navigate(t);
+  }
+  const openRef = useRef(openTarget);
+  openRef.current = openTarget;
+  useEffect(() => {
+    const first = takeOpenFromUrl();
+    if (first) openRef.current(first.kind, first.target);
+    if (!('serviceWorker' in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      const o = e.data?.type === 'rt-open' ? parseOpen(e.data.url) : null;
+      if (o) openRef.current(o.kind, o.target);
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, []);
+
   function refreshPage() {
     setRefreshKey(k => k + 1);
   }
@@ -221,7 +245,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     return <>
       <DesktopLayout
         role={role} tab={tab} history={history} showSettings={showSettings} stats={stats}
-        navigate={navigate} goBack={goBack} renderPage={renderPage} refreshPage={refreshPage}
+        navigate={navigate} goBack={goBack} renderPage={renderPage} refreshPage={refreshPage} openTarget={openTarget}
         onLogout={onLogout} onChangeDevice={onChangeDevice}
         setShowSettings={setShowSettings}
         tabs={tabs}
@@ -238,7 +262,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   return <>
     <MobileLayout
       role={role} tab={tab} history={history} showSettings={showSettings} stats={stats}
-      navigate={navigate} goBack={goBack} renderPage={renderPage} refreshPage={refreshPage}
+      navigate={navigate} goBack={goBack} renderPage={renderPage} refreshPage={refreshPage} openTarget={openTarget}
       onLogout={onLogout} onChangeDevice={onChangeDevice}
       setShowSettings={setShowSettings}
       tabs={tabs}
@@ -267,6 +291,7 @@ interface LayoutProps {
   onLogout: () => void;
   onChangeDevice: (m: DeviceMode) => void;
   setShowSettings: (v: boolean) => void;
+  openTarget: (kind: FocusKind, target: string) => void;
   tabs: { id: Tab; label: string; icon: (size: number) => React.ReactNode }[];
 }
 
@@ -274,7 +299,7 @@ const HEADER_ICON = 'flex h-9 w-9 items-center justify-center rounded-full text-
 
 // ─── Desktop Layout ──────────────────────────────────────────────────────────
 
-function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshPage, onLogout, onChangeDevice, setShowSettings, tabs }: LayoutProps) {
+function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshPage, onLogout, onChangeDevice, setShowSettings, tabs, openTarget }: LayoutProps) {
   return (
     <div className="min-h-screen bg-zinc-100 flex flex-col">
       {/* Top bar: minimal, horizontal sections */}
@@ -311,6 +336,7 @@ function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshP
             <span className="mr-2 hidden text-[12px] tabular-nums text-zinc-400 xl:inline">
               {new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
             </span>
+            <NotificationBell onOpen={openTarget} />
             {!showSettings && (
               <button onClick={refreshPage} title="Обновить страницу" className={HEADER_ICON}>
                 <RefreshCw size={16} strokeWidth={1.7} />
@@ -351,7 +377,7 @@ function DesktopPageWrapper({ children }: { children: React.ReactNode }) {
 
 // ─── Mobile Layout ───────────────────────────────────────────────────────────
 
-function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBack, renderPage, refreshPage, onLogout, onChangeDevice, setShowSettings, tabs }: LayoutProps) {
+function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBack, renderPage, refreshPage, onLogout, onChangeDevice, setShowSettings, tabs, openTarget }: LayoutProps) {
   if (showSettings) {
     return (
       <div className="min-h-screen bg-zinc-100 flex flex-col max-w-md mx-auto">
@@ -392,6 +418,7 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
             </div>
           </div>
           <div className="flex items-center">
+            <NotificationBell onOpen={openTarget} />
             <button onClick={refreshPage} title="Обновить"
               className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 transition-colors">
               <RefreshCw size={15} strokeWidth={1.75} />

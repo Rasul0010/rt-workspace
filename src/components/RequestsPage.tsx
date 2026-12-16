@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { takeFocus } from '../lib/focus';
 import { DateButton } from './MiniCalendar';
 import { createPortal } from 'react-dom';
 import { SITE_FONTS, getSiteFont, applySiteFont } from '../lib/siteFont';
@@ -251,6 +252,14 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
       .order('created_at', { ascending: false })
       .limit(1000);
     setRequests(((data ?? []) as OrderRequest[]).map(fromDb));
+    const focus = takeFocus('request');
+    if (focus) setTimeout(() => {
+      const el = document.getElementById(`req-card-${focus}`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      el.classList.add('ring-4', 'ring-amber-400');
+      setTimeout(() => el.classList.remove('ring-4', 'ring-amber-400'), 4000);
+    }, 250);
     const ids = [...new Set(((data ?? []) as OrderRequest[]).map(r => r.proforma_id).filter((v): v is string => !!v))];
     if (ids.length) {
       const { data: pf } = await supabase.from('proformas').select('id, number').in('id', ids);
@@ -1102,6 +1111,7 @@ function KanbanColumn({
           return (
             <article
               key={request.id}
+              id={`req-card-${request.id}`}
               draggable
               onDragStart={() => onDragStart(request.id)}
               onDragEnd={onDragEnd}

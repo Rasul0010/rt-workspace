@@ -34,15 +34,35 @@ create or replace function public.push_try_jsonb(t text)
 returns jsonb language plpgsql immutable set search_path = '' as $$
 begin return t::jsonb; exception when others then return null; end $$;
 
-create or replace function public.push_due_items()
-returns table (k text, title text, body text)
-language plpgsql security definer set search_path = '' as $$
+-- History of what was sent (bell in the app). Staff see their own section's items.
+create table if not exists public.push_log (
+  id bigint generated always as identity primary key,
+  k text not null,
+  kind text not null,            -- 'request' | 'debt' | 'test'
+  target text,                   -- request id, or accountant entry id[:child index]
+  owner text not null default 'admin',
+  title text not null,
+  body text not null default '',
+  devices int not null default 0,
+  sent_at timestamptz not null default now()
+);
+create index if not exists push_log_sent_at on public.push_log (sent_at desc);
+alter table public.push_log enable row level security;
+drop policy if exists "staff read own section" on public.push_log;
+create policy "staff read own section" on public.push_log for select to authenticated
+  using (public.is_staff() and owner = public.app_role());
+revoke insert, update, delete on public.push_log from anon, authenticated;
+
+-- Every pending reminder (any date). One place for the texts.
+drop function if exists public.push_due_items();
+create or replace function public.push_items()
+returns table (k text, kind text, target text, owner text, title text, body text, due date)
+language plpgsql stable security definer set search_path = '' as $$
 declare today date := (now() at time zone 'Asia/Dubai')::date;
 begin
-  if extract(hour from now() at time zone 'Asia/Dubai') < 9 then return; end if;
   return query
   with req as (
-    select q.id, q.is_gsn, q.title, q.comment, q.status,
+    select q.id, q.owner, q.is_gsn, q.title, q.comment, q.status,
            substring(q.comment from '⟦due:(\d{4}-\d{2}-\d{2})⟧')::date as due
       from public.requests q
      where not coalesce(q.archived, false)
@@ -50,44 +70,67 @@ begin
        and q.comment not like '%⟦lost:%'
        and not (q.status = 'confirmed' and coalesce(q.check_paid, false))
   ), lines as (
-    select e.id, e.currency, coalesce(nullif(trim(e.description), ''), e.merged_title, '') as line,
+    select e.id, e.owner, null::bigint as idx, e.currency, coalesce(nullif(trim(e.description), ''), e.merged_title, '') as line,
            public.push_try_jsonb(substring(e.notes from position(E'\n⟦кто даст⟧' in e.notes) + length(E'\n⟦кто даст⟧'))) as list
       from public.accountant_entries e
      where position(E'\n⟦кто даст⟧' in coalesce(e.notes, '')) > 0
     union all
-    select e.id, e.currency, coalesce(nullif(trim(ch->>'description'), ''), e.merged_title, ''), ch->'debtors'
-      from public.accountant_entries e, jsonb_array_elements(coalesce(e.merged_children, '[]'::jsonb)) ch
-     where jsonb_typeof(ch->'debtors') = 'array'
+    select e.id, e.owner, ch.n - 1, e.currency, coalesce(nullif(trim(ch.c->>'description'), ''), e.merged_title, ''), ch.c->'debtors'
+      from public.accountant_entries e, jsonb_array_elements(coalesce(e.merged_children, '[]'::jsonb)) with ordinality ch(c, n)
+     where jsonb_typeof(ch.c->'debtors') = 'array'
   ), debt as (
-    select l.id, l.currency, l.line, d->>'who' as who, (d->>'amount')::numeric as amount, (d->>'due')::date as due
+    select l.id, l.owner, l.idx, l.currency, l.line, d->>'who' as who, (d->>'amount')::numeric as amount, (d->>'due')::date as due
       from lines l, jsonb_array_elements(case when jsonb_typeof(l.list) = 'array' then l.list else '[]'::jsonb end) d
      where coalesce((d->>'paid')::boolean, false) = false
        and coalesce(d->>'due', '') ~ '^\d{4}-\d{2}-\d{2}$'
-  ), items as (
-    select 'r|' || r.id || '|' || r.due as k,
-           case when r.status = 'confirmed' then '💰 ' else '⏰ ' end
-             || case when coalesce(r.is_gsn, false) then 'NA: ' else '' end || coalesce(r.title, '') as title,
-           case r.status
-             when 'recieved'  then 'Дай обратную связь клиенту'
-             when 'offered'   then 'Возьми обратную связь у клиента'
-             when 'cso'       then 'Напомни клиенту оформить заказ'
-             when 'responsed' then 'Возьми обратную связь у клиента'
-             when 'confirmed' then 'Подтверди оплату от клиента'
-             else 'Проверь запрос' end
-             || coalesce(' — ' || nullif(trim(regexp_replace(coalesce(r.comment, ''), ' ?⟦[^⟧]*⟧', '', 'g')), ''), '')
-             || case when r.due < today then ' (срок был ' || to_char(r.due, 'DD.MM') || ')' else '' end as body
-      from req r where r.due <= today
-    union all
-    select 'd|' || d.id || '|' || coalesce(d.who, '') || '|' || d.due,
-           '💸 ' || coalesce(nullif(d.who, ''), '?') || ' должен дать '
-             || rtrim(to_char(d.amount, 'FM999G999G990D99'), '.') || ' ' || coalesce(d.currency, ''),
-           case when d.line <> '' then d.line || ' · ' else '' end
-             || case when d.due < today then 'срок был ' || to_char(d.due, 'DD.MM') else 'срок сегодня' end
-      from debt d where d.due <= today
   )
-  select i.k, i.title, i.body from items i
-   where not exists (select 1 from public.push_sent s where s.k = i.k and s.day >= today);
+  select 'r|' || r.id || '|' || r.due, 'request'::text, r.id::text, r.owner,
+         case when r.status = 'confirmed' then '💰 ' else '⏰ ' end
+           || case when coalesce(r.is_gsn, false) then 'NA: ' else '' end || coalesce(r.title, '')
+           || ' · ' || case r.status when 'recieved' then 'Received' when 'offered' then 'Offered' when 'cso' then 'CSO'
+                                     when 'responsed' then 'Responsed' when 'confirmed' then 'Confirmed' else r.status end,
+         case r.status
+           when 'recieved'  then 'Дай обратную связь клиенту'
+           when 'offered'   then 'Возьми обратную связь у клиента'
+           when 'cso'       then 'Напомни клиенту оформить заказ'
+           when 'responsed' then 'Возьми обратную связь у клиента'
+           when 'confirmed' then 'Подтверди оплату от клиента'
+           else 'Проверь запрос' end
+           || coalesce(' — ' || nullif(trim(regexp_replace(coalesce(r.comment, ''), ' ?⟦[^⟧]*⟧', '', 'g')), ''), '')
+           || case when r.due < today then ' (срок был ' || to_char(r.due, 'DD.MM') || ')' else '' end,
+         r.due
+    from req r
+  union all
+  select 'd|' || d.id || '|' || coalesce(d.idx::text, '') || '|' || coalesce(d.who, '') || '|' || d.due, 'debt', d.id::text || coalesce(':' || d.idx, ''), d.owner,
+         '💸 ' || coalesce(nullif(d.who, ''), '?') || ' должен дать '
+           || rtrim(to_char(d.amount, 'FM999G999G990D99'), '.') || ' ' || coalesce(d.currency, ''),
+         'Бухгалтер · Кто даст' || case when d.line <> '' then ' · ' || d.line else '' end
+           || case when d.due < today then ' · срок был ' || to_char(d.due, 'DD.MM') else ' · срок ' || to_char(d.due, 'DD.MM') end,
+         d.due
+    from debt d;
 end $$;
+
+-- What the hourly job sends now: due today or overdue, from 9:00 Dubai, once a day.
+create or replace function public.push_due_items()
+returns table (k text, kind text, target text, owner text, title text, body text)
+language sql stable security definer set search_path = '' as $$
+  select i.k, i.kind, i.target, i.owner, i.title, i.body
+    from public.push_items() i
+   where extract(hour from now() at time zone 'Asia/Dubai') >= 9
+     and i.due <= (now() at time zone 'Asia/Dubai')::date
+     and not exists (select 1 from public.push_sent s where s.k = i.k and s.day >= (now() at time zone 'Asia/Dubai')::date);
+$$;
+
+-- For the bell: everything pending in my section, with whether today's one already went out.
+create or replace function public.push_upcoming()
+returns table (kind text, target text, title text, body text, due date, sent_today boolean)
+language sql stable security definer set search_path = '' as $$
+  select i.kind, i.target, i.title, i.body, i.due,
+         exists (select 1 from public.push_sent s where s.k = i.k and s.day >= (now() at time zone 'Asia/Dubai')::date)
+    from public.push_items() i
+   where public.is_staff() and i.owner = public.app_role()
+   order by i.due, i.title;
+$$;
 
 create or replace function public.push_mark_sent(keys text[])
 returns void language sql security definer set search_path = '' as $$
@@ -96,8 +139,9 @@ returns void language sql security definer set search_path = '' as $$
   on conflict (k) do update set day = excluded.day;
 $$;
 
-revoke all on function public.push_try_jsonb(text), public.push_due_items(), public.push_mark_sent(text[]) from public, anon, authenticated;
-grant execute on function public.push_try_jsonb(text), public.push_due_items(), public.push_mark_sent(text[]) to service_role;
+revoke all on function public.push_try_jsonb(text), public.push_items(), public.push_due_items(), public.push_upcoming(), public.push_mark_sent(text[]) from public, anon, authenticated;
+grant execute on function public.push_try_jsonb(text), public.push_items(), public.push_due_items(), public.push_mark_sent(text[]) to service_role;
+grant execute on function public.push_upcoming() to authenticated;
 
 -- Every hour on the hour (9:00 Dubai = 05:00 UTC is the first send of the day)
 select cron.unschedule('rt-push') where exists (select 1 from cron.job where jobname = 'rt-push');
