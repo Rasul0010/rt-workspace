@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell } from 'lucide-react';
 import { getCredentials, saveCredentials, getAssistantCredentials, saveAssistantCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
 import type { DeviceMode } from '../App';
-import { pushState, enablePush, disablePush, testPush, type PushState } from '../lib/push';
+import { pushState, enablePush, disablePush, testPush, myDevices, type PushState } from '../lib/push';
 
 interface Props {
   onLogout: () => void;
@@ -22,14 +22,20 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
   const [push, setPush] = useState<PushState | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
-  useEffect(() => { void pushState().then(setPush); }, []);
+  const [devices, setDevices] = useState<string[]>([]);
+  useEffect(() => { void pushState().then(setPush); void myDevices().then(setDevices); }, []);
+  async function sendTest() {
+    setPushMsg('Отправляю…');
+    try { const n = await testPush(); setPushMsg(n ? `Отправлено на ${n} устр. — проверьте телефон и ноутбук` : 'Нет включённых устройств'); }
+    catch (e) { setPushMsg(e instanceof Error ? e.message : String(e)); }
+  }
   async function togglePush() {
     setPushBusy(true); setPushMsg('');
     try {
       if (push === 'on') { await disablePush(); setPushMsg('Выключено на этом устройстве'); }
       else { await enablePush(); setPushMsg('Готово — пришло тестовое уведомление'); }
     } catch (e) { setPushMsg(e instanceof Error ? e.message : String(e)); }
-    setPush(await pushState()); setPushBusy(false);
+    setPush(await pushState()); setDevices(await myDevices()); setPushBusy(false);
   }
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -202,9 +208,12 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
             {(pushMsg || push === 'on') && (
               <div className="mt-2 flex items-center gap-3 pl-[46px] text-[12px]">
                 {pushMsg && <span className="text-zinc-500">{pushMsg}</span>}
-                {push === 'on' && <button onClick={() => void testPush()} className="font-medium text-accent-600 hover:underline">Проверить</button>}
+                {push === 'on' && <button onClick={() => void sendTest()} className="font-medium text-accent-600 hover:underline">Проверить</button>}
               </div>
             )}
+            <p className="mt-2 pl-[46px] text-[12px] text-zinc-400">
+              {devices.length ? `Включено на: ${devices.join(', ')}` : 'Пока ни одно устройство не включено'}
+            </p>
           </div>
 
           <div className={`mt-5 overflow-hidden rounded-[18px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]`}>

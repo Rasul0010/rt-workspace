@@ -44,7 +44,7 @@ export async function enablePush(): Promise<void> {
     endpoint: j.endpoint, p256dh: j.keys?.p256dh, auth: j.keys?.auth, device,
   }, { onConflict: 'endpoint' });
   if (e2) throw new Error('Не удалось сохранить устройство: ' + e2.message);
-  await supabase.functions.invoke('push', { body: { action: 'test' } });
+  await testPush();
 }
 
 export async function disablePush(): Promise<void> {
@@ -55,6 +55,15 @@ export async function disablePush(): Promise<void> {
   await sub.unsubscribe();
 }
 
-export async function testPush(): Promise<void> {
-  await supabase.functions.invoke('push', { body: { action: 'test' } });
+/** Sends «Уведомления включены ✓» to all my devices; returns how many got it. */
+export async function testPush(): Promise<number> {
+  const { data, error } = await supabase.functions.invoke('push', { body: { action: 'test' } });
+  if (error) throw new Error('Сервер уведомлений недоступен');
+  return Number(data?.sent ?? 0);
+}
+
+/** My devices with notifications on (phone, Mac…). */
+export async function myDevices(): Promise<string[]> {
+  const { data } = await supabase.from('push_subscriptions').select('device, created_at').order('created_at');
+  return (data ?? []).map(d => d.device || 'Устройство');
 }
