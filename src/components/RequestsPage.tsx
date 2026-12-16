@@ -838,12 +838,15 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
               <div>
                 <label className="mb-1.5 block text-[12.5px] font-medium text-zinc-600">Напомнить в Telegram <span className="font-normal text-zinc-400">— необязательно</span></label>
                 <div className="flex items-center gap-1.5">
-                  <input type="date" lang="ru" value={newDue} onChange={e => setNewDue(e.target.value)} className={`${inputCls} max-w-[170px] py-2`} />
-                  {[{ l: 'Сегодня', d: 0 }, { l: 'Завтра', d: 1 }, { l: '+3 дня', d: 3 }].map(o => (
+                  {[{ l: '1 день', d: 1 }, { l: '3 дня', d: 3 }, { l: '7 дней', d: 7 }].map(o => (
                     <button key={o.l} type="button" onClick={() => setNewDue(addDays(o.d))}
                       className={`rounded-lg border px-2.5 py-2 text-[12.5px] font-medium transition-colors ${newDue === addDays(o.d) ? 'border-zinc-800 bg-zinc-50 text-zinc-900' : 'border-zinc-200 text-zinc-600 hover:border-zinc-300'}`}>{o.l}</button>
                   ))}
                   {newDue && <button type="button" onClick={() => setNewDue('')} title="Убрать срок" className="p-1 text-zinc-400 hover:text-zinc-700"><X size={14} /></button>}
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="text-[12px] text-zinc-400">или дата:</span>
+                  <input type="date" lang="ru" value={newDue} onChange={e => setNewDue(e.target.value)} className={`${inputCls} max-w-[170px] py-1.5`} />
                 </div>
               </div>
             </div>
@@ -1265,15 +1268,18 @@ function KanbanColumn({
                     ) : dueEditId === request.id ? (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pr-1">
                         <CalendarClock size={13} className="shrink-0 text-zinc-400" />
-                        <input type="date" lang="ru" autoFocus defaultValue={request.due ?? ''}
-                          onChange={e => { if (e.target.value) void onUpdateRequest(request.id, { due: e.target.value }); }}
-                          className="h-7 rounded-md border border-zinc-300 bg-white px-1.5 text-[12px] outline-none focus:border-zinc-500" />
-                        {[{ l: 'Сегодня', d: 0 }, { l: 'Завтра', d: 1 }, { l: '+3', d: 3 }, { l: '+7', d: 7 }].map(o => (
+                        {[{ l: '1 день', d: 1 }, { l: '3 дня', d: 3 }, { l: '7 дней', d: 7 }].map(o => (
                           <button key={o.l} type="button" onClick={() => { void onUpdateRequest(request.id, { due: addDays(o.d) }); onSetDueEditId(null); }}
-                            className="rounded-md border border-zinc-200 px-1.5 py-0.5 text-[11.5px] font-medium text-zinc-600 hover:border-zinc-300">{o.l}</button>
+                            className={`rounded-md border px-1.5 py-0.5 text-[11.5px] font-medium ${request.due === addDays(o.d) ? 'border-zinc-800 text-zinc-900' : 'border-zinc-200 text-zinc-600 hover:border-zinc-300'}`}>{o.l}</button>
                         ))}
                         {request.due && <button type="button" onClick={() => { void onUpdateRequest(request.id, { due: null }); onSetDueEditId(null); }} className="text-[11.5px] font-medium text-zinc-400 hover:text-red-600">Убрать</button>}
                         <button type="button" onClick={() => onSetDueEditId(null)} className="ml-auto text-[11.5px] font-medium text-zinc-500 hover:text-zinc-800">Готово</button>
+                        <div className="flex w-full items-center gap-1.5">
+                          <span className="text-[11.5px] text-zinc-400">или дата:</span>
+                          <input type="date" lang="ru" defaultValue={request.due ?? ''}
+                            onChange={e => { if (e.target.value) void onUpdateRequest(request.id, { due: e.target.value }); }}
+                            className="h-7 rounded-md border border-zinc-300 bg-white px-1.5 text-[12px] outline-none focus:border-zinc-500" />
+                        </div>
                         {remindText && <p className="w-full text-[11px] leading-snug text-zinc-400">Telegram в 9:00 в этот день: «{remindText}»</p>}
                       </div>
                     ) : colorPickerId === request.id ? (
