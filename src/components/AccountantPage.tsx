@@ -39,7 +39,9 @@ const todayISO = () => {
 // Lines inside a group keep the list in merged_children[i].debtors; a top-level row
 // keeps it at the end of its notes after DEBTORS_MARK (no database change needed).
 // When a line has such a list, «Должны дать» = the sum of the list.
-interface Debtor { amount: number; who: string; paid?: boolean; since?: string }
+// due: the day the person promised to give (YYYY-MM-DD). On that day (9:00 Dubai) Supabase sends a
+// Telegram reminder, then once a day until «Оплатил» is ticked or the date is moved.
+interface Debtor { amount: number; who: string; paid?: boolean; since?: string; due?: string }
 const DEBTORS_MARK = '\n⟦кто даст⟧';
 // «На картах»: money on cards, shown apart and NOT counted in «Сумма в наличии».
 // A top-level row keeps it in its notes after CARD_MARK; a line in a group keeps it in merged_children[i].card_amount.
@@ -63,7 +65,7 @@ function joinNotes(text: string, debtors: Debtor[], card = 0): string {
 }
 function cleanDebtors(v: unknown): Debtor[] {
   return Array.isArray(v)
-    ? v.map(d => ({ amount: Number((d as Debtor)?.amount) || 0, who: String((d as Debtor)?.who ?? '').trim(), ...((d as Debtor)?.paid ? { paid: true } : {}), ...(typeof (d as Debtor)?.since === 'string' && (d as Debtor).since ? { since: (d as Debtor).since } : {}) })).filter(d => d.amount > 0 || d.who)
+    ? v.map(d => ({ amount: Number((d as Debtor)?.amount) || 0, who: String((d as Debtor)?.who ?? '').trim(), ...((d as Debtor)?.paid ? { paid: true } : {}), ...(typeof (d as Debtor)?.since === 'string' && (d as Debtor).since ? { since: (d as Debtor).since } : {}), ...(typeof (d as Debtor)?.due === 'string' && (d as Debtor).due ? { due: (d as Debtor).due } : {}) })).filter(d => d.amount > 0 || d.who)
     : [];
 }
 /** Still to be given: people who have not paid yet. This is the line's «Должны дать». */
@@ -76,7 +78,10 @@ function draftPaidDelta(draft: { amount: string; paid: boolean; orig?: number }[
 }
 /** «с 12.12» — the day the person was added to «Кто даст». */
 const sinceLabel = (since?: string) => since ? `с ${since.slice(8, 10)}.${since.slice(5, 7)}` : '';
-const debtorsText = (list: Debtor[]) => list.map(d => `${fmt(d.amount)} — ${d.who || '?'}${d.since ? ` ${sinceLabel(d.since)}` : ''}${d.paid ? ' (оплатил)' : ''}`).join(', ');
+/** «до 15.12» — the promised day. */
+const dueLabel = (due?: string) => due ? `до ${due.slice(8, 10)}.${due.slice(5, 7)}` : '';
+const addDaysISO = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const debtorsText = (list: Debtor[]) => list.map(d => `${fmt(d.amount)} — ${d.who || '?'}${d.due ? ` ${dueLabel(d.due)}` : ''}${d.since ? ` ${sinceLabel(d.since)}` : ''}${d.paid ? ' (оплатил)' : ''}`).join(', ');
 /** The «кто даст» list of a top-level row or of line #childIndex in its group. */
 function lineDebtors(e: AccountantEntry, childIndex: number | null): Debtor[] {
   return childIndex === null ? splitNotes(e.notes).debtors : cleanDebtors(e.merged_children?.[childIndex]?.debtors);
@@ -228,7 +233,7 @@ function DebtorsCell({ amount, debtors, small, canAdd }: { amount: number; debto
   return (
     <span className="inline-flex flex-col items-center leading-tight">
       <span className={`${small ? 'text-xs font-normal' : 'text-[13px] font-medium'} ${debtors.length ? 'text-blue-600 underline decoration-dotted underline-offset-2' : small ? 'text-slate-600' : 'text-slate-700'} tabular-nums`}
-        title={debtors.length ? debtors.map(d => `${fmt(d.amount)} — ${d.who || '?'}${d.since ? ` ${sinceLabel(d.since)}` : ''}${d.paid ? ' ✓' : ''}`).join('\n') : undefined}>{fmt(amount)}</span>
+        title={debtors.length ? debtors.map(d => `${fmt(d.amount)} — ${d.who || '?'}${d.due ? ` ${dueLabel(d.due)}` : ''}${d.since ? ` ${sinceLabel(d.since)}` : ''}${d.paid ? ' ✓' : ''}`).join('\n') : undefined}>{fmt(amount)}</span>
 
     </span>
   );
@@ -423,7 +428,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
   // ── «Кто даст» dialog for one line ──
 
   const [debtorsFor, setDebtorsFor] = useState<{ entryId: string; childIndex: number | null } | null>(null);
-  const [debtorsDraft, setDebtorsDraft] = useState<{ amount: string; who: string; paid: boolean; orig?: number; since?: string }[]>([]);
+  const [debtorsDraft, setDebtorsDraft] = useState<{ amount: string; who: string; paid: boolean; orig?: number; since?: string; due?: string }[]>([]);
   const [savingDebtors, setSavingDebtors] = useState(false);
   function openDebtors(entryId: string, childIndex: number | null) {
     const e = entries.find(x => x.id === entryId);
@@ -431,7 +436,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     const list = lineDebtors(e, childIndex);
     const manual = childIndex === null ? (e.must_give_amount ?? 0) : (e.merged_children?.[childIndex]?.must_give_amount ?? 0);
     setDebtorsDraft(list.length
-      ? list.map((d, i) => ({ amount: d.amount ? String(d.amount) : '', who: d.who, paid: !!d.paid, orig: i, since: d.since }))
+      ? list.map((d, i) => ({ amount: d.amount ? String(d.amount) : '', who: d.who, paid: !!d.paid, orig: i, since: d.since, due: d.due }))
       : editMode ? [{ amount: manual ? String(manual) : '', who: '', paid: false }] : []);
     setDebtorsFor({ entryId, childIndex });
   }
@@ -439,7 +444,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     if (!debtorsFor || !editMode) return; // changes only in «Изменить»
     const e = entries.find(x => x.id === debtorsFor.entryId);
     if (!e) return;
-    const list = cleanDebtors(debtorsDraft.map(d => ({ amount: parseNum(d.amount), who: d.who, paid: d.paid, since: d.since || todayISO() })));
+    const list = cleanDebtors(debtorsDraft.map(d => ({ amount: parseNum(d.amount), who: d.who, paid: d.paid, since: d.since || todayISO(), due: d.due || undefined })));
     // «Оплатил»: that money is now in hand, so «В наличии» grows by it (and shrinks back if the tick is removed).
     // Removing a person who already paid from the list does not take the money back out.
     const paidDelta = draftPaidDelta(debtorsDraft, lineDebtors(e, debtorsFor.childIndex));
@@ -1828,7 +1833,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                       {debtorsDraft.length === 0 && <p className="py-4 text-center text-sm text-slate-400">Пока никто не указан</p>}
                       {debtorsDraft.map((d, i) => (
                         <div key={i} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-slate-50">
-                          <span className="text-sm text-slate-800 truncate">{d.who || '?'}{d.since && <span className="ml-2 text-[11px] text-slate-400">{sinceLabel(d.since)}</span>}{d.paid && <span className="ml-2 text-[11px] font-semibold text-emerald-600">✓ оплатил</span>}</span>
+                          <span className="text-sm text-slate-800 truncate">{d.who || '?'}{d.due && !d.paid && <span className={`ml-2 text-[11px] font-semibold ${d.due < todayISO() ? 'text-rose-600' : d.due === todayISO() ? 'text-amber-600' : 'text-slate-500'}`}>{dueLabel(d.due)}</span>}{d.since && <span className="ml-2 text-[11px] text-slate-400">{sinceLabel(d.since)}</span>}{d.paid && <span className="ml-2 text-[11px] font-semibold text-emerald-600">✓ оплатил</span>}</span>
                           <span className={`text-sm font-semibold tabular-nums ${d.paid ? 'text-emerald-600 line-through decoration-emerald-300' : 'text-blue-600'}`}>{fmt(parseNum(d.amount))}</span>
                         </div>
                       ))}
@@ -1853,7 +1858,18 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                       </label>
                       <button onClick={() => setDebtorsDraft(list => list.filter((_, j) => j !== i))} title="Убрать"
                         className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"><Trash2 size={14} /></button>
-                      {d.since && <span className="col-start-2 col-span-3 -mt-1.5 text-[10.5px] text-slate-400">добавлен {sinceLabel(d.since).replace('с ', '')}</span>}
+                      <div className="col-start-2 col-span-3 -mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10.5px] text-slate-500">Дадут:</span>
+                        {[{ l: '1 день', n: 1 }, { l: '3 дня', n: 3 }, { l: '7 дней', n: 7 }].map(o => (
+                          <button key={o.l} type="button" onClick={() => setDebtorsDraft(list => list.map((x, j) => j === i ? { ...x, due: addDaysISO(o.n) } : x))}
+                            className={`px-1.5 py-0.5 rounded-md border text-[10.5px] font-medium ${d.due === addDaysISO(o.n) ? 'border-zinc-800 text-zinc-900' : 'border-slate-200 text-slate-600 hover:border-slate-300'}`}>{o.l}</button>
+                        ))}
+                        <input type="date" lang="ru" value={d.due ?? ''} title="Или своя дата"
+                          onChange={ev => setDebtorsDraft(list => list.map((x, j) => j === i ? { ...x, due: ev.target.value || undefined } : x))}
+                          className="h-6 px-1 rounded-md border border-slate-200 bg-white text-[11px] outline-none focus:border-zinc-500" />
+                        {d.due && <button type="button" onClick={() => setDebtorsDraft(list => list.map((x, j) => j === i ? { ...x, due: undefined } : x))} className="text-[10.5px] text-slate-400 hover:text-rose-600">убрать</button>}
+                        {d.since && <span className="ml-auto text-[10.5px] text-slate-400">добавлен {sinceLabel(d.since).replace('с ', '')}</span>}
+                      </div>
                     </div>
                   ))}
                   <datalist id="acc-debtor-people">{people.map(p => <option key={p} value={p} />)}</datalist>
