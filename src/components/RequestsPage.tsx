@@ -70,6 +70,16 @@ const MARK_ICON: Record<Exclude<CheckKey, 'check_archived'>, typeof CreditCard> 
   check_marked: Flag,
 };
 
+// Telegram reminder on the «Напомнить» date (Supabase job reminders.run, 9:00 Dubai, daily until moved):
+// the text depends on where the request is.
+const REMIND_TEXT: Record<string, string> = {
+  recieved: 'дай обратную связь клиенту',
+  offered: 'возьми обратную связь у клиента',
+  cso: 'напомни клиенту оформить заказ',
+  responsed: 'возьми обратную связь у клиента',
+  confirmed: 'подтверди оплату от клиента',
+};
+
 // OFFERED column holds two kinds of requests, each with its own fixed colour:
 //  - Offered — we offered it to the client;
 //  - CSO — «Customer should order»: the client still has to place the order.
@@ -826,7 +836,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-[12.5px] font-medium text-zinc-600">Срок ответа <span className="font-normal text-zinc-400">— необязательно</span></label>
+                <label className="mb-1.5 block text-[12.5px] font-medium text-zinc-600">Напомнить в Telegram <span className="font-normal text-zinc-400">— необязательно</span></label>
                 <div className="flex items-center gap-1.5">
                   <input type="date" lang="ru" value={newDue} onChange={e => setNewDue(e.target.value)} className={`${inputCls} max-w-[170px] py-2`} />
                   {[{ l: 'Сегодня', d: 0 }, { l: 'Завтра', d: 1 }, { l: '+3 дня', d: 3 }].map(o => (
@@ -1082,7 +1092,8 @@ function KanbanColumn({
           const age = status.id === 'confirmed' ? 0 : daysSince(request.created_at);
           const today = isoDay();
           const dueState = !request.due ? null : request.due < today ? 'over' : request.due === today ? 'today' : 'later';
-          const dueActive = status.id !== 'confirmed' ? dueState : null;
+          const dueActive = status.id !== 'confirmed' || !request.check_paid ? dueState : null;
+          const remindText = REMIND_TEXT[request.status] ?? REMIND_TEXT[status.id] ?? '';
           const cardColor = request.color || '#d4d4d8';
           return (
             <article
@@ -1187,7 +1198,7 @@ function KanbanColumn({
                             <Palette size={14} className="text-zinc-400" />Цвет
                           </button>
                           <button onClick={() => { onSetDueEditId(request.id); onSetMenuId(null); }} className={menuItemCls}>
-                            <CalendarClock size={14} className="text-zinc-400" />{request.due ? `Срок ответа: ${shortDate(request.due)}` : 'Срок ответа'}
+                            <CalendarClock size={14} className="text-zinc-400" />{request.due ? `Напомнить: ${shortDate(request.due)}` : 'Напомнить'}
                           </button>
                           <button onClick={() => onOpenFiles(request)} className={menuItemCls}>
                             <Paperclip size={14} className="text-zinc-400" />Файлы{request.files ? ` (${request.files})` : ''}
@@ -1257,12 +1268,13 @@ function KanbanColumn({
                         <input type="date" lang="ru" autoFocus defaultValue={request.due ?? ''}
                           onChange={e => { if (e.target.value) void onUpdateRequest(request.id, { due: e.target.value }); }}
                           className="h-7 rounded-md border border-zinc-300 bg-white px-1.5 text-[12px] outline-none focus:border-zinc-500" />
-                        {[{ l: 'Завтра', d: 1 }, { l: '+3', d: 3 }].map(o => (
+                        {[{ l: 'Сегодня', d: 0 }, { l: 'Завтра', d: 1 }, { l: '+3', d: 3 }, { l: '+7', d: 7 }].map(o => (
                           <button key={o.l} type="button" onClick={() => { void onUpdateRequest(request.id, { due: addDays(o.d) }); onSetDueEditId(null); }}
                             className="rounded-md border border-zinc-200 px-1.5 py-0.5 text-[11.5px] font-medium text-zinc-600 hover:border-zinc-300">{o.l}</button>
                         ))}
                         {request.due && <button type="button" onClick={() => { void onUpdateRequest(request.id, { due: null }); onSetDueEditId(null); }} className="text-[11.5px] font-medium text-zinc-400 hover:text-red-600">Убрать</button>}
                         <button type="button" onClick={() => onSetDueEditId(null)} className="ml-auto text-[11.5px] font-medium text-zinc-500 hover:text-zinc-800">Готово</button>
+                        {remindText && <p className="w-full text-[11px] leading-snug text-zinc-400">Telegram в 9:00 в этот день: «{remindText}»</p>}
                       </div>
                     ) : colorPickerId === request.id ? (
                       <div className="mt-1.5 flex items-center gap-1.5">
@@ -1312,14 +1324,14 @@ function KanbanColumn({
                     {((request.due && dueEditId !== request.id) || !!request.files) && (
                       <div className="mt-1 flex items-center gap-1.5">
                         {request.due && dueEditId !== request.id && (
-                          <button type="button" onClick={() => onSetDueEditId(request.id)} title="Срок ответа — нажмите, чтобы изменить"
+                          <button type="button" onClick={() => onSetDueEditId(request.id)} title={`Напоминание в Telegram: «${remindText}» — нажмите, чтобы изменить`}
                             className={`inline-flex items-center gap-1 rounded px-1.5 py-px text-[11px] font-medium tabular-nums ${
                               !dueActive ? 'bg-zinc-100 text-zinc-500'
                               : dueState === 'over' ? 'bg-red-50 text-red-600'
                               : dueState === 'today' ? 'bg-amber-50 text-amber-700'
                               : 'bg-zinc-100 text-zinc-600'}`}>
                             <CalendarClock size={11} />
-                            {dueActive && dueState === 'over' ? `Просрочено · ${shortDate(request.due)}` : dueActive && dueState === 'today' ? 'Ответить сегодня' : `до ${shortDate(request.due)}`}
+                            {dueActive && dueState === 'over' ? `Просрочено · ${shortDate(request.due)}` : dueActive && dueState === 'today' ? 'Напоминание сегодня' : `Напомнить ${shortDate(request.due)}`}
                           </button>
                         )}
                         {!!request.files && (
