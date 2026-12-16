@@ -105,7 +105,9 @@ export default function App() {
   const [showWelcome, setShowWelcome] = useState(false);
   const [deviceMode, setDeviceMode] = useState<DeviceMode | null>(() => {
     const stored = localStorage.getItem(DEVICE_KEY);
-    return stored === 'phone' || stored === 'desktop' ? stored : null;
+    if (stored === 'phone' || stored === 'desktop') return stored;
+    // Installed app or a narrow screen on first open → phone view straight away (switchable in the header).
+    return window.innerWidth < 768 ? 'phone' : null;
   });
   // Sizes for phone / laptop come from index.css via this attribute
   useEffect(() => {
