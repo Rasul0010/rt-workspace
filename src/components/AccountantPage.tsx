@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Fragment } from 'react';
+import { DateButton } from './MiniCalendar';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
@@ -80,7 +81,6 @@ function draftPaidDelta(draft: { amount: string; paid: boolean; orig?: number }[
 const sinceLabel = (since?: string) => since ? `с ${since.slice(8, 10)}.${since.slice(5, 7)}` : '';
 /** «до 15.12» — the promised day. */
 const dueLabel = (due?: string) => due ? `до ${due.slice(8, 10)}.${due.slice(5, 7)}` : '';
-const addDaysISO = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const debtorsText = (list: Debtor[]) => list.map(d => `${fmt(d.amount)} — ${d.who || '?'}${d.due ? ` ${dueLabel(d.due)}` : ''}${d.since ? ` ${sinceLabel(d.since)}` : ''}${d.paid ? ' (оплатил)' : ''}`).join(', ');
 /** The «кто даст» list of a top-level row or of line #childIndex in its group. */
 function lineDebtors(e: AccountantEntry, childIndex: number | null): Debtor[] {
@@ -1859,14 +1859,9 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                       <button onClick={() => setDebtorsDraft(list => list.filter((_, j) => j !== i))} title="Убрать"
                         className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"><Trash2 size={14} /></button>
                       <div className="col-start-2 col-span-3 -mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10.5px] text-slate-500">Дадут:</span>
-                        {[{ l: '1 день', n: 1 }, { l: '3 дня', n: 3 }, { l: '7 дней', n: 7 }].map(o => (
-                          <button key={o.l} type="button" onClick={() => setDebtorsDraft(list => list.map((x, j) => j === i ? { ...x, due: addDaysISO(o.n) } : x))}
-                            className={`px-1.5 py-0.5 rounded-md border text-[10.5px] font-medium ${d.due === addDaysISO(o.n) ? 'border-zinc-800 text-zinc-900' : 'border-slate-200 text-slate-600 hover:border-slate-300'}`}>{o.l}</button>
-                        ))}
-                        <input type="date" lang="ru" value={d.due ?? ''} title="Или своя дата"
-                          onChange={ev => setDebtorsDraft(list => list.map((x, j) => j === i ? { ...x, due: ev.target.value || undefined } : x))}
-                          className="h-6 px-1 rounded-md border border-slate-200 bg-white text-[11px] outline-none focus:border-zinc-500" />
+                        <span className="text-[10.5px] text-slate-500">Срок:</span>
+                        <DateButton value={d.due} placeholder="добавить срок" className="order-last w-full sm:order-none sm:w-auto"
+                          onPick={day => setDebtorsDraft(list => list.map((x, j) => j === i ? { ...x, due: day } : x))} />
                         {d.due && <button type="button" onClick={() => setDebtorsDraft(list => list.map((x, j) => j === i ? { ...x, due: undefined } : x))} className="text-[10.5px] text-slate-400 hover:text-rose-600">убрать</button>}
                         {d.since && <span className="ml-auto text-[10.5px] text-slate-400">добавлен {sinceLabel(d.since).replace('с ', '')}</span>}
                       </div>

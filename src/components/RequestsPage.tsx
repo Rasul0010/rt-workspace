@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DateButton } from './MiniCalendar';
 import { createPortal } from 'react-dom';
 import { SITE_FONTS, getSiteFont, applySiteFont } from '../lib/siteFont';
 import {
@@ -844,9 +845,9 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
                   ))}
                   {newDue && <button type="button" onClick={() => setNewDue('')} title="Убрать срок" className="p-1 text-zinc-400 hover:text-zinc-700"><X size={14} /></button>}
                 </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <span className="text-[12px] text-zinc-400">или дата:</span>
-                  <input type="date" lang="ru" value={newDue} onChange={e => setNewDue(e.target.value)} className={`${inputCls} max-w-[170px] py-1.5`} />
+                <div className="mt-2 flex items-start gap-2">
+                  <span className="pt-1.5 text-[12px] text-zinc-400">или дата:</span>
+                  <DateButton value={newDue || null} onPick={setNewDue} />
                 </div>
               </div>
             </div>
@@ -1274,11 +1275,9 @@ function KanbanColumn({
                         ))}
                         {request.due && <button type="button" onClick={() => { void onUpdateRequest(request.id, { due: null }); onSetDueEditId(null); }} className="text-[11.5px] font-medium text-zinc-400 hover:text-red-600">Убрать</button>}
                         <button type="button" onClick={() => onSetDueEditId(null)} className="ml-auto text-[11.5px] font-medium text-zinc-500 hover:text-zinc-800">Готово</button>
-                        <div className="flex w-full items-center gap-1.5">
-                          <span className="text-[11.5px] text-zinc-400">или дата:</span>
-                          <input type="date" lang="ru" defaultValue={request.due ?? ''}
-                            onChange={e => { if (e.target.value) void onUpdateRequest(request.id, { due: e.target.value }); }}
-                            className="h-7 rounded-md border border-zinc-300 bg-white px-1.5 text-[12px] outline-none focus:border-zinc-500" />
+                        <div className="flex w-full items-start gap-1.5">
+                          <span className="pt-1.5 text-[11.5px] text-zinc-400">или дата:</span>
+                          <DateButton value={request.due} onPick={day => { void onUpdateRequest(request.id, { due: day }); onSetDueEditId(null); }} />
                         </div>
                         {remindText && <p className="w-full text-[11px] leading-snug text-zinc-400">Telegram в 9:00 в этот день: «{remindText}»</p>}
                       </div>
