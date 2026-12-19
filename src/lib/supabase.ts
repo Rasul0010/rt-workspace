@@ -182,9 +182,10 @@ function applyProductFilters(query: FilterBuilder, f: ProductQuery): FilterBuild
   return qb;
 }
 
-/** One page of products plus the number of rows matching the filters. */
-export async function searchProducts(f: ProductQuery, from: number, to: number): Promise<{ rows: Product[]; total: number } | null> {
-  let qb = applyProductFilters(supabase.from('products').select('*', { count: 'exact' }), f);
+/** One page of products plus the number of rows matching the filters
+ *  (withCount=false skips counting — a second pass over the table — when the total is not shown). */
+export async function searchProducts(f: ProductQuery, from: number, to: number, withCount = true): Promise<{ rows: Product[]; total: number } | null> {
+  let qb = applyProductFilters(supabase.from('products').select('*', withCount ? { count: 'exact' } : undefined), f);
   if (f.sort === 'article') qb = qb.order('article').order('id');
   else if (f.sort === 'brand') qb = qb.order('brand').order('article').order('id');
   else qb = qb.order('created_at', { ascending: false }).order('id');

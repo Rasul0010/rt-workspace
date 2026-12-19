@@ -236,7 +236,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
   useEffect(() => {
     let alive = true;
     const t = setTimeout(() => {
-      void searchProducts({ q: query.trim(), brands: searchBrand ? [searchBrand] : [], sort: 'article' }, 0, 49).then(res => { if (alive && res) setProducts(res.rows); });
+      void searchProducts({ q: query.trim(), brands: searchBrand ? [searchBrand] : [], sort: 'article' }, 0, 49, false).then(res => { if (alive && res) setProducts(res.rows); });
     }, 250);
     return () => { alive = false; clearTimeout(t); };
   }, [query, searchBrand]);
