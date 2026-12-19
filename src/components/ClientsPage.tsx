@@ -430,11 +430,11 @@ export default function ClientsPage({ owner }: { owner: string }) {
       stampContainer = document.createElement('div');
       stampContainer.innerHTML = `<div style="font-family:'Arial','Helvetica Neue',Helvetica,sans-serif;width:560px;padding:20px 30px;background:#fff;box-sizing:border-box;display:flex;justify-content:center;align-items:center;gap:24px;">${stamps}</div>`;
       Object.assign(stampContainer.style, { position: 'fixed', left: '-9999px', top: '0', background: '#fff', zIndex: '-1' });
-      document.body.appendChild(stampContainer);
+      stampContainer.classList.add('rt-classic'); document.body.appendChild(stampContainer);
     }
 
     Object.assign(container.style, { position: 'fixed', left: '-9999px', top: '0', width: '900px', background: '#fff', zIndex: '-1' });
-    document.body.appendChild(container);
+    container.classList.add('rt-classic'); document.body.appendChild(container);
     try {
       const mainCanvas = await html2canvas(mainEl, { scale: 2, useCORS: true, backgroundColor: '#fff', logging: false });
 
@@ -796,7 +796,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
       container.style.left = '-9999px';
       container.style.top = '0';
       container.innerHTML = html;
-      document.body.appendChild(container);
+      container.classList.add('rt-classic'); document.body.appendChild(container);
 
       const canvas = await html2canvas(container.firstElementChild as HTMLElement, { scale: 2, backgroundColor: '#ffffff' });
       document.body.removeChild(container);

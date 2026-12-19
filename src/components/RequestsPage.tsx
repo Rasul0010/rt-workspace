@@ -573,7 +573,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
   const inputCls = 'w-full rounded-lg border border-zinc-200 px-3.5 py-2.5 text-sm bg-white outline-none transition-all focus:border-zinc-400 focus:ring-4 focus:ring-zinc-100 placeholder:text-zinc-400';
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-zinc-100/70">
+    <div className="rt-wall flex h-full min-h-0 flex-col bg-zinc-100/70">
       {missingSmeta && createPortal(
         <div className="fixed inset-0 z-[150] flex items-center justify-center bg-zinc-900/30 p-4" onClick={() => setMissingSmeta(null)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>

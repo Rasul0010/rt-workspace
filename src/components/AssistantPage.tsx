@@ -20,7 +20,7 @@ export default function AssistantPage() {
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-zinc-100">
+    <div className="rt-wall flex h-full min-h-0 flex-col bg-zinc-100">
       <div className="flex shrink-0 items-center gap-1 border-b border-zinc-200 bg-white px-4 py-2.5">
         {tabs.map(t => {
           const active = subTab === t.id;

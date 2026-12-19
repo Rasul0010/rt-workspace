@@ -23,19 +23,10 @@ const grey = {
 // every action colour in the app is the same grey tone.
 // Brand accent: Apple blue (#0071e3) — primary buttons, links, the open section.
 // Blue / indigo / sky resolve to it.
-const accent = {
-  50: '#f0f6ff',
-  100: '#e1edfe',
-  200: '#c2dbfd',
-  300: '#8fbcfb',
-  400: '#4f97f5',
-  500: '#1a7fee',
-  600: '#0071e3',
-  700: '#0062c4',
-  800: '#00519f',
-  900: '#003f7d',
-  950: '#002a55',
-};
+// The shades come from CSS variables (--ac-50 … --ac-950, "r g b"), so the colour can be
+// switched in Настройки → Оформление (src/lib/theme.ts). Defaults are in index.css.
+const accent = Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+  .map(s => [s, `rgb(var(--ac-${s}) / <alpha-value>)`]));
 
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
@@ -71,12 +62,12 @@ export default {
       // Small, consistent radii
       // Apple-like rounded corners
       borderRadius: {
-        DEFAULT: '6px',
-        md: '8px',
-        lg: '10px',
-        xl: '14px',
-        '2xl': '18px',
-        '3xl': '22px',
+        DEFAULT: 'var(--r, 6px)',
+        md: 'var(--r-md, 8px)',
+        lg: 'var(--r-lg, 10px)',
+        xl: 'var(--r-xl, 14px)',
+        '2xl': 'var(--r-2xl, 18px)',
+        '3xl': 'var(--r-3xl, 22px)',
       },
       // Barely-there shadows; thin borders do the separating
       // Soft, layered shadows (Apple cards and popovers)

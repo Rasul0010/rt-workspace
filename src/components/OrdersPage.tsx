@@ -166,7 +166,7 @@ export default function OrdersPage({ owner, onOpen, onCreate, onOpenList }: {
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-zinc-100 font-pro">
+    <div className="rt-wall flex h-full min-h-0 flex-col bg-zinc-100 font-pro">
       {/* Header — same look as «Запросы»: icon tile, title, tabs with icons, actions */}
       <header className="shrink-0">
         <div className="flex flex-wrap items-center gap-3 px-6 pb-3 pt-6">

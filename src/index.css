@@ -2,6 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── Look (Настройки → Оформление, src/lib/theme.ts) ─────────────────────
+   Accent shades as "r g b". These defaults are the classic blue; .rt-classic
+   keeps them for PDF / Excel render containers so documents never change colour. */
+:root, .rt-classic {
+  --ac-50: 240 246 255; --ac-100: 225 237 254; --ac-200: 194 219 253; --ac-300: 143 188 251;
+  --ac-400: 79 151 245; --ac-500: 26 127 238; --ac-600: 0 113 227; --ac-700: 0 98 196;
+  --ac-800: 0 81 159; --ac-900: 0 63 125; --ac-950: 0 42 85;
+}
+.rt-classic { --r: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 14px; --r-2xl: 18px; --r-3xl: 22px; }
+/* Wallpaper: fixed to the window so the layered page backgrounds line up */
+.rt-wall {
+  background-image: var(--rt-wall, none);
+  background-size: var(--rt-wall-size, auto);
+  background-attachment: fixed;
+}
+
 input[type=number]::-webkit-inner-spin-button,
 input[type=number]::-webkit-outer-spin-button {
   -webkit-appearance: none;

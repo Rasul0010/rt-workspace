@@ -225,7 +225,7 @@ export default function SmetaPage({ onConfirmed, owner, onReturn }: Props) {
 
   return (
     <>
-      <div className="flex h-full flex-col bg-zinc-50 font-pro">
+      <div className="rt-wall flex h-full flex-col bg-zinc-50 font-pro">
         {/* Header */}
         <header className="shrink-0 border-b border-zinc-200/70 bg-white/70 px-6 pt-6 pb-4 backdrop-blur-xl">
           <div className="flex items-center justify-between">

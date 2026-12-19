@@ -151,7 +151,7 @@ export default function AssistantResults() {
   const totalRevenue = confirmedProformas.reduce((s, p) => s + p.total_amount, 0);
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-zinc-100">
+    <div className="rt-wall flex-1 flex flex-col overflow-hidden bg-zinc-100">
       {/* Header with stats */}
       <div className="bg-white border-b border-zinc-200 px-4 pt-4 pb-3 flex-shrink-0">
         <div className="flex items-center justify-between mb-3">

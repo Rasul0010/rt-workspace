@@ -301,7 +301,7 @@ const HEADER_ICON = 'flex h-9 w-9 items-center justify-center rounded-full text-
 
 function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshPage, onLogout, onChangeDevice, setShowSettings, tabs, openTarget }: LayoutProps) {
   return (
-    <div className="min-h-screen bg-zinc-100 flex flex-col">
+    <div className="rt-wall min-h-screen bg-zinc-100 flex flex-col">
       {/* Top bar: minimal, horizontal sections */}
       <header className="sticky top-0 z-40 flex-shrink-0 border-b border-black/[0.06] bg-white/75 backdrop-blur-2xl backdrop-saturate-150">
         <div className="flex h-14 items-center gap-4 px-5 lg:px-8">
@@ -380,7 +380,7 @@ function DesktopPageWrapper({ children }: { children: React.ReactNode }) {
 function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBack, renderPage, refreshPage, onLogout, onChangeDevice, setShowSettings, tabs, openTarget }: LayoutProps) {
   if (showSettings) {
     return (
-      <div className="min-h-screen bg-zinc-100 flex flex-col max-w-md mx-auto">
+      <div className="rt-wall min-h-screen bg-zinc-100 flex flex-col max-w-md mx-auto">
         <header className="sticky top-0 z-30 flex h-12 items-center border-b border-black/[0.06] bg-white/75 px-2 backdrop-blur-2xl backdrop-saturate-150">
           <button onClick={() => setShowSettings(false)}
             className="flex items-center gap-0.5 rounded-full px-2 py-1.5 text-[15px] text-accent-600 transition-colors hover:bg-black/[0.04]">
@@ -397,7 +397,7 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
   const fullWidth = tab === 'clients';
 
   return (
-    <div className={`min-h-screen bg-zinc-100 flex flex-col ${fullWidth ? '' : 'max-w-md mx-auto'}`}>
+    <div className={`rt-wall min-h-screen bg-zinc-100 flex flex-col ${fullWidth ? '' : 'max-w-md mx-auto'}`}>
       {/* Top header + sections, minimal */}
       <div className="sticky top-0 z-30 flex-shrink-0 border-b border-black/[0.06] bg-white/75 backdrop-blur-2xl backdrop-saturate-150">
         <header className="flex items-center justify-between px-3 pt-2.5 pb-1">
@@ -452,7 +452,7 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
       </div>
 
       {/* Page content */}
-      <main className="flex-1 overflow-hidden flex flex-col bg-zinc-100">
+      <main className="rt-wall flex-1 overflow-hidden flex flex-col bg-zinc-100">
         {renderPage()}
       </main>
     </div>

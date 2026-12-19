@@ -520,7 +520,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
   const grid = 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[58px_170px_minmax(0,1fr)_130px_90px_44px_104px_74px_56px]';
 
   return (
-    <div className="flex flex-col h-full bg-zinc-100 font-pro">
+    <div className="rt-wall flex flex-col h-full bg-zinc-100 font-pro">
       {/* Header */}
       <div className="shrink-0 px-5 sm:px-8 pt-6 pb-5">
         <div className="mx-auto max-w-[1340px]">

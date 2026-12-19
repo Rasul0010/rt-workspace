@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell } from 'lucide-react';
 import { getCredentials, saveCredentials, getAssistantCredentials, saveAssistantCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
 import type { DeviceMode } from '../App';
+import AppearanceCard from './AppearanceCard';
 import { pushState, enablePush, disablePush, testPush, myDevices, type PushState } from '../lib/push';
 
 interface Props {
@@ -179,11 +180,13 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
   }
 
   return (
-    <div className="flex flex-col h-full bg-zinc-100">
+    <div className="rt-wall flex flex-col h-full bg-zinc-100">
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[640px] px-5 pb-10 pt-6">
           <h2 className="text-[26px] font-semibold leading-none tracking-[-0.025em] text-zinc-900">Настройки</h2>
           <p className="mt-1.5 text-[13px] text-zinc-500">Управление аккаунтом</p>
+
+          <AppearanceCard />
 
           <div className="mt-6 overflow-hidden rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]">
             <div className="flex items-center gap-3.5">

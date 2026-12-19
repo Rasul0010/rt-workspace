@@ -1564,7 +1564,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       </div>`;
 
     Object.assign(container.style, { position: 'fixed', left: '-9999px', top: '0', width: '680px', background: '#f5f5f5', zIndex: '-1' });
-    document.body.appendChild(container);
+    container.classList.add('rt-classic'); document.body.appendChild(container);
     try {
       const root = container.firstElementChild as HTMLElement;
       // Blocks that must never be cut between pages (rows, totals, delivery,
@@ -1905,7 +1905,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       </div>`;
 
     Object.assign(container.style, { position: 'fixed', left: '-9999px', top: '0', width: '900px', background: '#fff', zIndex: '-1' });
-    document.body.appendChild(container);
+    container.classList.add('rt-classic'); document.body.appendChild(container);
     try {
       const canvas = await html2canvas(container.firstElementChild as HTMLElement, { scale: 2, useCORS: true, backgroundColor: '#fff', logging: false });
       const imgData = canvas.toDataURL('image/png');

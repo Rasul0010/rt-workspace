@@ -1116,7 +1116,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
   );
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-zinc-100 font-pro">
+    <div className="rt-wall flex-1 flex flex-col overflow-hidden bg-zinc-100 font-pro">
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Top bar */}

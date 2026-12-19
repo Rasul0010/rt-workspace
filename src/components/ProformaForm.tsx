@@ -1331,7 +1331,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
       </div>`;
 
     Object.assign(container.style, { position: 'fixed', left: '-9999px', top: '0', width: '680px', background: '#f5f5f5', zIndex: '-1' });
-    document.body.appendChild(container);
+    container.classList.add('rt-classic'); document.body.appendChild(container);
     try {
       const root = container.firstElementChild as HTMLElement;
       // Blocks that must never be cut between pages (table rows, totals box,

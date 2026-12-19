@@ -432,7 +432,7 @@ export default function DeliveryPage({ owner, onOpenProforma }: { owner: string;
   }
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-zinc-100">
+    <div className="rt-wall flex-1 flex flex-col overflow-hidden bg-zinc-100">
       {/* Header */}
       <div className="flex-shrink-0 px-6 pb-3 pt-6">
         <div className="mb-4 flex flex-wrap items-center gap-2">

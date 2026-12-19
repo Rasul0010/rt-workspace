@@ -222,7 +222,7 @@ export default function StatementOfAccount({ client, owner, onClose, year }: { c
         </div>
       </div>`;
     Object.assign(container.style, { position: 'fixed', left: '-9999px', top: '0', width: '680px', background: '#fff', zIndex: '-1' });
-    document.body.appendChild(container);
+    container.classList.add('rt-classic'); document.body.appendChild(container);
     try {
       const root = container.firstElementChild as HTMLElement;
       const rootTop = root.getBoundingClientRect().top;
