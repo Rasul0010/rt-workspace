@@ -497,7 +497,18 @@ function PasswordModal({ value, error, inputRef, onChange, onSubmit, onClose, ti
           <p className="mt-1 text-[13px] text-zinc-500">Введите пароль для доступа</p>
           <input
             ref={inputRef}
-            type="password"
+            // Not type="password": browsers would fill in a saved password. The box must always
+            // start empty, so it is a plain field shown as dots (-webkit-text-security).
+            type="text"
+            name={`rt-section-code-${title}`}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            data-1p-ignore
+            data-lpignore="true"
+            data-form-type="other"
+            style={{ WebkitTextSecurity: 'disc' } as React.CSSProperties}
             inputMode="numeric"
             value={value}
             onChange={e => onChange(e.target.value)}
