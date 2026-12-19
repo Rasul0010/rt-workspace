@@ -1,4 +1,4 @@
-// Font of the whole site, chosen in «Запросы» (the small «Аа» next to the title).
+// Font of the whole site, chosen in Настройки → Оформление or in «Запросы» (the small «Аа» next to the title).
 // Remembered in this browser and applied as soon as the site opens (main.tsx).
 // The Arabic text (Amiri) keeps its own font.
 
@@ -14,6 +14,17 @@ export const SITE_FONTS = [
   { name: 'Rubik', label: 'Rubik' },
   { name: 'Nunito', label: 'Nunito' },
   { name: 'Open Sans', label: 'Open Sans' },
+  { name: 'Fira Sans', label: 'Fira Sans' },
+  { name: 'Raleway', label: 'Raleway' },
+  { name: 'Exo 2', label: 'Exo 2' },
+  { name: 'Jost', label: 'Jost' },
+  { name: 'Commissioner', label: 'Commissioner' },
+  { name: 'Onest', label: 'Onest' },
+  { name: 'Source Sans 3', label: 'Source Sans 3' },
+  { name: 'Noto Sans', label: 'Noto Sans' },
+  { name: 'Comfortaa', label: 'Comfortaa (округлый)' },
+  { name: 'Lora', label: 'Lora (с засечками)' },
+  { name: 'Playfair Display', label: 'Playfair Display (с засечками)' },
   { name: 'Roboto Mono', label: 'Roboto Mono (моноширинный)' },
 ];
 

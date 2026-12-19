@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Palette } from 'lucide-react';
+import { SITE_FONTS, getSiteFont, applySiteFont } from '../lib/siteFont';
 import { COLORS, CORNERS, THEMES, WALLS, getLook, saveLook, themeOf, type Look } from '../lib/theme';
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ');
@@ -9,6 +10,8 @@ export default function AppearanceCard() {
   const [look, setLook] = useState<Look>(getLook);
   const current = themeOf(look);
   const set = (l: Look) => { setLook(l); saveLook(l); };
+  const [font, setFont] = useState<string>(getSiteFont);
+  const pickFont = (name: string) => { setFont(name); applySiteFont(name); };
 
   // A wallpaper preview painted with a given accent colour (the real one uses CSS variables).
   const wallStyle = (wallId: string, colorId: string): React.CSSProperties => {
@@ -25,7 +28,7 @@ export default function AppearanceCard() {
         <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[9px] bg-accent-600 text-white"><Palette size={16} /></span>
         <div className="min-w-0 flex-1">
           <p className="text-[14.5px] font-medium text-zinc-900">Оформление</p>
-          <p className="text-[12.5px] text-zinc-500">Цвет, обои и форма — сохраняется на этом устройстве</p>
+          <p className="text-[12.5px] text-zinc-500">Цвет, обои, шрифт и форма — сохраняется на этом устройстве</p>
         </div>
       </div>
 
@@ -67,6 +70,13 @@ export default function AppearanceCard() {
               <p className={`mt-1 text-[11px] ${look.wall === w.id ? 'font-medium text-zinc-900' : 'text-zinc-500'}`}>{w.label}</p>
             </button>
           ))}
+        </Row>
+        <Row label="Шрифт">
+          <select value={font} onChange={e => pickFont(e.target.value)}
+            className="h-9 min-w-[220px] rounded-xl border border-zinc-200 bg-white px-3 text-[13.5px] text-zinc-900 outline-none focus:border-accent-500">
+            {SITE_FONTS.map(f => <option key={f.name} value={f.name}>{f.label}</option>)}
+          </select>
+          <span className="text-[12px] text-zinc-400">{SITE_FONTS.length} вариантов</span>
         </Row>
         <Row label="Углы">
           <div className="flex rounded-full bg-zinc-100 p-0.5">
