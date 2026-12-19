@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell } from 'lucide-react';
-import { getCredentials, saveCredentials, getAssistantCredentials, saveAssistantCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
+import { getCredentials, saveCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
 import type { DeviceMode } from '../App';
 import AppearanceCard from './AppearanceCard';
 import { pushState, enablePush, disablePush, testPush, myDevices, type PushState } from '../lib/push';
@@ -11,8 +11,8 @@ interface Props {
   role?: 'admin' | 'assistant';
 }
 
-export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' }: Props) {
-  const [modal, setModal] = useState<'login' | 'password' | 'assistant' | 'accountant' | 'delivery' | null>(null);
+export default function SettingsPage({ onLogout, onChangeDevice }: Props) {
+  const [modal, setModal] = useState<'login' | 'password' | 'accountant' | 'delivery' | null>(null);
   const [newLogin, setNewLogin] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -64,18 +64,6 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
     setModal('password');
   }
 
-  function openAssistantModal() {
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setShowPw(false);
-    setShowNewPw(false);
-    setShowConfirmPw(false);
-    setError('');
-    setSuccess('');
-    setModal('assistant');
-  }
-
   function openAccountantModal() {
     setCurrentPassword('');
     setNewPassword('');
@@ -98,24 +86,6 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
     setError('');
     setSuccess('');
     setModal('delivery');
-  }
-
-  function saveAssistantPassword() {
-    if (role === 'admin') {
-      const adminCreds = getCredentials();
-      if (!currentPassword) { setError('Введите ваш пароль администратора'); return; }
-      if (currentPassword !== adminCreds.password) { setError('Неверный пароль администратора'); return; }
-    } else {
-      const oldPw = getAssistantCredentials().password;
-      if (!currentPassword) { setError('Введите текущий пароль'); return; }
-      if (currentPassword !== oldPw) { setError('Неверный текущий пароль'); return; }
-    }
-    if (newPassword.length < 6) { setError('Пароль минимум 6 символов'); return; }
-    if (newPassword !== confirmPassword) { setError('Пароли не совпадают'); return; }
-    saveAssistantCredentials(getAssistantCredentials().login, newPassword);
-    setSuccess('Пароль ассистента успешно изменён');
-    setError('');
-    setTimeout(() => { setModal(null); setSuccess(''); }, 1200);
   }
 
   function saveSectionPassword(section: 'accountant' | 'delivery') {
@@ -160,7 +130,6 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
   const menuItems = [
     { icon: <User size={16} />, label: 'Изменить логин', sub: creds.login, onClick: openLoginModal },
     { icon: <Key size={16} />, label: 'Изменить пароль входа', sub: '••••••••', onClick: openPasswordModal },
-    { icon: <Key size={16} />, label: role === 'assistant' ? 'Изменить пароль Ассистента' : 'Пароль аккаунта Ассистента', sub: '••••••••', onClick: openAssistantModal },
     { icon: <Calculator size={16} />, label: 'Пароль раздела Бухгалтер', sub: '••••', onClick: openAccountantModal },
     { icon: <BookOpen size={16} />, label: 'Пароль раздела Бухгалтерия', sub: '••••', onClick: openDeliveryModal },
     ...(onChangeDevice ? [
@@ -174,7 +143,6 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
   function handleSave() {
     if (modal === 'login') saveLogin();
     else if (modal === 'password') savePassword();
-    else if (modal === 'assistant') saveAssistantPassword();
     else if (modal === 'accountant') saveSectionPassword('accountant');
     else if (modal === 'delivery') saveSectionPassword('delivery');
   }
@@ -249,7 +217,7 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
           <div className="w-full max-w-md rounded-t-[22px] sm:rounded-[22px] bg-white px-6 py-6 space-y-4 shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <span className="text-[17px] font-semibold tracking-[-0.01em] text-zinc-900">
-                {modal === 'login' ? 'Изменить логин' : modal === 'password' ? 'Изменить пароль' : modal === 'assistant' ? 'Изменить пароль Ассистента' : modal === 'accountant' ? 'Пароль раздела Бухгалтер' : 'Пароль раздела Бухгалтерия'}
+                {modal === 'login' ? 'Изменить логин' : modal === 'password' ? 'Изменить пароль' : modal === 'accountant' ? 'Пароль раздела Бухгалтер' : 'Пароль раздела Бухгалтерия'}
               </span>
               <button onClick={() => setModal(null)} className="flex h-7 w-7 items-center justify-center rounded-full bg-black/[0.05] text-zinc-500 hover:bg-black/[0.08]"><X size={14} /></button>
             </div>
@@ -259,7 +227,7 @@ export default function SettingsPage({ onLogout, onChangeDevice, role = 'admin' 
 
             <div>
               <label className="block text-[13px] font-medium text-zinc-600 mb-1.5">
-                {modal === 'assistant' && role === 'admin' ? 'Ваш пароль администратора' : 'Текущий пароль'}
+                Текущий пароль
               </label>
               <div className="relative">
                 <input type={showPw ? 'text' : 'password'} value={currentPassword}

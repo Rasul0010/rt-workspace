@@ -24,21 +24,8 @@ export function saveCredentials(login: string, password: string) {
   localStorage.setItem(CREDS_KEY, JSON.stringify({ login, password }));
 }
 
-export function getAssistantCredentials(): { login: string; password: string } {
-  try {
-    const stored = JSON.parse(localStorage.getItem(ASSISTANT_CREDS_KEY) ?? '{}');
-    return {
-      login: stored.login ?? 'Assistant',
-      password: stored.password ?? '',
-    };
-  } catch {
-    return { login: 'Assistant', password: '' };
-  }
-}
-
-export function saveAssistantCredentials(login: string, password: string) {
-  localStorage.setItem(ASSISTANT_CREDS_KEY, JSON.stringify({ login, password }));
-}
+// The old browser-only assistant account was removed (2026-12-20); forget its saved password.
+try { localStorage.removeItem(ASSISTANT_CREDS_KEY); } catch { /* storage unavailable */ }
 
 const ACCOUNTANT_PW_KEY = 'workspace_accountant_pw';
 const DELIVERY_PW_KEY = 'workspace_delivery_pw';
