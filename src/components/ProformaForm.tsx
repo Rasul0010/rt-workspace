@@ -23,6 +23,8 @@ import {
 import { takeNewSmeta } from '../lib/openProforma';
 import { MessageCircle } from 'lucide-react';
 import { openOrderChat, setOpenOrder } from '../lib/openOrder';
+import { workOut } from '../lib/orderWork';
+import type { DogAction } from '../lib/dogActions';
 import { setOrderGroup } from '../lib/orderGroup';
 import { splitOrder } from '../lib/mergeOrders';
 
@@ -167,6 +169,8 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
   // device or tab (a stale editor used to wipe them out).
   const loadedIdsRef = useRef<Set<string>>(new Set());
   const [itemsReady, setItemsReady] = useState(false);
+  // As saved last: the smeta stays open after «Сохранить», and the other suppliers' prices are read from here.
+  const savedLabel = useRef<string | null>(proforma?.extra_delivery_label ?? null);
   const [baseline, setBaseline] = useState<string | null>(null);
   const [rowDragIdx, setRowDragIdx] = useState<number | null>(null);
   const [rowOverIdx, setRowOverIdx] = useState<number | null>(null);
@@ -262,7 +266,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
   }
 
   async function loadItems(id: string) {
-    const storedOffers = parseExpenseLabels(proforma?.extra_delivery_label).offers ?? {};
+    const storedOffers = parseExpenseLabels(savedLabel.current).offers ?? {};
     const { data } = await supabase.from('proforma_items').select('*').eq('proforma_id', id).eq('owner', owner).order('sort_order');
     if (data) { loadedIdsRef.current = new Set((data as ProformaItem[]).map(i => i.id)); setItemsReady(true); }
     if (data) setItems((data as ProformaItem[]).map(i => ({
@@ -573,7 +577,17 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
     if (itemsReady && baseline === null) setBaseline(snapshot);
   }, [itemsReady, baseline, snapshot]);
   const dirty = isNew ? items.length > 0 : baseline !== null && snapshot !== baseline;
-  useEffect(() => (proforma ? setOpenOrder({ id: proforma.id, client: proforma.client_code ?? '', confirmed, dirty }) : undefined), [proforma, confirmed, dirty]);
+  useEffect(() => (proforma ? setOpenOrder({ id: proforma.id, client: proforma.client_code ?? '', number: proforma.number ?? '', archived: proforma.archived, confirmed, dirty, apply: locked || !itemsReady || saving ? undefined : a => dogEdit.current(a) }) : undefined), [proforma, confirmed, dirty, locked, itemsReady, saving]);
+  // Джорджик's changes go into the open form like typed ones; «Сохранить» stays with the user.
+  const dogEdit = useRef<(a: DogAction) => Promise<string>>(async () => '');
+  dogEdit.current = async a => {
+    const { said, edits, adds } = await workOut(a, meta.currency, items.map(i => ({ key: i._key, article: i.article ?? '', brand: i.brand ?? '', quantity: Number(i.quantity) || 0, unit_price: i.unit_price ?? 0, purchase_price: i.purchase_price ?? 0, supplier: i.supplier ?? '', offers: i.supplier_offers ?? [] })), owner);
+    setItems(prev => [
+      ...prev.map(i => { const w = edits.get(i._key); return w ? { ...i, quantity: w.quantity, unit_price: w.unit_price, purchase_price: w.purchase_price, supplier: w.supplier, supplier_offers: w.offers } : i; }),
+      ...adds.map((n, k): DraftItem => ({ ...n, _key: nextKey(), sort_order: prev.length + k, purchase_tax: 0, supplier_offers: [] })),
+    ]);
+    return said;
+  };
 
   const subtotal = items.reduce((s, i) => s + i.quantity * i.unit_price, 0);
   const totalQty = items.reduce((s, i) => s + i.quantity, 0);
@@ -853,7 +867,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
       purchase_tax_global: items.every(i => i.purchase_tax_enabled),
       notes: meta.notes,
       extra_delivery_cost: meta.extra_delivery_cost,
-      extra_delivery_label: serializeExpenseLabels({ cost: meta.extra_delivery_label, delivery: meta.delivery_label, offers: offersByLine(), zone: meta.zone, orderType: meta.orderType }, proforma?.extra_delivery_label ?? null),
+      extra_delivery_label: serializeExpenseLabels({ cost: meta.extra_delivery_label, delivery: meta.delivery_label, offers: offersByLine(), zone: meta.zone, orderType: meta.orderType }, savedLabel.current),
       extra_cost_on_invoice: true,
       extra_expenses: meta.extra_expenses,
       deposit_amount: meta.deposit_amount,
@@ -868,6 +882,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
         ...proformaPayload,
         updated_at: new Date().toISOString(),
       }).eq('id', proforma.id);
+      savedLabel.current = proformaPayload.extra_delivery_label;
     } else {
       const { data, error: insertError } = await supabase.from('proformas').insert([{
         ...proformaPayload,
@@ -990,7 +1005,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
       purchase_tax_global: items.every(i => i.purchase_tax_enabled),
       notes: meta.notes,
       extra_delivery_cost: meta.extra_delivery_cost,
-      extra_delivery_label: serializeExpenseLabels({ cost: meta.extra_delivery_label, delivery: meta.delivery_label, offers: offersByLine(), zone: meta.zone, orderType: meta.orderType }, proforma?.extra_delivery_label ?? null),
+      extra_delivery_label: serializeExpenseLabels({ cost: meta.extra_delivery_label, delivery: meta.delivery_label, offers: offersByLine(), zone: meta.zone, orderType: meta.orderType }, savedLabel.current),
       extra_cost_on_invoice: true,
       extra_expenses: meta.extra_expenses,
       deposit_amount: meta.deposit_amount,
@@ -1484,7 +1499,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
             </button>
           )}
           {proforma && !isAssistant && (
-            <button type="button" onClick={() => openOrderChat({ id: proforma.id, client: proforma.client_code ?? '', confirmed: proforma.confirmed })} title="Чат с Джорджиком по этому заказу"
+            <button type="button" onClick={() => openOrderChat({ id: proforma.id, client: proforma.client_code ?? '', number: proforma.number ?? '', archived: proforma.archived, confirmed: proforma.confirmed })} title="Чат с Джорджиком по этому заказу"
               className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
               <MessageCircle size={13} />Чат
             </button>

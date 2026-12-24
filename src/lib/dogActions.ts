@@ -1,6 +1,6 @@
 import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
-import { askLocal, clientCodes, forgetRows, tableNow } from './dogLocal';
+import { askLocal, clientCodes, forgetRows, openNow, tableNow } from './dogLocal';
 import { asksForDay, clearQuestion } from './dogBrain';
 import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
@@ -47,6 +47,8 @@ export async function askDog(text: string, history: ChatLine[], owner: string, a
     const codes = needsCodes(text) ? await clientCodes(owner) : [];
     const move = moveOf(text, codes);
     if (move) return { reply: move.do === 'go' ? move.said : '', actions: [], move };
+    const opens = codes.length ? await openNow(text, owner).catch(() => null) : null;
+    if (opens) return opens;
     if (codes.length && opensOne(text, codes)) return askLocal(text, history, owner); // «открой заказ хеликс»
     if (!about.chat) { const table = await tableNow(text, owner).catch(() => null); if (table) return { reply: table, actions: [] }; }
     if (!about.focus) {
@@ -291,7 +293,7 @@ export async function perform(a: DogAction, owner: string): Promise<{ said: stri
     return { said: 'Готово, товар изменён', place: placeOf(a) };
   }
   if (a.type === 'create_order') return createOrder(a, owner);
-  if (a.type === 'order_prices' || a.type === 'choose_supplier' || a.type === 'markup') return fillOrder(a, owner);
+  if (a.type === 'order_prices' || a.type === 'choose_supplier' || a.type === 'markup') return fillOrder(a);
   if (a.type === 'confirm_order' || a.type === 'mark_paid' || a.type === 'mark_delivered' || a.type === 'add_payment') return changeOrder(a, owner);
   return { said: '', place: null };
 }

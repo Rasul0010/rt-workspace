@@ -4,7 +4,7 @@ import { findClient, toArticle } from './dogBrain';
 // «Открой раздел товары», «назад», «вниз», «найди артикул…»: driving the site by voice, at once and
 // without the AI.
 
-export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'close' } | { do: 'rest' } | { do: 'review' } | { do: 'chat'; fresh: boolean };
+export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'close' } | { do: 'rest' } | { do: 'review' } | { do: 'chats' } | { do: 'chat'; fresh: boolean };
 
 const SECTIONS: [RegExp, Exclude<Place['section'], 'order'>, string][] = [
   [/бухгалтери[яиюей]+(?![а-я])/, 'delivery', 'Введите пароль, и раздел «Бухгалтерия» откроется.'],
@@ -33,6 +33,7 @@ export function moveOf(text: string, codes: string[] = []): Move | null {
   const scroll = t.match(/^(?:(?:прокрути|пролистай|листай|полистай|спустись|поднимись|иди)(?: (?:страницу|дальше|еще))?\s*)?(вниз|ниже|вверх|выше|в (?:самое |самый )?начало|в (?:самый )?конец|в самый низ|в самый верх|наверх)$/);
   if (scroll) return { do: 'scroll', to: /начал|верх$|наверх/.test(scroll[1]) && scroll[1] !== 'вверх' ? 'top' : /конец|самый низ/.test(scroll[1]) ? 'bottom' : /вниз|ниже/.test(scroll[1]) ? 'down' : 'up' };
   if (/^(?:закройся|закрой (?:окно|отчет|чат|себя)|сверни(?:сь)?)$/.test(t)) return { do: 'close' };
+  if (/^(?:открой |покажи |зайди в |перейди в )?(?:мне )?(?:все |список )?чат(?:ы|ов)(?: заказов)?$/.test(t)) return { do: 'chats' };
   if (/^(?:открой |создай |начни |давай )?нов(?:ый|ого) чат[а-я]*$/.test(t)) return { do: 'chat', fresh: true };
   if (/^(?:открой|покажи|зайди в|перейди в) чат(?: заказа| по заказу)?$/.test(t)) return { do: 'chat', fresh: false };
   if (/^(?:рассказывай|рассказывай по порядку|рассказывай по одному|докладывай|давай по порядку|по порядку|по одному|начинай|что происходит|что нового|какие новости|что у нас(?: нового)?|разбер[а-я]* уведомлени[а-я]*|давай (?:разбер[а-я]*|уведомлени[а-я]*)|продолжай)$/.test(t)) return { do: 'review' };
@@ -77,7 +78,7 @@ export function scrollPage(to: 'down' | 'up' | 'top' | 'bottom') {
 }
 
 // Buttons that change or lose something are never pressed by a word that may be misheard.
-const RISKY = /удал|очист|корзин|подтверд|отмен|сохран|оплач|оплат|достав|объедин|разъедин|отказ|выйти|выход|архив|импорт|загруз|сброс|создать|добавить|вернуть|готово/i;
+const RISKY = /измен|удал|очист|корзин|подтверд|отмен|сохран|оплач|оплат|достав|объедин|разъедин|отказ|выйти|выход|архив|импорт|загруз|сброс|создать|добавить|вернуть|готово/i;
 export function pressButton(name: string): string {
   const want = cleanSaid(name);
   const all = [...document.querySelectorAll<HTMLElement>('button,a[href],[role=button],[role=tab]')].filter(e => outside(e) && e.offsetParent && !(e as HTMLButtonElement).disabled);

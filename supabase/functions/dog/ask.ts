@@ -128,7 +128,7 @@ async function orderContext(db: SupabaseClient, owner: string, id: string, chat:
   const [o, items, said] = await Promise.all([
     db.from('proformas').select('id, client_code, currency, confirmed, extra_delivery_label').eq('id', id).eq('owner', owner).eq('trashed', false).maybeSingle(),
     db.from('proforma_items').select('article, brand, description, quantity, unit_price, purchase_price, supplier').eq('proforma_id', id).eq('owner', owner).order('sort_order').limit(400),
-    db.from('dog_messages').select('chat, role, text, data').eq('proforma_id', id).order('id', { ascending: false }).limit(80),
+    db.from('dog_messages').select('chat, role, text, data, proformas!inner(id)').or(`id.eq.${id},merged_into.eq.${id}`, { referencedTable: 'proformas' }).order('id', { ascending: false }).limit(80),
   ]);
   if (o.error) throw o.error;
   if (items.error) throw items.error;

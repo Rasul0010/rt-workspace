@@ -181,6 +181,29 @@ export function clearQuestion(text: string): boolean {
     || (/^(?:сколько будет|посчитай|посчитать)\s/.test(t) && calc(t) !== null);
 }
 
+/** «Открой заказ 9103», «зайди в последнюю смету», «открой смету хеликс»: null when it is not that. */
+export function findOpen(text: string, data: WatchData, now = new Date()): DogReply | null {
+  const t = low(text).replace(/[«»"!?.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (t.length > 80 || !/(?:^|\s)(?:открой|открыть|открывай|зайд[иё]\S*|зайти|заход[иь]|перейд[иё]\S*|перейти|покажи)(?=\s)/.test(t) || !/заказ(?!чик)|смет|проформ|инвойс|сч[её]т/.test(t) || /заказы|сметы|сколько|чат|товар|артикул|запрос|нов(?:ый|ую)/.test(t)) return null;
+  const codes = [...new Set(data.orders.map(o => o.client_code.trim()).filter(Boolean))];
+  const newest = (l: typeof data.orders) => [...l].sort((x, y) => y.created_at.localeCompare(x.created_at));
+  const digits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, ''), last = /послед|свеж/.test(t), draft = /смет|проформ|неподтвержд|не подтвержд/.test(t);
+  const words = wordsToNumbers(t), n = digits(words.match(/\d[\d\s-]*/)?.[0]);
+  const named = findClient(t, codes);
+  let list = n.length > 2 ? data.orders.filter(o => digits(o.number) === n) : [];
+  if (!list.length && named) list = data.orders.filter(o => same(o.client_code, named.code));
+  // «Заказ файл 102» → FAYZ-102: the letters are misheard, the number is not.
+  if (!list.length && !named && n.length > 1) { const c = codes.filter(x => /[A-Z]/i.test(x) && x.match(/(\d+)\D*$/)?.[1] === n); if (c.length === 1) list = data.orders.filter(o => same(o.client_code, c[0])); }
+  if (!list.length && !named && !n && last) list = data.orders;
+  if (!list.length) return n || last ? { reply: n ? `Заказ ${n} не нашёл.` : 'Заказов нет.', actions: [] } : null;
+  const work = list.filter(o => !(o.confirmed && o.archived)), wanted = (work.length ? work : list).filter(o => !draft || !o.confirmed);
+  list = newest(wanted.length ? wanted : work.length ? work : list);
+  if (last) list = list.slice(0, 1);
+  const card = (o: (typeof list)[number]) => ({ ...BLANK, type: 'open_order' as const, id: o.id, client: o.client_code, confirmed: o.confirmed, text: `№ ${o.number}, ${ago(daysBetween(o.created_at, now))}, ${o.confirmed ? (o.paid ? 'оплачен' : 'не оплачен') : 'не подтверждён'}` });
+  return list.length === 1 ? { reply: `Открываю ${list[0].confirmed ? 'заказ' : 'смету'} ${list[0].client_code.trim()}.`, actions: [card(list[0])] }
+    : { reply: `У клиента ${list[0].client_code.trim()} ${orders(list.length)}, выберите.`, actions: list.slice(0, 5).map(card) };
+}
+
 export async function think(text: string, history: ChatLine[], b: BrainData, now = new Date()): Promise<DogReply> {
   // An answer to his question («Какой бренд?» → «тайхо») completes the task before it.
   let task = text;

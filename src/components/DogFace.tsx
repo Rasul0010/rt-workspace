@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-// The watch dog sitting and looking at you. It breathes, blinks, wags its tail, follows the
-// pointer with its eyes, does something small every few seconds and dozes off when nothing moves.
+// The watch dog sitting and looking at you. It follows the pointer with its eyes, blinks,
+// wags its tail or does something else small every few seconds and dozes off when nothing moves.
 
 export type DogMood = 'calm' | 'happy' | 'alarm';
-type Act = '' | 'tilt-l' | 'tilt-r' | 'ear' | 'lick' | 'sniff' | 'love';
-const IDLE: Act[] = ['tilt-l', 'tilt-r', 'ear', 'lick', 'sniff', 'ear'];
+type Act = '' | 'blink' | 'wag' | 'tilt-l' | 'tilt-r' | 'ear' | 'lick' | 'sniff' | 'love';
+const IDLE: Act[] = ['blink', 'wag', 'tilt-l', 'blink', 'tilt-r', 'wag', 'ear', 'lick', 'blink', 'sniff'];
 const SLEEP_AFTER = 2 * 60 * 1000;
 
 export default function DogFace({ mood, talking, busy, pet = 0, className = '' }: { mood: DogMood; talking: boolean; busy: boolean; /** changes on every pat */ pet?: number; className?: string }) {
@@ -17,9 +17,10 @@ export default function DogFace({ mood, talking, busy, pet = 0, className = '' }
   // Eyes and head follow the pointer; no movement for a while → asleep.
   useEffect(() => {
     let frame = 0;
-    let sleep = setTimeout(() => setAsleep(true), SLEEP_AFTER);
+    let sleep = setTimeout(() => setAsleep(true), SLEEP_AFTER), at = 0;
     const move = (e: PointerEvent) => {
-      if (frame) return;
+      if (frame || e.timeStamp - at < 100) return; // ten looks a second are enough
+      at = e.timeStamp;
       frame = requestAnimationFrame(() => {
         frame = 0;
         const el = svg.current;

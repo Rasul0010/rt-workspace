@@ -3,6 +3,7 @@ import { Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, Log
 import { getAccountantPassword, getDeliveryPassword } from './LoginPage';
 import { supabase } from '../lib/supabase';
 import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib/openProforma';
+import { openOrder } from '../lib/openOrder';
 import type { DeviceMode } from '../App';
 import NotificationBell from './NotificationBell';
 import type { Target } from '../lib/watchdog';
@@ -192,7 +193,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     return () => document.removeEventListener('input', f, true);
   }, []);
   function dogGo(p: Place, force = false): boolean {
-    if (typed.current && !force) return false;
+    if ((typed.current || openOrder()?.dirty) && !force) return false;
     if (p.section === 'order') { openFinding({ type: 'order', id: p.focus, confirmed: p.confirmed }); return true; }
     if (p.section === 'back') { if (showSettings) setShowSettings(false); else goBack(); return true; }
     if (p.section === 'refresh') { refreshPage(); return true; }
@@ -205,7 +206,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     else navigate(p.section);
     return true;
   }
-  const dogShow = (t: NonNullable<Target>) => { if (typed.current) return false; openFinding(t); return true; };
+  const dogShow = (t: NonNullable<Target>) => { if (typed.current || openOrder()?.dirty) return false; openFinding(t); return true; };
   const dog = role === 'admin' && <Suspense fallback={null}><WatchDog owner={owner} onOpen={openFinding} onGo={dogGo} onShow={dogShow} call={dogCall} /></Suspense>;
   const openRef = useRef(openTarget);
   openRef.current = openTarget;

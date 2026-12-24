@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { askDog, describe, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
 import { FILE_TYPES, MAX_FILES, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
 import { firstSentence } from '../lib/dogStream';
 import { pressButton, scrollPage, type Move } from '../lib/dogNav';
-import { openOrder, type OpenOrder } from '../lib/openOrder';
-import { loadChats, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
+import { openOrder, type OrderRef } from '../lib/openOrder';
+import { canEdit, EDITS, loadChats, PRESS_EDIT, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
 import { BLANK } from '../lib/dogBlank';
 import { canHear, hearOnce } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
@@ -54,7 +54,7 @@ interface Props {
   /** the name was said, or «стоп» while he spoke: n grows, text is what followed */
   called: { n: number; text: string; stop: boolean };
   /** the chat of this order; null = the common talk */
-  order: Omit<OpenOrder, 'dirty'> | null;
+  order: OrderRef | null;
   /** n grows = tell these one by one; prev: said before the first */
   review: { n: number; items: ReviewItem[]; quiet?: boolean };
   /** n grows = show this by himself; quiet: no voice yet */
@@ -63,7 +63,11 @@ interface Props {
   /** «рассказывай»: start the review */
   onReview: () => void;
   onRest: () => void;
+  /** the list of all chats */
+  onChats: () => void;
   onClose: () => void;
+  /** the window is folded: he goes on talking, nothing is seen */
+  folded: boolean;
   /** «открой чат»: the chat of the order on the page; false = no order is open */
   onChat: () => boolean;
 }
@@ -82,7 +86,7 @@ const Table = ({ rows }: { rows: string[][] }) => {
 };
 
 /** One thing under another: heading, then rows with the client on the left and the sum on the right. */
-function Answer({ text, onRead }: { text: string; onRead: () => void }) {
+const Answer = memo(function Answer({ text, onRead }: { text: string; onRead?: (t: string) => void }) {
   return (
     <div className="text-[14px] text-zinc-800">
       {blocks(text).map((b, i) => b.kind === 'title' ? <p key={i} className={`pb-1 text-[14px] font-semibold text-zinc-900 ${i ? 'pt-3' : ''}`}>{b.text}</p>
@@ -94,10 +98,10 @@ function Answer({ text, onRead }: { text: string; onRead: () => void }) {
               {b.todo && <p className="text-[13px] text-accent-600">{b.todo}</p>}
             </div>
           ))}
-      {canSpeak() && <button type="button" onClick={onRead} className="mt-1 flex items-center gap-1.5 py-1 text-[12.5px] font-medium text-accent-600"><Volume2 size={14} /> Озвучить</button>}
+      {onRead && canSpeak() && <button type="button" onClick={() => onRead(text)} className="mt-1 flex items-center gap-1.5 py-1 text-[12.5px] font-medium text-accent-600"><Volume2 size={14} /> Озвучить</button>}
     </div>
   );
-}
+});
 
 export default function DogTalk(props: Props) {
   const { owner, called, order, review } = props;
@@ -120,6 +124,7 @@ export default function DogTalk(props: Props) {
   const [note, setNote] = useState('');
   const mic = useRef<ReturnType<typeof hearOnce> | null>(null);
   const alive = useRef(true);
+  const dropNow = useRef<() => void>(() => undefined);
   const end = useRef<HTMLDivElement>(null);
   const [files, setFiles] = useState<DogFile[]>([]);
   const [reading, setReading] = useState(false); // a file is being made ready
@@ -133,7 +138,7 @@ export default function DogTalk(props: Props) {
   const [loading, setLoading] = useState(!!order);
   const ready = useRef<Promise<unknown>>(Promise.resolve());
   const linesOfChat = (n: number): Line[] => rows.current.filter(r => r.chat === n).map(r => ({ role: r.role, text: r.text, files: r.data?.files, row: r.id, cards: (r.data?.cards as Card[] | undefined)?.map(c => ({ ...BLANK, ...c, state: c.state === 'done' ? 'done' : 'new', note: c.state === 'done' ? c.note : '', place: null })) }));
-  const chatName = (n: number) => (lines && rows.current.filter(r => r.chat === n).flatMap(r => (r.data?.cards ?? []) as Card[]).map(c => c.supplier || c.lines?.find(l => l.supplier)?.supplier || '').find(Boolean)) || `Чат ${n}`;
+  const chatName = (n: number) => (lines && rows.current.filter(r => r.chat === n).flatMap(r => (r.data?.cards ?? []) as Card[]).map(c => c.supplier || c.lines?.find(l => l.supplier)?.supplier || '').find(Boolean)) || `Чат ${chats.indexOf(n) + 1 || n}`;
   function showChat(n: number) { if (working.current) return; endReview(); chatNow.current = n; setChatState(n); setLines(() => linesOfChat(n)); }
   function newChat() { const n = Math.max(0, ...rows.current.map(r => r.chat)) + 1; setChats(c => [...new Set([...c.filter(x => rows.current.some(r => r.chat === x)), n])]); showChat(n); }
   useEffect(() => {
@@ -203,13 +208,21 @@ export default function DogTalk(props: Props) {
     return () => { alive.current = false; mic.current?.abort(); mic.current = null; document.removeEventListener('visibilitychange', quiet); };
   }, []);
   useEffect(() => { // The question goes to the top, so a long answer is read from its beginning.
-    if (lines.length) (end.current?.parentElement?.querySelector('[data-last]') ?? end.current)?.scrollIntoView({ block: lines.some(l => l.role === 'user' || l.story) ? 'start' : 'nearest' }); }, [lines, busy]);
+    if (lines.length) (end.current?.parentElement?.querySelector('[data-last]') ?? end.current)?.scrollIntoView({ block: lines.some(l => l.role === 'user' || l.story) ? 'start' : 'nearest' }); }, [lines, busy, props.folded]);
   useEffect(() => {
     if (!props.story.n) return;
     setLines(l => [...l, { role: 'assistant', text: props.story.text, story: true }]);
     if (!props.story.quiet) onSay(props.story.said, undefined, true);
   }, [props.story.n]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [partial, setPartial] = useState(''); // the answer while it is being written
+  const [partial, setPartialState] = useState(''); // the answer while it is being written
+  const drawn = useRef({ at: 0, timer: 0 as unknown as ReturnType<typeof setTimeout> });
+  /** Eight times a second is smooth enough; every word would slow the page. */
+  const setPartial = (t: string) => {
+    clearTimeout(drawn.current.timer);
+    const show = () => { drawn.current.at = Date.now(); setPartialState(t); }, wait = 120 - (Date.now() - drawn.current.at);
+    if (!t || wait <= 0) show(); else drawn.current.timer = setTimeout(show, wait);
+  };
+  const readLine = useMemo(() => (t: string) => { dropNow.current(); now.current.onRead(t); }, []);
   const cut = useRef<{ text: string } | null>(null); // «стоп» while he still writes the answer
   useEffect(() => {
     if (!called.n) return;
@@ -286,9 +299,10 @@ export default function DogTalk(props: Props) {
       const r = await askDog(task, history, owner, { files: sent, ...(order ? { order: order.id, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
       if (!alive.current) return;
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
-      setLines(l => [...l, { role: 'assistant', text: r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
+      setLines(l => [...l, { role: 'assistant', text: r.actions.some(a => EDITS.includes(a.type) && !canEdit(a.id)) ? `${r.reply}\n${PRESS_EDIT}` : r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
       keep(all.current.length - 1);
       said = r.reply;
+      if (r.actions.some(a => EDITS.includes(a.type) && !canEdit(a.id))) said += `\n${PRESS_EDIT}`;
       // He goes to the section by himself; changes wait for «Сделать».
       if (r.actions.length === 1 && targetOf(r.actions[0])) {
         if (onShow(targetOf(r.actions[0])!)) setLines(l => l.map((x, i) => (i === l.length - 1 ? { ...x, cards: [] } : x)));
@@ -316,6 +330,7 @@ export default function DogTalk(props: Props) {
     const tellIt = (t: string) => { reply(t); answer(t, spoken); };
     if (m.do === 'close') { now.current.onClose(); return; }
     if (m.do === 'rest') { now.current.onRest(); return; }
+    if (m.do === 'chats') { now.current.onChats(); return; }
     if (m.do === 'review') { now.current.onReview(); return; }
     if (m.do === 'chat') {
       if (order) { if (m.fresh) newChat(); answer(m.fresh ? 'Новый чат открыт.' : 'Чат открыт.', spoken); } else if (!now.current.onChat()) tellIt('Сначала откройте заказ, чат есть в каждом заказе.');
@@ -336,6 +351,12 @@ export default function DogTalk(props: Props) {
     const said: string[] = [];
     for (const i of list) said.push(await act(li, i, false));
     working.current = false;
+    if (said.includes(PRESS_EDIT)) {
+      // The cards move to the end, so the next «да» finds them.
+      const cards = all.current[li].cards!.filter(c => c.state === 'new').map(c => ({ ...c, note: '' }));
+      setLines(l => [...l.map((x, i) => (i === li ? { ...x, cards: x.cards!.filter(c => c.state !== 'new') } : x)), { role: 'assistant', text: PRESS_EDIT, cards }]);
+      keep(li); keep(all.current.length - 1); answer(PRESS_EDIT, spoken); return;
+    }
     const t = said.filter(Boolean).join('. '), failed = list.some(i => all.current[li]?.cards?.[i]?.state === 'error');
     if (itemNow.current && !failed) { next(spoken, t); return; }
     if (t) { setLines(l => [...l, { role: 'assistant', text: t }]); keep(all.current.length - 1); answer(t, spoken); }
@@ -348,6 +369,8 @@ export default function DogTalk(props: Props) {
     const target = targetOf(card);
     if (target) { onOpen(target); return ''; }
     const set = (p: Partial<Card>) => setLines(l => l.map((x, i) => (i === li ? { ...x, cards: x.cards!.map((c, j) => (j === ci ? { ...c, ...p } : c)) } : x)));
+    // The user opens the smeta for changes himself; the card waits until then.
+    if (EDITS.includes(card.type) && !canEdit(card.id)) { if (openOrder()?.id !== card.id) onGo(placeOf(card)!); set({ state: 'new', note: PRESS_EDIT }); if (aloud) onSay(PRESS_EDIT); return PRESS_EDIT; }
     set({ state: 'busy' });
     let said: string;
     try { const r = await perform(card, owner); said = r.said; const here = r.place?.section === 'order' && openOrder()?.id === r.place.focus; set({ state: 'done', note: said, place: r.place && !onGo(r.place, here) ? r.place : null }); } catch (e) { said = (e as Error).message; set({ state: 'error', note: said }); }
@@ -387,6 +410,9 @@ export default function DogTalk(props: Props) {
     if (bad.length) setNote(bad.join('. '));
   }
 
+  dropNow.current = drop;
+  const lastRow = lines.map(x => x.role === 'user' || !!x.story).lastIndexOf(true);
+
   return (
     <div ref={root} className={`flex min-h-0 flex-col border-t border-zinc-100 ${order ? 'flex-1' : ''}`}>
       {over && <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-accent-500 bg-white/90 text-[15px] font-medium text-accent-600">Отпустите фото или файл здесь</div>}
@@ -400,8 +426,8 @@ export default function DogTalk(props: Props) {
       {(lines.length > 0 || busy) && (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-3">
           {lines.map((l, li) => (
-            <div key={li} data-last={li === lines.map(x => x.role === 'user' || !!x.story).lastIndexOf(true) ? '' : undefined}>
-              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-2xl bg-zinc-100 px-3 py-1.5 text-[13px] text-zinc-800">{l.text}{l.files?.map((f, i) => <span key={i} className="flex items-center gap-1 text-[12px] text-zinc-500"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={() => { drop(); now.current.onRead(l.text); }} />}
+            <div key={li} data-last={li === lastRow ? '' : undefined}>
+              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-2xl bg-zinc-100 px-3 py-1.5 text-[13px] text-zinc-800">{l.text}{l.files?.map((f, i) => <span key={i} className="flex items-center gap-1 text-[12px] text-zinc-500"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={readLine} />}
               {l.cards?.map((c, ci) => {
                 const d = describe(c), goods = linesOf(c);
                 return (
@@ -421,7 +447,7 @@ export default function DogTalk(props: Props) {
               })}
             </div>
           ))}
-          {busy && (partial ? <div data-last><Answer text={partial} onRead={() => undefined} /></div> : <p className="text-[13px] text-zinc-400">Думаю…</p>)}
+          {busy && (partial ? <div data-last><Answer text={partial} /></div> : <p className="text-[13px] text-zinc-400">Думаю…</p>)}
           <div ref={end} />
         </div>
       )}

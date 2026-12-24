@@ -1,14 +1,13 @@
-import { supabase, productPriceByCurrency, type Product, type Proforma, type ProformaItem } from './supabase';
+import { supabase, productPriceByCurrency, type Product, type Proforma } from './supabase';
 import type { DogAction, DogLine, Place } from './dogActions';
-import { DELIVERY_ZONES, offerKey, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
+import { DELIVERY_ZONES, serializeExpenseLabels } from './expenseLabels';
 import { setOrderGroup } from './orderGroup';
 import { cents, plainKey, quotesOf, withQuote, withSupplier, type PriceLine } from './orderMath';
 import { openOrder } from './openOrder';
 
 // Джорджик fills an order: creates it, writes suppliers' prices and sale prices. Only after the
-// user's «да», only while the order is not confirmed. Same rows as the order form (ProformaForm).
+// user's «да». An existing smeta is changed only in its open form, after «Изменить».
 
-type Work = PriceLine & { row: ProformaItem | null; line?: DogLine };
 const blankItem = { uom: 'PCS', supplier_payment: 0, purchase_tax_enabled: false, supplier_paid: false, supplier_discount_percent: 0, supplier_discount_fixed: 0, supplier_discount_mode: 'percent' as const };
 function check(error: unknown) { if (error) throw new Error('Не сохранилось. Попробуйте ещё раз'); }
 
@@ -86,21 +85,24 @@ export async function createOrder(a: DogAction, owner: string): Promise<{ said: 
   return { said: `Готово, заказ ${client.code} создан${items.length ? `, товаров ${items.length}` : ''}${trouble.length ? `. Но ${trouble.join(', ')}` : ''}`, place: { section: 'order', focus: id, confirmed: false } };
 }
 
-/** order_prices, choose_supplier, markup: one way in and one way out for the lines of an order. */
-export async function fillOrder(a: DogAction, owner: string): Promise<{ said: string; place: Place | null }> {
-  guardOpen(a.id);
-  const [got, had] = await Promise.all([
-    supabase.from('proformas').select('*').eq('id', a.id).eq('owner', owner).eq('trashed', false).is('merged_into', null).maybeSingle(),
-    supabase.from('proforma_items').select('*').eq('proforma_id', a.id).eq('owner', owner).order('sort_order').limit(1000),
-  ]);
-  check(got.error); check(had.error);
-  const o = got.data as Proforma | null;
-  if (!o) throw new Error('Заказ не найден');
-  if (o.confirmed) throw new Error('Заказ уже подтверждён. Цены в нём меняйте сами через «Изменить»');
-  if (a.type === 'order_prices' && a.currency !== o.currency && a.lines.some(l => l.buy > 0 || l.sale > 0)) throw new Error(`Заказ в ${o.currency}, а цены в ${a.currency}. Скажите курс`);
-  const labels = parseExpenseLabels(o.extra_delivery_label);
-  const rows = (had.data ?? []) as ProformaItem[];
-  let work: Work[] = rows.map((r, i) => ({ row: r, article: r.article ?? '', brand: r.brand ?? '', quantity: Number(r.quantity) || 0, unit_price: r.unit_price ?? 0, purchase_price: r.purchase_price ?? 0, supplier: r.supplier ?? '', offers: labels.offers?.[offerKey(r.article ?? '', i)] ?? [] }));
+/** Changes of a smeta: only after the user pressed «Изменить» in it. */
+export const EDITS: DogAction['type'][] = ['order_prices', 'choose_supplier', 'markup'];
+export const PRESS_EDIT = 'Нажмите в смете «Изменить» и скажите «да», тогда внесу.';
+export const canEdit = (id: string) => { const o = openOrder(); return o?.id === id && !!o.apply; };
+
+/** Puts the change into the open form; the user looks at it and saves it. */
+export async function fillOrder(a: DogAction): Promise<{ said: string; place: Place | null }> {
+  const o = openOrder();
+  if (o?.id !== a.id || !o.apply) throw new Error(PRESS_EDIT);
+  return { said: await o.apply(a), place: null };
+}
+
+export interface FormLine extends PriceLine { key: string }
+/** order_prices, choose_supplier, markup on the lines of the form: what to change and what to add. */
+export async function workOut(a: DogAction, currency: Proforma['currency'], had: FormLine[], owner: string): Promise<{ said: string; edits: Map<string, PriceLine>; adds: ReturnType<typeof newItem>[] }> {
+  if (a.type === 'order_prices' && a.currency !== currency && a.lines.some(l => l.buy > 0 || l.sale > 0)) throw new Error(`Заказ в ${currency}, а цены в ${a.currency}. Скажите курс`);
+  const work: FormLine[] = [...had];
+  const edits = new Map<string, PriceLine>();
   const find = (l: DogLine) => {
     const list = work.flatMap((w, i) => (plainKey(w.article) && plainKey(w.article) === plainKey(l.article) ? [i] : []));
     const exact = l.brand.trim() ? list.filter(i => plainKey(work[i].brand) === plainKey(l.brand)) : list;
@@ -108,9 +110,9 @@ export async function fillOrder(a: DogAction, owner: string): Promise<{ said: st
     return exact[0] ?? (l.brand.trim() && list.length === 1 && !work[list[0]].brand.trim() ? list[0] : -1);
   };
   const fresh: DogLine[] = [];
-  let goods: (Product | null)[] = [];
-  let changed = 0, said: string;
-  const put = (i: number, w: Work) => { if (JSON.stringify(w) !== JSON.stringify(work[i])) changed++; work[i] = w; };
+  let adds: ReturnType<typeof newItem>[] = [];
+  let said: string;
+  const put = (i: number, w: FormLine) => { if (JSON.stringify(w) !== JSON.stringify(work[i])) edits.set(w.key, w); work[i] = w; };
   if (a.type === 'order_prices') {
     for (const l of a.lines) {
       if (!l.article.trim() && !l.description.trim()) continue;
@@ -122,45 +124,55 @@ export async function fillOrder(a: DogAction, owner: string): Promise<{ said: st
       if (l.quantity > 0) w = { ...w, quantity: l.quantity };
       put(i, w);
     }
-    goods = await catalogue(fresh);
-    work = [...work, ...fresh.map((l, n) => ({ row: null, line: { ...l, article: goods[n]?.article ?? l.article }, ...(({ article, brand, quantity, unit_price, purchase_price, supplier }) => ({ article, brand, quantity, unit_price, purchase_price, supplier }))(newItem(l, goods[n], a.supplier, o.currency, owner)), offers: [] }))];
-    said = `Готово${changed ? `, изменил строк: ${changed}` : ''}${fresh.length ? `, добавил товаров: ${fresh.length}` : ''}`;
+    const goods = await catalogue(fresh);
+    adds = fresh.map((l, n) => newItem(l, goods[n], a.supplier, currency, owner));
+    said = `Внёс${edits.size ? `, изменил строк: ${edits.size}` : ''}${adds.length ? `, добавил товаров: ${adds.length}` : ''}`;
   } else if (a.type === 'choose_supplier') {
     if (a.lines.length) for (const l of a.lines) { const i = find(l); if (i < 0) throw new Error(`${l.article} нет в заказе`); const s = (l.supplier || a.supplier).trim(); if (s && !quotesOf(work[i]).some(q => plainKey(q.supplier) === plainKey(s))) throw new Error(`У поставщика ${s} нет цены на ${l.article}`); put(i, withSupplier(work[i], s)); }
     else work.forEach((w, i) => { if (!a.supplier || quotesOf(w).some(q => plainKey(q.supplier) === plainKey(a.supplier))) put(i, withSupplier(w, a.supplier)); });
-    said = changed ? `Готово, поменял поставщика в строках: ${changed}` : 'Эти поставщики уже стоят';
+    said = `Поменял поставщика в строках: ${edits.size}`;
   } else {
     if (!(a.percent > 0) || a.percent > 1000) throw new Error('Не понял, сколько процентов добавить');
     const only = new Set(a.lines.map(find));
     let skipped = 0;
     work.forEach((w, i) => { if (a.lines.length && !only.has(i)) return; if (!(w.purchase_price > 0)) { skipped++; return; } put(i, { ...w, unit_price: cents(w.purchase_price * (1 + a.percent / 100)) }); });
-    said = `Готово, цены продажи посчитал в строках: ${changed}${skipped ? `. Без цены закупа осталось: ${skipped}` : ''}`;
+    said = `Цены продажи посчитал в строках: ${edits.size}${skipped ? `. Без цены закупа осталось: ${skipped}` : ''}`;
   }
-  if (!changed && !fresh.length) return { said: a.type === 'choose_supplier' ? said : 'Всё это уже записано', place: { section: 'order', focus: o.id, confirmed: false } };
-
-  const offers = Object.fromEntries(work.flatMap((w, i) => (w.offers.length ? [[offerKey(w.article, i), w.offers]] : [])));
-  // First the order itself, only if nobody changed it meanwhile; then its lines.
-  const lock = await supabase.from('proformas').update({ extra_delivery_label: serializeExpenseLabels({ ...labels, offers }), total_amount: totalOf(o, work), updated_at: new Date().toISOString() }).eq('id', o.id).eq('owner', owner).eq('updated_at', o.updated_at).select('id');
-  check(lock.error);
-  if (!lock.data?.length) throw new Error('Заказ только что изменили. Попробуйте ещё раз');
-  const was = new Map(rows.map(r => [r.id, r]));
-  const edits = work.flatMap(w => {
-    const r = w.row && was.get(w.row.id);
-    if (!r || (r.unit_price === w.unit_price && r.purchase_price === w.purchase_price && (r.supplier ?? '') === w.supplier && Number(r.quantity) === w.quantity)) return [];
-    return [supabase.from('proforma_items').update({ unit_price: w.unit_price, purchase_price: w.purchase_price, supplier: w.supplier, quantity: w.quantity }).eq('id', r.id).eq('owner', owner).select('id')];
-  });
-  const adds = fresh.length ? [supabase.from('proforma_items').insert(fresh.map((l, n) => ({ ...newItem(l, goods[n], a.supplier, o.currency, owner), proforma_id: o.id, sort_order: rows.length + n }))).select('id')] : [];
-  const bad = (await Promise.all([...edits, ...adds])).filter(r => r.error || !r.data?.length).length;
-  if (bad) throw new Error('Часть строк не записалась. Проверьте заказ и повторите');
-  return { said, place: { section: 'order', focus: o.id, confirmed: false } };
+  if (!edits.size && !adds.length) return { said: a.type === 'choose_supplier' ? 'Эти поставщики уже стоят' : 'Всё это уже записано', edits, adds };
+  return { said: `${said}. Проверьте и нажмите «Сохранить»`, edits, adds };
 }
 
-/* ---------- Chats of an order ---------- */
 export interface ChatRow { id: number; chat: number; role: 'user' | 'assistant'; text: string; data: { cards?: unknown[]; files?: string[] } | null; created_at: string }
+/** Also the chats of the orders that were merged into this one: they get numbers of their own (1001, 2001…). */
 export async function loadChats(order: string): Promise<ChatRow[]> {
-  const { data, error } = await supabase.from('dog_messages').select('id, chat, role, text, data, created_at').eq('proforma_id', order).order('id', { ascending: false }).limit(300);
+  const { data, error } = await supabase.from('dog_messages').select('id, chat, role, text, data, created_at, proforma_id, proformas!inner(id)').or(`id.eq.${order},merged_into.eq.${order}`, { referencedTable: 'proformas' }).order('id', { ascending: false }).limit(300);
   if (error) throw new Error('Чат не загрузился');
-  return ((data ?? []) as ChatRow[]).reverse();
+  const rows = ((data ?? []) as unknown as (ChatRow & { proforma_id: string })[]).reverse(), from = [...new Set(rows.map(r => r.proforma_id).filter(id => id !== order))].sort();
+  return rows.map(r => (r.proforma_id === order ? r : { ...r, chat: r.chat + 1000 * (from.indexOf(r.proforma_id) + 1) }));
+}
+
+export interface ChatOrder { id: string; client: string; number: string; confirmed: boolean; archived: boolean; last: string; at: string }
+/** All orders that have a chat, the newest talk first. Orders in the trash are left out. */
+export async function listChats(owner: string): Promise<ChatOrder[]> {
+  const fields = 'id, number, client_code, confirmed, archived, trashed, merged_into';
+  type Row = { id: string; number: string | null; client_code: string | null; confirmed: boolean; archived: boolean; trashed: boolean; merged_into: string | null };
+  const { data, error } = await supabase.from('proformas').select(`${fields}, dog_messages!inner(text, created_at)`).eq('owner', owner)
+    .order('id', { referencedTable: 'dog_messages', ascending: false }).limit(1, { referencedTable: 'dog_messages' }).limit(1000);
+  if (error) throw new Error('Чаты не загрузились');
+  const rows = (data ?? []) as unknown as (Row & { dog_messages: { text: string; created_at: string }[] })[];
+  const orders = new Map<string, Row>(rows.map(r => [r.id, r])), missing = [...new Set(rows.flatMap(r => (r.merged_into && !orders.has(r.merged_into) ? [r.merged_into] : [])))];
+  if (missing.length) {
+    const more = await supabase.from('proformas').select(fields).in('id', missing);
+    if (more.error) throw new Error('Чаты не загрузились');
+    for (const r of (more.data ?? []) as Row[]) orders.set(r.id, r);
+  }
+  const out = new Map<string, ChatOrder>();
+  for (const r of rows) {
+    const o = r.merged_into ? orders.get(r.merged_into) : r, m = r.dog_messages[0];
+    if (!o || o.trashed || !m || (out.get(o.id)?.at ?? '') >= m.created_at) continue;
+    out.set(o.id, { id: o.id, client: o.client_code ?? '', number: o.number ?? '', confirmed: o.confirmed, archived: o.confirmed && o.archived, last: m.text.replace(/^(?:## |- )/gm, '').replace(/\s*[|\n]+\s*/g, ' ').trim().slice(0, 90), at: m.created_at });
+  }
+  return [...out.values()].sort((a, b) => b.at.localeCompare(a.at));
 }
 export async function saveLine(order: string, chat: number, role: ChatRow['role'], text: string, data: ChatRow['data']): Promise<number | null> {
   const r = await supabase.from('dog_messages').insert({ proforma_id: order, chat, role, text: text.slice(0, 20000), data }).select('id').maybeSingle();

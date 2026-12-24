@@ -189,7 +189,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view, lightboxPhoto, lightboxVideo, selected, unlocked]);
-  useEffect(() => (view === 'detail' && selected ? setOpenOrder({ id: selected.id, client: selected.client_code ?? '', confirmed: true, dirty: unlocked }) : undefined), [view, selected, unlocked]);
+  useEffect(() => (view === 'detail' && selected ? setOpenOrder({ id: selected.id, client: selected.client_code ?? '', number: selected.number ?? '', archived: selected.archived, confirmed: true, dirty: unlocked }) : undefined), [view, selected, unlocked]);
 
   async function fetchAll() {
     setLoading(true);
@@ -2470,7 +2470,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
         </span>
         <div className="flex items-center gap-1.5">
           {selected && role === 'admin' && (
-            <button type="button" onClick={() => openOrderChat({ id: selected.id, client: selected.client_code ?? '', confirmed: selected.confirmed })} title="Чат с Джорджиком по этому заказу"
+            <button type="button" onClick={() => openOrderChat({ id: selected.id, client: selected.client_code ?? '', number: selected.number ?? '', archived: selected.archived, confirmed: selected.confirmed })} title="Чат с Джорджиком по этому заказу"
               className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
               <MessageCircle size={13} />Чат
             </button>

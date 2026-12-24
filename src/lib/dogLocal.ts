@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { inspect, type WatchData } from './watchdog';
 import { loadWatchData } from './watchdata';
-import { findClient, think, type FoundProduct } from './dogBrain';
+import { findClient, findOpen, think, type FoundProduct } from './dogBrain';
 import { mayBeTable, paidAnswer, salesTable } from './dayStory';
 import type { ChatLine, DogReply } from './dogActions';
 
@@ -23,6 +23,7 @@ function rows(owner: string): Promise<WatchData> {
 export const warmRows = (owner: string) => { void rows(owner).catch(() => undefined); };
 /** Tables that are only counted: shown at once, without the AI. */
 export const tableNow = (text: string, owner: string) => (mayBeTable(text) ? rows(owner).then(d => (findClient(text.toLowerCase(), d.clients.map(c => c.code)) ? null : paidAnswer(text, d) ?? salesTable(text, d))) : Promise.resolve(null));
+export const openNow = (text: string, owner: string) => rows(owner).then(d => findOpen(text, d));
 export const clientCodes = (owner: string) => rows(owner).then(d => d.clients.map(c => c.code), () => [] as string[]);
 
 /** «R457A-050» → %R%457%A%0%50%: finds the article however its dashes and dots are written. */
