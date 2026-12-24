@@ -4,7 +4,7 @@ import { findClient, toArticle } from './dogBrain';
 // «Открой раздел товары», «назад», «вниз», «найди артикул…»: driving the site by voice, at once and
 // without the AI.
 
-export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'close' } | { do: 'rest' } | { do: 'review' } | { do: 'chats'; memory?: boolean } | { do: 'chat'; fresh: boolean };
+export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'close' } | { do: 'rest' } | { do: 'review'; /** the rest, not urgent */ rest?: boolean } | { do: 'offers' } | { do: 'wide'; on: boolean } | { do: 'chats'; memory?: boolean } | { do: 'chat'; fresh: boolean };
 
 const SECTIONS: [RegExp, Exclude<Place['section'], 'order'>, string][] = [
   [/бухгалтери[яиюей]+(?![а-я])/, 'delivery', 'Введите пароль, и раздел «Бухгалтерия» откроется.'],
@@ -21,7 +21,10 @@ const FIND = /^(?:найди|найти|ищи|поищи|отыщи)(?![а-я])
 const FILL = /(?:^|\s)(?:мне|нам|пожалуйста|раздел[а-я]*|страниц[а-я]*|вкладк[а-я]*|сайт[а-я]*|меню|там|и|в|во|на|к|ко|по|для|мои|наши|все|список|у|с|код|кодом)(?=\s|$)/g;
 export const cleanSaid = (text: string) => text.toLowerCase().replace(/ё/g, 'е').replace(/[«»"!?]|[.,](?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:джордж[а-я]*|слушай|ну|а|так|пожалуйста|давай(?!\s+(?:в|на)\s))\s+)+/, '');
 
-export const RESTS = /^(?:(?:все|иди|можешь|ты)\s+)*(?:отдыха[а-я]*|отдохни|отдых|поспи|спи|спать|засыпай|отключ[а-я]*|выключ[а-я]*|на место|свободен)(?:\s+(?:пока|спасибо|джордж[а-я]*))*$/;
+export const RESTS = /^(?:(?:все|иди|можешь|ты|ложись|пора|давай|где)\s+)*(?:отдыха[а-я]*|отдохни|отдых|поспи|спи|спать|засыпай|отключ[а-я]*|выключ[а-я]*|на место|свободен)(?:\s+(?:пока|спасибо|джордж[а-я]*))*$/;
+
+/** «Джорджик, проснись»: the only words he hears while he sleeps. */
+export const WAKES = /(?:^|\s)(?:проснись|просыпайся|просыпаться|вставай|подъем|подъём|пора вставать)(?![а-яё])[\s,.!]*/i;
 
 /** What to do on the site, or null when it is a question or a task. codes: for «найди клиента …». */
 export function moveOf(text: string, codes: string[] = []): Move | null {
@@ -37,6 +40,10 @@ export function moveOf(text: string, codes: string[] = []): Move | null {
   if (/^(?:открой |создай |начни |давай )?нов(?:ый|ого) чат[а-я]*$/.test(t)) return { do: 'chat', fresh: true };
   if (/^(?:открой|покажи|зайди в|перейди в) чат(?: заказа| по заказу)?$/.test(t)) return { do: 'chat', fresh: false };
   if (/^(?:рассказывай|рассказывай по порядку|рассказывай по одному|докладывай|давай по порядку|по порядку|по одному|начинай|что происходит|что нового|какие новости|что у нас(?: нового)?|разбер[а-я]* уведомлени[а-я]*|давай (?:разбер[а-я]*|уведомлени[а-я]*)|продолжай)$/.test(t)) return { do: 'review' };
+  if (/^(?:покажи |расскажи |давай |разбер[а-я]* )?(?:(?:все |про )?остальное|мелочи|не ?срочное|остальные замечания|замечания)$/.test(t)) return { do: 'review', rest: true };
+  if (/^(?:открой |покажи |сделай |составь |подготовь |дай )?(?:мне )?(?:списк[а-я]*|предложени[а-я]*)(?: предложени[а-я]*)?(?: для| по)? (?:всех |каждого |каждому )?клиент(?:ов|ам|а|у)$/.test(t)) return { do: 'offers' };
+  if (/^(?:(?:открой|откройся|покажи|разверни|развернись|сделай) )?(?:все )?на (?:весь|полный) экран$|^развернись$/.test(t)) return { do: 'wide', on: true };
+  if (/^(?:обычн[а-я]* (?:размер|окно)|сверни экран|уменьши(?:сь)?(?: окно)?|выйди из полного экрана)$/.test(t)) return { do: 'wide', on: false };
   const press = t.match(/^(?:нажми|кликни|жми)(?:те)?(?: на)?(?: кнопк[уи])? (.+)$/);
   if (press) return { do: 'press', name: press[1] };
   if (/^(?:открой|покажи) (?:новый заказ|новую смету|форму (?:нового )?заказа)$/.test(t)) return { do: 'go', place: { section: 'new-order' }, said: 'Открыл новый заказ.' };

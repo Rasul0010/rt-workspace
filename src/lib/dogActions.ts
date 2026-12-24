@@ -6,6 +6,7 @@ import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
 import type { DogFile } from './dogFiles';
 import { memoryWish, remember } from './dogMemory';
+import { wantsWeb } from './dogWeb';
 import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
 import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
 
@@ -43,7 +44,7 @@ const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 /** The AI answers; without it Джорджик answers with his own head (dogBrain). */
 export async function askDog(text: string, history: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
-  const files = about.files ?? [];
+  const files = about.files ?? [], web = !files.length && wantsWeb(text);
   if (!files.length) {
     const wish = memoryWish(text, history);
     if (wish) {
@@ -54,11 +55,11 @@ export async function askDog(text: string, history: ChatLine[], owner: string, a
     const codes = needsCodes(text) ? await clientCodes(owner) : [];
     const move = moveOf(text, codes);
     if (move) return { reply: move.do === 'go' ? move.said : '', actions: [], move };
-    const opens = codes.length ? await openNow(text, owner).catch(() => null) : null;
+    const opens = web ? null : codes.length ? await openNow(text, owner).catch(() => null) : null;
     if (opens) return opens;
-    if (codes.length && opensOne(text, codes)) return askLocal(text, history, owner); // «открой заказ хеликс»
-    if (!about.chat) { const table = await tableNow(text, owner).catch(() => null); if (table) return { reply: table, actions: [] }; }
-    if (!about.focus) {
+    if (!web && codes.length && opensOne(text, codes)) return askLocal(text, history, owner); // «открой заказ хеликс»
+    if ((!about.chat || /(?:отч[её]т|итог).*недел/i.test(text)) && !web) { const table = await tableNow(text, owner).catch(() => null); if (table) return { reply: table, actions: [] }; }
+    if (!about.focus && !web) {
       if (!about.chat && (Date.now() < noAiUntil || asksForDay(text))) return askLocal(text, history, owner);
       // Clear questions are counted here at once; what his own head did not get goes to the AI.
       if (clearQuestion(text)) { const r = await askLocal(text, history, owner).catch(() => null); if (r && !/^(?:Не понял|Какой |Какая |Напишите)|не нашёл/.test(r.reply)) return r; }
@@ -73,6 +74,7 @@ export async function askDog(text: string, history: ChatLine[], owner: string, a
     const body = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
     if (/^(no|bad) key/.test(body?.error ?? '')) noAiUntil = Date.now() + 5 * 60000;
     // His own head knows neither files nor the prices of suppliers: better to say so than to answer wrong.
+    if (web) throw new Error('Не получилось проверить в интернете. Попробуйте ещё раз');
     if (files.length || about.chat) throw new Error(noAiUntil > Date.now() ? 'ИИ не подключён, без него не могу' : files.length ? 'Не смог разобрать файл. Попробуйте ещё раз или пришлите меньше страниц' : 'Не получилось ответить. Попробуйте ещё раз');
     return askLocal(text, history, owner);
   }

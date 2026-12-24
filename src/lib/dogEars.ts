@@ -28,6 +28,27 @@ export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, err
   return { stop: () => r.stop(), abort: () => { dropped = true; clearTimeout(still); micReleased(); r.abort(); } };
 }
 
+/** Listens while the user holds the key or the dog: no pause ends it, only stop(). */
+export function hearHold(onText: (t: string) => void, onEnd: (heard: string, error: string) => void): { stop: () => void; abort: () => void } {
+  let before = '', heard = '', error = '', over = false, ended = false, tries = 0, late: ReturnType<typeof setTimeout> | undefined, r: Recognition;
+  const all = () => [before, heard].filter(Boolean).join(' ').trim();
+  const finish = () => { if (ended) return; ended = true; clearTimeout(late); micReleased(); onEnd(all(), error); };
+  const run = () => {
+    r = new Speech!();
+    r.lang = 'ru-RU'; r.interimResults = true; r.continuous = true;
+    r.onresult = e => { heard = Array.from(e.results, x => x[0].transcript.trim()).join(' ').trim(); onText(all()); };
+    r.onerror = e => { error = e.error; };
+    // The browser may stop by itself: go on while it is held.
+    r.onend = () => { if (over || (error && error !== 'no-speech') || ++tries > 20) { finish(); return; } before = all(); heard = ''; error = ''; try { run(); } catch { finish(); } };
+    r.start();
+  };
+  run();
+  return {
+    stop: () => { over = true; late = setTimeout(() => { r.onend = null; r.abort(); finish(); }, 1200); r.stop(); },
+    abort: () => { if (ended) return; ended = true; clearTimeout(late); r.onend = null; micReleased(); r.abort(); },
+  };
+}
+
 // Speech recognition often writes the name as «джойстик», «жоржик», «джорчик», «дёртик», «чертик».
 const NAME = /(?:^|[^\p{L}])(?:д?жо[рй]\p{L}*|[дтч][жшч]?[оеё]р(?:[дт][жшч]?|[жшч])ик\p{L}*|д?ж[аеёуы]р(?:[дт][жшч]?|[жшч])ик\p{L}*|george|georgie?|joystick)(?![\p{L}])/iu;
 /** Text after the name «Джорджик», or null when the name was not said. */

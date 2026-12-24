@@ -1,142 +1,223 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
-// The watch dog sitting and looking at you. It follows the pointer with its eyes, blinks,
-// wags its tail or does something else small every few seconds and dozes off when nothing moves.
+// Джорджик, drawn and moved like a puppet: every part (head, ears, tail, paws, mouth) is on its own
+// spring, so one movement flows into another and the ears come a little after the head.
+// Between his small actions the clock is stopped: an endless animation made Safari slow.
 
 export type DogMood = 'calm' | 'happy' | 'alarm';
-type Act = '' | 'blink' | 'wag' | 'tilt-l' | 'tilt-r' | 'ear' | 'lick' | 'sniff' | 'love';
-const IDLE: Act[] = ['blink', 'wag', 'tilt-l', 'blink', 'tilt-r', 'wag', 'ear', 'lick', 'blink', 'sniff'];
+/** listen: to the user; think: over the answer; check: walks over the data with a magnifier; carry: dragged by the user */
+export type DogState = 'idle' | 'listen' | 'think' | 'talk' | 'check' | 'sleep' | 'carry';
+
+const REST = {
+  pop: 1, y: 0, sq: 0, lean: 0, // whole body: size, jump, squash, swing
+  hx: 0, hy: 0, hr: 0, // head
+  fx: 0, fy: 0, // where the face is turned, -1…1
+  el: 0, er: 0, perk: 0, // ears
+  tail: 0, lid: 1, wide: 0, brow: 0, smile: 0, mouth: 0, tongue: 0, pl: 0, pr: 0, glass: 0, gx: 0,
+};
+type Part = keyof typeof REST;
+type Pose = Record<Part, number>;
+const PARTS = Object.keys(REST) as Part[];
+/** stiffness and damping: low damping swings longer */
+const SPRING: Partial<Record<Part, [number, number]>> = {
+  pop: [190, 13], y: [260, 15], sq: [300, 13], lean: [70, 5.5], hr: [110, 12], el: [150, 8], er: [150, 8], tail: [320, 14],
+  lid: [1400, 70], mouth: [900, 46], fx: [90, 15], fy: [90, 15], gx: [60, 14], pl: [170, 15], pr: [170, 15],
+};
+const USUAL: [number, number] = [140, 16];
+
+type Act = { name: string; ms: number; /** p: 0…1, s: seconds since its start */ pose: (t: Pose, p: number, s: number) => void };
+const hump = (p: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, p)));
+const hold = (p: number) => Math.min(1, p * 5, (1 - p) * 5);
+const blink: Act = { name: 'blink', ms: 170, pose: t => { t.lid = 0; } };
+const breath: Act = { name: 'breath', ms: 2600, pose: (t, p) => { t.sq = -0.028 * hump(p); t.hy -= 1.3 * hump(p); } };
+const IDLE: Act[] = [
+  blink, breath, blink, breath,
+  { name: 'wag', ms: 1700, pose: (t, p, s) => { t.tail = Math.sin(s * 17) * 17 * hold(p); t.smile = 1; } },
+  { name: 'look', ms: 2600, pose: (t, p) => { t.fx = p < 0.5 ? -0.9 : 0.9; t.hr = t.fx * 4; if (p > 0.46 && p < 0.53) t.lid = 0; } },
+  { name: 'tilt', ms: 1900, pose: (t, p) => { t.hr = 15 * hold(p); t.perk = 0.6; t.brow = 1; } },
+  { name: 'flick', ms: 620, pose: (t, _p, s) => { t.el = Math.sin(s * 38) * 13; } },
+  { name: 'lick', ms: 1300, pose: (t, p) => { t.tongue = hold(p); t.fy = -0.25; t.smile = 1; } },
+  { name: 'yawn', ms: 1900, pose: (t, p) => { const k = hump(p); t.mouth = k * 1.15; t.lid = 1 - k; t.fy = -0.7 * k; t.hy -= 3 * k; t.el = -14 * k; t.er = 14 * k; } },
+  { name: 'stretch', ms: 1500, pose: (t, p) => { const k = hump(p); t.sq = 0.13 * k; t.hy += 5 * k; t.lid = 1 - 0.8 * k; t.tail = Math.sin(p * 40) * 9; } },
+];
+const ALERT: Act[] = [blink, breath, blink,
+  { name: 'tap', ms: 1000, pose: (t, _p, s) => { t.pr = Math.max(0, Math.sin(s * 16)) * 7; t.brow = 1; } },
+  { name: 'hop', ms: 620, pose: (t, p) => { t.y = -9 * hump(p); t.perk = 1; } },
+];
+const LOVE: Act = { name: 'love', ms: 1700, pose: (t, p, s) => { t.lid = 0; t.smile = 1; t.hy -= 3; t.hr = Math.sin(s * 9) * 6; t.tail = Math.sin(s * 30) * 24; t.el = -18; t.er = 18; t.y = -5 * Math.abs(Math.sin(s * 9)) * hold(p); t.tongue = 0.8; } };
 const SLEEP_AFTER = 2 * 60 * 1000;
 
-export default function DogFace({ mood, talking, busy, pet = 0, className = '' }: { mood: DogMood; talking: boolean; busy: boolean; /** changes on every pat */ pet?: number; className?: string }) {
+export default function DogFace({ mood, state = 'idle', pet = 0, className = '' }: { mood: DogMood; state?: DogState; /** grows with every pat */ pet?: number; className?: string }) {
   const id = useId().replace(/:/g, '');
   const svg = useRef<SVGSVGElement>(null);
-  const [act, setAct] = useState<Act>('');
-  const [asleep, setAsleep] = useState(false);
+  const want = useRef({ mood, state });
+  want.current = { mood, state };
+  const rig = useRef<{ wake: () => void; play: (a: Act) => void } | null>(null);
 
-  // Eyes and head follow the pointer; no movement for a while → asleep.
   useEffect(() => {
-    let frame = 0;
-    let sleep = setTimeout(() => setAsleep(true), SLEEP_AFTER), at = 0;
-    const move = (e: PointerEvent) => {
-      if (frame || e.timeStamp - at < 100) return; // ten looks a second are enough
-      at = e.timeStamp;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const el = svg.current;
-        if (!el) return;
-        const r = el.getBoundingClientRect();
-        const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height * 0.4);
-        const far = Math.hypot(dx, dy) || 1, k = Math.min(1, far / 160);
-        el.style.setProperty('--look-x', ((dx / far) * k).toFixed(3));
-        el.style.setProperty('--look-y', ((dy / far) * k).toFixed(3));
-      });
-      clearTimeout(sleep);
-      setAsleep(false);
-      sleep = setTimeout(() => setAsleep(true), SLEEP_AFTER);
-    };
-    window.addEventListener('pointermove', move, { passive: true });
-    window.addEventListener('pointerdown', move, { passive: true });
-    return () => { cancelAnimationFrame(frame); clearTimeout(sleep); window.removeEventListener('pointermove', move); window.removeEventListener('pointerdown', move); };
-  }, []);
+    const el = svg.current!;
+    const part = Object.fromEntries([...el.querySelectorAll<SVGElement>('[data-p]')].map(e => [e.dataset.p!, e]));
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const now: Pose = { ...REST, pop: still ? 1 : 0.3 }, speed = Object.fromEntries(PARTS.map(p => [p, 0])) as Pose;
+    const look = { x: 0, y: 0 };
+    let act: { a: Act; at: number } | null = null, frame = 0, last = 0, since = performance.now(), was: DogState = want.current.state;
+    let asleep = false, swing = 0, sayAt = 0, open = 0, accent = 0, left = 7;
 
-  // A small random action every 4–9 seconds.
-  useEffect(() => {
-    let t = 0, end = 0;
-    const next = () => {
-      t = window.setTimeout(() => {
-        if (document.visibilityState === 'visible') {
-          setAct(a => (a === 'love' ? a : IDLE[Math.floor(Math.random() * IDLE.length)]));
-          end = window.setTimeout(() => setAct(a => (a === 'love' ? a : '')), 1700);
+    /** Where every part wants to be now; true: something goes on, the clock must not stop. */
+    const aim = (t: Pose, ms: number): boolean => {
+      const { mood: m, state: st } = want.current, s = (ms - since) / 1000;
+      t.fx = look.x; t.fy = look.y; t.hr = look.x * 4;
+      if (m === 'alarm') { t.perk = 0.8; t.brow = 0.7; } else if (m === 'happy') t.smile = 1;
+      if (st === 'carry') { t.lean = Math.max(-38, Math.min(38, -swing * 1.5)); swing *= 0.9; t.sq = -0.09; t.pl = t.pr = -4; t.wide = 1; t.brow = 1; t.fx = t.fy = 0; t.el = -8; t.er = 8; t.tail = 24; return true; }
+      if (st === 'sleep' || (asleep && st === 'idle')) { t.lid = 0; t.hy = 15; t.hr = 5; t.fx = t.fy = 0; t.el = -20; t.er = 20; t.perk = 0; t.brow = 0; t.tail = -14; t.sq = 0.05; t.smile = 0; }
+      else if (st === 'talk') {
+        if (ms > sayAt) { // the next syllable, and a breath after a few words
+          left--; const rest = left < 0; if (rest) left = 5 + Math.random() * 8;
+          open = rest ? 0 : 0.25 + Math.random() * 0.75; accent = open > 0.8 ? 1 : accent * 0.6; sayAt = ms + (rest ? 260 : 85 + Math.random() * 85);
         }
-        next();
-      }, 4000 + Math.random() * 5000);
+        t.mouth = open; t.brow = accent; t.hy += accent * -2; t.hr = Math.sin(s * 1.7) * 5; t.fx = look.x * 0.5 + Math.sin(s * 0.9) * 0.3; t.tail = Math.sin(s * 9) * 10;
+        t.pr = Math.max(0, Math.sin(s * 1.1) - 0.45) * 26; // explains with a paw
+        if (s % 3.4 < 0.13) t.lid = 0;
+        return true;
+      } else if (st === 'listen') { t.hr = 13 + Math.sin(s * 1.6) * 2; t.perk = 1; t.brow = 1; t.wide = 0.6; t.er = Math.sin(s * 5) * 3; t.hx = 2; t.tail = Math.sin(s * 5) * 6; if (s % 3 < 0.13) t.lid = 0; return true; }
+      else if (st === 'think') { t.fx = 0.75 + Math.sin(s * 1.3) * 0.2; t.fy = -1; t.hr = -7; t.brow = 0.6; t.pl = 13; t.el = Math.sin(s * 3) * 4; t.tail = Math.sin(s * 2.5) * 8; if (s % 2.6 < 0.13) t.lid = 0; return true; }
+      else if (st === 'check') { const x = Math.sin(s * 1.9); t.glass = 1; t.gx = x; t.fx = x * 0.9; t.fy = 0.35; t.hr = x * 6; t.pr = 14; t.perk = 0.5; t.tail = Math.sin(s * 8) * 9; return true; }
+      if (act) { const p = (ms - act.at) / act.a.ms; if (p >= 1) act = null; else act.a.pose(t, p, (ms - act.at) / 1000); }
+      return !!act;
     };
+
+    const draw = () => {
+      const n = now, set = (p: string, v: string) => part[p]?.setAttribute('transform', v), f = (v: number) => v.toFixed(2);
+      const sx = n.pop * (1 + n.sq * 0.7), sy = n.pop * (1 - n.sq);
+      set('all', `rotate(${f(n.lean)} 60 14) translate(60 ${f(112 + n.y)}) scale(${f(sx)} ${f(sy)}) translate(-60 -112)`);
+      const air = Math.max(0.35, 1 + n.y / 28) * n.pop;
+      set('shade', `translate(60 113) scale(${f(air)}) translate(-60 -113)`);
+      set('tail', `rotate(${f(n.tail)} 80 101)`);
+      set('head', `translate(${f(n.hx + n.fx * 2)} ${f(n.hy + n.fy * 1.6)}) rotate(${f(n.hr)} 60 72)`);
+      // The far ear hides behind the head, the face goes further than the head: it looks turned, not moved.
+      set('el', `translate(${f(-n.fx * 2)} ${f(-n.fy * 1.6)}) rotate(${f(n.el - n.perk * 5)} 39 33) translate(39 33) scale(1 ${f(1 + n.perk * 0.12)}) translate(-39 -33)`);
+      set('er', `translate(${f(-n.fx * 2)} ${f(-n.fy * 1.6)}) rotate(${f(n.er + n.perk * 5)} 81 33) translate(81 33) scale(1 ${f(1 + n.perk * 0.12)}) translate(-81 -33)`);
+      set('face', `translate(${f(n.fx * 3.6)} ${f(n.fy * 2.8)})`);
+      set('snout', `translate(${f(n.fx * 1.8)} ${f(n.fy * 1.2)})`);
+      const shut = n.lid < 0.2;
+      for (const [k, x] of [['l', 43.5], ['r', 76.5]] as const) {
+        const near = n.glass * Math.max(0, 1 - Math.abs(60 + n.gx * 17 - x) / 14), big = 1 + n.wide * 0.12 + near * 0.35;
+        set(`e${k}o`, `translate(${x} 47) scale(${f(big)} ${f(big * Math.max(0.08, n.lid))}) translate(${-x} -47)`);
+        part[`e${k}o`]?.setAttribute('opacity', shut ? '0' : '1'); part[`e${k}c`]?.setAttribute('opacity', shut ? '1' : '0');
+        set(`e${k}p`, `translate(${f(n.fx * 1.3)} ${f(n.fy * 1.5)})`);
+      }
+      part.elc?.setAttribute('d', n.smile > 0.5 ? 'M37.5 49 Q43.5 41.5 49.5 49' : 'M37.5 46.5 Q43.5 51.5 49.5 46.5'); part.erc?.setAttribute('d', n.smile > 0.5 ? 'M70.5 49 Q76.5 41.5 82.5 49' : 'M70.5 46.5 Q76.5 51.5 82.5 46.5');
+      set('bl', `translate(0 ${f(-n.brow * 2.4)}) rotate(${f(-n.brow * 6)} 43 36)`); set('br', `translate(0 ${f(-n.brow * 2.4)}) rotate(${f(n.brow * 6)} 77 36)`);
+      const o = Math.max(0, n.mouth), w = 7.5 + n.smile * 1.5 - o, c = 0.6 + n.smile * 2.2;
+      part.lip?.setAttribute('d', `M${f(60 - w - 1.5)} ${f(63.5 - c * 0.6)} Q${f(60 - w / 2)} ${f(66 + c * 0.5)} 60 62.5 Q${f(60 + w / 2)} ${f(66 + c * 0.5)} ${f(60 + w + 1.5)} ${f(63.5 - c * 0.6)}`);
+      part.hole?.setAttribute('d', `M${f(60 - w)} 64 Q60 62 ${f(60 + w)} 64 C${f(60 + w)} ${f(64 + o * 14)} ${f(60 - w)} ${f(64 + o * 14)} ${f(60 - w)} 64Z`);
+      part.hole?.setAttribute('opacity', o > 0.06 ? '1' : '0');
+      const g = Math.max(n.tongue, 0);
+      set('tongue', o > 0.06 ? `translate(60 ${f(65.5 + o * 5)}) scale(0.85 ${f(o * 0.42)}) translate(-60 -64)` : `translate(60 64.5) scale(1 ${f(g)}) translate(-60 -64)`);
+      part.tongue?.setAttribute('opacity', o > 0.25 || g > 0.05 ? '1' : '0');
+      set('pl', `translate(0 ${f(-n.pl)}) rotate(${f(n.pl * 1.2)} 50 90)`); set('pr', `translate(0 ${f(-n.pr)}) rotate(${f(-n.pr * 1.2)} 70 90)`);
+      set('glass', `translate(${f(60 + n.gx * 17 + n.fx * 5)} ${f(49 + (1 - n.glass) * 30)}) scale(${f(Math.max(0, n.glass))})`);
+    };
+
+    const tick = (ms: number) => {
+      const dt = Math.min(0.034, last ? (ms - last) / 1000 : 0.016) / 2;
+      last = ms;
+      const st = want.current.state;
+      if (st !== was) { if (was === 'carry') speed.sq += 3.2; else if (st === 'listen') speed.hy -= 60; was = st; since = ms; act = null; sayAt = 0; }
+      const t: Pose = { ...REST }, busy = aim(t, ms);
+      t.el -= speed.hr * 0.05 + speed.fx * 1.2; t.er -= speed.hr * 0.05 + speed.fx * 1.2; // ears come after the head
+      if (st !== 'carry') { t.el += speed.y * 0.03; t.er -= speed.y * 0.03; }
+      let moving = busy;
+      for (let i = 0; i < 2; i++) for (const p of PARTS) { const [k, c] = SPRING[p] ?? USUAL; speed[p] += ((t[p] - now[p]) * k - speed[p] * c) * dt; now[p] += speed[p] * dt; }
+      if (still) for (const p of PARTS) { now[p] = p === 'mouth' || p === 'lean' ? 0 : t[p]; speed[p] = 0; }
+      else for (const p of PARTS) if (Math.abs(speed[p]) > 0.15 || Math.abs(t[p] - now[p]) > 0.05) moving = true;
+      draw();
+      if (moving && !still) frame = requestAnimationFrame(tick); else { frame = 0; last = 0; }
+    };
+    const wake = () => { if (!frame) { last = 0; frame = requestAnimationFrame(tick); } };
+    const play = (a: Act) => { act = { a, at: performance.now() }; wake(); };
+    rig.current = { wake, play };
+    wake();
+
+    // The eyes and the head follow the pointer; nothing moves for two minutes: he falls asleep.
+    const doze = () => { asleep = true; el.dataset.asleep = ''; wake(); };
+    let sleep = setTimeout(doze, SLEEP_AFTER), at = 0, box: DOMRect | null = null;
+    const move = (e: PointerEvent) => {
+      if (want.current.state === 'carry') { swing = Math.max(-26, Math.min(26, swing * 0.6 + e.movementX)); wake(); return; }
+      if (e.timeStamp - at < 90) return;
+      if (!box || e.timeStamp - at > 700) box = el.getBoundingClientRect();
+      at = e.timeStamp;
+      const dx = e.clientX - (box.left + box.width / 2), dy = e.clientY - (box.top + box.height * 0.4), far = Math.hypot(dx, dy) || 1, k = Math.min(1, far / 200);
+      look.x = (dx / far) * k; look.y = (dy / far) * k;
+      clearTimeout(sleep); sleep = setTimeout(doze, SLEEP_AFTER);
+      if (asleep) { asleep = false; delete el.dataset.asleep; speed.y -= 50; }
+      wake();
+    };
+    addEventListener('pointermove', move, { passive: true }); addEventListener('pointerdown', move, { passive: true });
+    let idle = 0;
+    const next = () => { idle = window.setTimeout(() => {
+      const { mood: m, state: st } = want.current;
+      if (document.visibilityState === 'visible' && !still && !act) { if (st === 'sleep' || asleep) play(breath); else if (st === 'idle') { const l = m === 'alarm' ? ALERT : IDLE; play(l[Math.floor(Math.random() * l.length)]); } }
+      next();
+    }, 4000 + Math.random() * 5000); };
     next();
-    return () => { clearTimeout(t); clearTimeout(end); };
+    return () => { cancelAnimationFrame(frame); clearTimeout(sleep); clearTimeout(idle); removeEventListener('pointermove', move); removeEventListener('pointerdown', move); rig.current = null; };
   }, []);
 
-  useEffect(() => {
-    if (!pet) return;
-    setAct('love');
-    const t = setTimeout(() => setAct(''), 1600);
-    return () => clearTimeout(t);
-  }, [pet]);
+  useEffect(() => { rig.current?.wake(); }, [mood, state]);
+  useEffect(() => { if (pet) rig.current?.play(LOVE); }, [pet]);
 
-  const awake = !asleep || talking || busy;
-  const love = act === 'love';
-  const pose = !awake ? 'is-asleep' : love ? 'is-love' : talking ? 'is-talking' : busy ? 'is-sniff' : act ? `is-${act}` : '';
-  const smile = mood === 'happy' || love;
-  const tongue = awake && !talking && (smile || act === 'lick');
   const f = (n: string) => `url(#${id}${n})`;
-
-  const ear = (side: 'l' | 'r') => (
-    <g className={`dog-ear-${side}`}>
-      <g transform={side === 'r' ? 'translate(120 0) scale(-1 1)' : undefined}>
-        <path d="M32 38 C25 24 24 11 28 5 C38 8 48 17 52 28Z" fill={f('ear')} />
-        <path d="M34 33 C30 24 29 16 31 11 C37 14 43 20 46 27Z" fill="#f0b9a0" />
-      </g>
-    </g>
-  );
-  const eye = (x: number) => (
+  const eye = (k: 'l' | 'r', x: number) => (
     <g>
-      <ellipse cx={x} cy="44" rx="5.6" ry="6.2" fill="#2a1a12" />
-      <g className="dog-look">
-        <circle cx={x} cy="44" r="4.1" fill="#6b3d1e" />
-        <circle cx={x} cy="44" r="2.5" fill="#120a06" />
-        <circle cx={x - 1.7} cy="41.6" r="1.7" fill="#fff" />
-        <circle cx={x + 1.6} cy="46" r="0.8" fill="#fff" opacity="0.75" />
-      </g>
+      <g data-p={`e${k}o`}><ellipse cx={x} cy="47" rx="6" ry="6.8" fill="#23150e" /><g data-p={`e${k}p`}><circle cx={x} cy="47.4" r="4.4" fill="#5e3419" /><circle cx={x} cy="47.4" r="2.8" fill="#100804" /><circle cx={x - 1.8} cy="44.4" r="2" fill="#fff" /><circle cx={x + 1.9} cy="49.6" r="0.9" fill="#fff" opacity="0.7" /></g></g>
+      <path data-p={`e${k}c`} fill="none" stroke="#23150e" strokeWidth="2.7" strokeLinecap="round" opacity="0" />
     </g>
   );
-
   return (
-    <svg ref={svg} viewBox="0 0 120 120" className={`dog ${pose} ${mood === 'alarm' ? 'is-alarm' : ''} ${className}`} aria-hidden="true">
+    <svg ref={svg} viewBox="0 0 120 120" data-state={state} className={`dog ${className}`} aria-hidden="true">
       <defs>
-        <radialGradient id={`${id}fur`} cx="0.42" cy="0.25" r="0.85"><stop offset="0" stopColor="#f6bd74" /><stop offset="0.6" stopColor="#e2954a" /><stop offset="1" stopColor="#bf7030" /></radialGradient>
-        <linearGradient id={`${id}ear`} x1="0" y1="0" x2="0.5" y2="1"><stop offset="0" stopColor="#a75b24" /><stop offset="1" stopColor="#dd8f45" /></linearGradient>
-        <radialGradient id={`${id}cream`} cx="0.5" cy="0.25" r="0.9"><stop offset="0" stopColor="#fffdf8" /><stop offset="1" stopColor="#f3dfc4" /></radialGradient>
+        <radialGradient id={`${id}fur`} cx="0.4" cy="0.2" r="0.95"><stop offset="0" stopColor="#ffc983" /><stop offset="0.55" stopColor="#ee9e50" /><stop offset="1" stopColor="#cf7a33" /></radialGradient>
+        <linearGradient id={`${id}ear`} x1="0.3" y1="0" x2="0.6" y2="1"><stop offset="0" stopColor="#9c5223" /><stop offset="1" stopColor="#d98740" /></linearGradient>
+        <radialGradient id={`${id}cream`} cx="0.5" cy="0.2" r="0.95"><stop offset="0" stopColor="#fffefb" /><stop offset="1" stopColor="#f6e2c8" /></radialGradient>
       </defs>
-      <ellipse cx="60" cy="113" rx="35" ry="4.5" fill="#000" opacity="0.13" />
+      <g data-p="shade"><ellipse cx="60" cy="113" rx="32" ry="4" fill="#000" opacity="0.13" /></g>
+      <g data-p="all">
+        <g data-p="tail"><path d="M79 101 C96 103 107 92 103 76" fill="none" stroke="#e08f44" strokeWidth="11.5" strokeLinecap="round" /><path d="M104 83 C104.6 80 104 77.5 103 75.5" fill="none" stroke="#fff4e4" strokeWidth="9.5" strokeLinecap="round" /></g>
+        <ellipse cx="38.5" cy="101" rx="13" ry="11" fill={f('fur')} /><ellipse cx="81.5" cy="101" rx="13" ry="11" fill={f('fur')} />
+        <path d="M60 62 C43 62 36 82 37 98 C38 111 82 111 83 98 C84 82 77 62 60 62Z" fill={f('fur')} />
+        <path d="M60 66 C49.5 67 46.5 80 48 91 C50 101 70 101 72 91 C73.5 80 70.5 67 60 66Z" fill={f('cream')} />
+        <ellipse cx="33" cy="110" rx="8.5" ry="4.6" fill={f('cream')} /><ellipse cx="87" cy="110" rx="8.5" ry="4.6" fill={f('cream')} />
+        <g data-p="pl"><path d="M44.5 88 C43.5 97 44.5 105 44.5 109 H56.5 C57.5 102 57.5 95 56.5 88Z" fill="#e59549" /><ellipse cx="50.5" cy="109.5" rx="8.2" ry="5" fill={f('cream')} /><path d="M48 109.5v3M53 109.5v3" stroke="#d3b28a" strokeWidth="1.1" strokeLinecap="round" /></g>
 
-      <g className="dog-jump">
-        <g className="dog-tail"><path d="M80 100 C98 101 108 88 102 71" fill="none" stroke="#d3853d" strokeWidth="11" strokeLinecap="round" /><path d="M103.5 80 C104.5 76 103.5 73 102 70" fill="none" stroke="#fff4e4" strokeWidth="9" strokeLinecap="round" /></g>
-        {/* Body: hind legs, trunk, white chest, front paws */}
-        <g className="dog-breath">
-          <ellipse cx="38" cy="100" rx="14" ry="12" fill={f('fur')} /><ellipse cx="82" cy="100" rx="14" ry="12" fill={f('fur')} />
-          <path d="M60 58 C41 58 34 80 35 97 C36 111 84 111 85 97 C86 80 79 58 60 58Z" fill={f('fur')} />
-          <path d="M60 63 C49 64 45 78 47 88 L51 85 L54 94 L60 88 L66 94 L69 85 L73 88 C75 78 71 64 60 63Z" fill={f('cream')} />
-        </g>
-        <ellipse cx="31" cy="110" rx="9" ry="4.8" fill={f('cream')} /><ellipse cx="89" cy="110" rx="9" ry="4.8" fill={f('cream')} />
-        <path d="M45 86 C44 96 45 106 45 109 H57 C58 102 58 94 57 87Z" fill="#dd9148" /><path d="M75 86 C76 96 75 106 75 109 H63 C62 102 62 94 63 87Z" fill="#dd9148" />
-        <g stroke="#cfae86" strokeWidth="1.1" strokeLinecap="round"><ellipse cx="50.5" cy="110" rx="8.5" ry="5" fill={f('cream')} stroke="none" /><ellipse cx="69.5" cy="110" rx="8.5" ry="5" fill={f('cream')} stroke="none" /><path d="M48 110v3M53 110v3M67 110v3M72 110v3" /></g>
-
-        <g className="dog-head"><g className="dog-turn">
-          {ear('l')}{ear('r')}
-          <path d="M60 17 C39 17 28 31 28 46 C28 53 23 58 24 60 C28 61 30 60 32 60 C31 63 32 65 32 65 C37 66 40 64 43 66 C48 71 72 71 77 66 C80 64 83 66 88 65 C88 65 89 63 88 60 C90 60 92 61 96 60 C97 58 92 53 92 46 C92 31 81 17 60 17Z" fill={f('fur')} />
-          <path d="M56 18 L58 23 L60 15 L63 22 L65 18" fill="#e9a457" />
-          {/* White cheeks and stripe on the forehead */}
-          <path d="M60 25 C56 34 56 41 52 46 C44 50 34 51 32 58 C37 68 50 71 60 71 C70 71 83 68 88 58 C86 51 76 50 68 46 C64 41 64 34 60 25Z" fill={f('cream')} />
-          <g className="dog-brow" fill="#fff1dc"><ellipse cx="44" cy="33.5" rx="4.5" ry="2.5" transform="rotate(-14 44 33.5)" /><ellipse cx="76" cy="33.5" rx="4.5" ry="2.5" transform="rotate(14 76 33.5)" /></g>
-          {awake && !love
-            ? <g className="dog-blink">{eye(44)}{eye(76)}</g>
-            : <g fill="none" stroke="#2a1a12" strokeWidth="2.6" strokeLinecap="round">{love ? <path d="M38.5 46 Q44 39 49.5 46 M70.5 46 Q76 39 81.5 46" /> : <path d="M38.5 44 Q44 49 49.5 44 M70.5 44 Q76 49 81.5 44" />}</g>}
-          {smile && <g fill="#f29a86" opacity="0.4"><ellipse cx="36" cy="55" rx="5" ry="3" /><ellipse cx="84" cy="55" rx="5" ry="3" /></g>}
-          <g className="dog-jaw">
-            {talking ? <><path d="M51 60 Q60 64 69 60 Q68 71 60 71 Q52 71 51 60Z" fill="#5c1f1c" /><path d="M54 67 Q60 62.5 66 67 Q64 71 60 71 Q56 71 54 67Z" fill="#ee7f86" /></>
-              : tongue && <g className="dog-tongue"><path d="M55 61 H65 V69 Q65 75 60 75 Q55 75 55 69Z" fill="#ee7f86" /><path d="M60 62v8" stroke="#d2606a" strokeWidth="1.2" strokeLinecap="round" /></g>}
+        <g data-p="head">
+          <g data-p="el"><path d="M29 41 C20 27 19 12 25 6 C36 8 48 18 52 30Z" fill={f('ear')} /><path d="M31.5 35 C26 26 25 17 28 12.5 C35 15 42 21 45.5 28Z" fill="#f4bea6" /></g>
+          {/* The other ear is folded at the tip */}
+          <g data-p="er"><path d="M91 41 C100 28 101 17 97 10 C87 10 73 18 68 30Z" fill={f('ear')} /><path d="M97.5 10 C104 14 108 22 106 29 C101 27 93 21 90 13.5 C92 11 95 9.6 97.5 10Z" fill="#8f4a1f" /></g>
+          <path d="M60 17 C37 17 25 32 25 50 C25 57 21 61 22 63.5 C26 64.5 29 63.5 31 63.5 C38 72.5 49 76 60 76 C71 76 82 72.5 89 63.5 C91 63.5 94 64.5 98 63.5 C99 61 95 57 95 50 C95 32 83 17 60 17Z" fill={f('fur')} />
+          <path d="M54 19.5 C55.5 15 58 13 60.5 11.5 C60.3 14 61 15.5 62.5 16.5 C64 15 65.5 14.5 67.5 14.5 C66.5 16.5 66.3 18 66.5 20Z" fill="#ffc27a" />
+          <g data-p="face">
+            <path d="M60 25 C56.5 33 56 41 52 47 C43 51 33 52.5 31 60 C36 70 49 74 60 74 C71 74 84 70 89 60 C87 52.5 77 51 68 47 C64 41 63.5 33 60 25Z" fill={f('cream')} />
+            <g data-p="bl"><ellipse cx="43" cy="36" rx="4.6" ry="2.5" fill="#fff3e0" transform="rotate(-12 43 36)" /></g><g data-p="br"><ellipse cx="77" cy="36" rx="4.6" ry="2.5" fill="#fff3e0" transform="rotate(12 77 36)" /></g>
+            {eye('l', 43.5)}{eye('r', 76.5)}
+            <g fill="#f5a08c" opacity="0.38"><ellipse cx="35.5" cy="57.5" rx="5" ry="3" /><ellipse cx="84.5" cy="57.5" rx="5" ry="3" /></g>
+            <g data-p="snout">
+              <path data-p="hole" fill="#5a1e1b" opacity="0" />
+              <g data-p="tongue" opacity="0"><path d="M54.8 64 H65.2 V71 Q65.2 77.5 60 77.5 Q54.8 77.5 54.8 71Z" fill="#f0828a" /><path d="M60 65v8" stroke="#d6626c" strokeWidth="1.2" strokeLinecap="round" /></g>
+              <path d="M60 58 V62.5" stroke="#4a2c1b" strokeWidth="1.9" strokeLinecap="round" /><path data-p="lip" fill="none" stroke="#4a2c1b" strokeWidth="1.9" strokeLinecap="round" />
+              <path d="M52 53.2 C52 48.8 68 48.8 68 53.2 C68 57 63.5 59.8 60 59.8 C56.5 59.8 52 57 52 53.2Z" fill="#231612" /><ellipse cx="57.2" cy="52.3" rx="2.8" ry="1.2" fill="#fff" opacity="0.55" />
+            </g>
           </g>
-          <path d="M60 55 V59 M60 59 Q55 64.5 49.5 60.5 M60 59 Q65 64.5 70.5 60.5" fill="none" stroke="#4a2c1b" strokeWidth="1.9" strokeLinecap="round" />
-          <g className="dog-nose"><path d="M52.5 50.5 C52.5 46.5 67.5 46.5 67.5 50.5 C67.5 54 63 56.5 60 56.5 C57 56.5 52.5 54 52.5 50.5Z" fill="#241713" /><ellipse cx="57.5" cy="49.8" rx="2.6" ry="1.1" fill="#fff" opacity="0.5" /></g>
-          <g fill="#b98f66"><circle cx="46" cy="58" r="0.9" /><circle cx="42.5" cy="60.5" r="0.9" /><circle cx="74" cy="58" r="0.9" /><circle cx="77.5" cy="60.5" r="0.9" /></g>
-        </g></g>
-        {/* Collar in the colour of the site */}
-        <path d="M42 70.5 Q60 81 78 70.5" fill="none" stroke="rgb(var(--ac-600))" strokeWidth="5" strokeLinecap="round" />
-        <g className="dog-tag"><circle cx="60" cy="80.5" r="4.6" fill="#f7c948" stroke="#d99a1c" strokeWidth="1" /></g>
+        </g>
+        <path d="M43 76.5 Q60 87 77 76.5" fill="none" stroke="rgb(var(--ac-600))" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="60" cy="85.5" r="4.4" fill="#ffd257" stroke="#dba022" strokeWidth="1" />
+        <g data-p="pr"><path d="M75.5 88 C76.5 97 75.5 105 75.5 109 H63.5 C62.5 102 62.5 95 63.5 88Z" fill="#e59549" /><ellipse cx="69.5" cy="109.5" rx="8.2" ry="5" fill={f('cream')} /><path d="M67 109.5v3M72 109.5v3" stroke="#d3b28a" strokeWidth="1.1" strokeLinecap="round" /></g>
+        <g data-p="glass" transform="scale(0)"><path d="M8.5 10 L17 21" stroke="#7a4a26" strokeWidth="5" strokeLinecap="round" /><circle r="12.5" fill="#dff1ff" fillOpacity="0.32" stroke="rgb(var(--ac-600))" strokeWidth="3" /><path d="M-7 -4 Q-4.5 -8 0 -8.4" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></g>
       </g>
-
-      {love && <path className="dog-heart" d="M98 30 C94 23 85 27 88 34 C90 38 95 41 98 44 C101 41 106 38 108 34 C111 27 102 23 98 30Z" fill="#ef5a6f" />}
-      {!awake && <g className="dog-zzz" fill="#8b8b95" fontSize="13" fontWeight="700"><text x="92" y="30">z</text><text x="101" y="19" fontSize="10">z</text></g>}
+      {state === 'listen' && <g className="dog-waves" fill="none" stroke="rgb(var(--ac-600))" strokeWidth="2.6" strokeLinecap="round"><path d="M109 40 Q114 47 109 54" /><path d="M114 35 Q121 47 114 59" /></g>}
+      {state === 'think' && <g className="dog-dots" fill="rgb(var(--ac-600))"><circle cx="103" cy="14" r="2.2" /><circle cx="109" cy="8" r="2.8" /><circle cx="115.5" cy="3" r="3.4" /></g>}
+      <g className="dog-zzz" fill="none" stroke="#8b8b95" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M100 30 h7 l-7 8 h7" /><path d="M110 19 h5 l-5 6 h5" /></g>
+      {pet > 0 && <g key={pet} className="dog-hearts" fill="#ef5a6f">{[[96, 30, 1], [22, 26, 0.75], [106, 48, 0.6]].map(([x, y, k]) => <g key={x} transform={`translate(${x} ${y}) scale(${k})`}><path d="M0 0 C-4 -7 -13 -3 -10 4 C-8 8 -3 11 0 14 C3 11 8 8 10 4 C13 -3 4 -7 0 0Z" /></g>)}</g>}
     </svg>
   );
 }

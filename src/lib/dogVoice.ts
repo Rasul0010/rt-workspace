@@ -9,10 +9,11 @@ let keep: SpeechSynthesisUtterance[] = []; // browsers may drop (and cut off) ph
 
 /** What the user chose in Настройки → Голос Джорджика; kept on this device, each device has its own voices. */
 export interface VoiceChoice { /** voiceURI, '' = the best one by itself */ voice: string; tone: 'low' | 'usual' | 'high'; speed: 'slow' | 'usual' | 'fast' }
-const CHOICE_KEY = 'rt_dog_voice';
+const CHOICE_KEY = 'rt_dog_voice_like';
+const OLD_KEY = 'rt_dog_voice'; // was shared with «voice on/off» by mistake
 const USUAL: VoiceChoice = { voice: '', tone: 'usual', speed: 'usual' };
 export function voiceChoice(): VoiceChoice {
-  try { return { ...USUAL, ...(JSON.parse(localStorage.getItem(CHOICE_KEY) ?? '{}') as Partial<VoiceChoice>) }; } catch { return USUAL; }
+  try { const old = JSON.parse(localStorage.getItem(OLD_KEY) ?? 'null') as unknown; return { ...USUAL, ...(JSON.parse(localStorage.getItem(CHOICE_KEY) ?? 'null') as Partial<VoiceChoice> | null ?? (old && typeof old === 'object' ? old : {})) }; } catch { return USUAL; }
 }
 export function saveVoiceChoice(c: VoiceChoice) { try { localStorage.setItem(CHOICE_KEY, JSON.stringify(c)); } catch { /* private window */ } }
 export const isMale = (v: SpeechSynthesisVoice) => /yuri|юрий|dmitr|дмитр|pavel|павел|maxim|максим/i.test(v.name);

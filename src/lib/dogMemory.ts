@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { findClient, findDate } from './dogBrain';
 import { column } from './dogText';
+import { keepUndo } from './dogUndo';
 import type { ChatLine } from './dogActions';
 
 // «Запомни, что HELIX платит только наличными»: kept in the base, given to the AI with every question,
@@ -54,7 +55,8 @@ export async function remember(wish: MemoryWish, owner: string, codes: string[],
   // A day to remind, not any day in the words: «платит по пятницам» and «25 декабря оплатил» are only facts.
   const soon = new Date(now.getTime() + 300 * 86400000).toISOString().slice(0, 10);
   const on = day && day >= today && day < soon && TO_REMIND.test(text) ? day : null, who = findClient(text.toLowerCase(), codes)?.code ?? client;
-  const { error } = await supabase.from('dog_memory').insert([{ owner, text, client: who, remind_on: on }]);
+  const { data, error } = await supabase.from('dog_memory').insert([{ owner, text, client: who, remind_on: on }]).select('id').maybeSingle();
   if (error) throw new Error(NOT_ON);
+  if (data) keepUndo({ what: 'запись в памяти', light: true, steps: [], forget: data.id as number });
   return `Запомнил${who ? ` про ${who}` : ''}: ${text.replace(/[.\s]+$/, '')}.${on ? ` Напомню ${dm(on)}.` : ''}`;
 }

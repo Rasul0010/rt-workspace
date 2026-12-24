@@ -12,6 +12,12 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { loadWatchData } from '../../../src/lib/watchdata.ts';
 import { askForAdvice } from './advice.ts';
 import { ask, type AskFile } from './ask.ts';
+import { askWeb } from './web.ts';
+import { wantsWeb } from '../../../src/lib/dogWeb.ts';
+import { weekStory } from '../../../src/lib/weekStory.ts';
+import { offerLists } from '../../../src/lib/offerLists.ts';
+import { workFacts } from '../../../src/lib/workFacts.ts';
+import { asLearned, speaks } from '../../../src/lib/dogLearn.ts';
 import { dayReport } from '../../../src/lib/dayReport.ts';
 import { dayStory } from '../../../src/lib/dayStory.ts';
 import { byClient, inspect, type DailyAdvice, type Finding } from '../../../src/lib/watchdog.ts';
@@ -36,7 +42,7 @@ function aiKey(): { key: string; problem: string | null } {
 }
 
 /** Notification on all devices of the owner; dead ones are removed, like in «push». */
-async function notify(title: string, body: string) {
+async function notify(title: string, body: string, target = 'today') {
   const [{ data: key }, { data: users }, { data: subs }] = await Promise.all([
     db.from('push_keys').select('public_key, private_key').eq('id', 1).maybeSingle(),
     db.from('app_users').select('user_id, role'),
@@ -49,7 +55,7 @@ async function notify(title: string, body: string) {
   for (const s of (subs ?? []).filter(x => !other.has(x.user_id))) {
     try {
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-        JSON.stringify({ title, body, tag: 'dog', url: './?open=dog:today' }), { TTL: 60 * 60 * 12 });
+        JSON.stringify({ title, body, tag: target === 'today' ? 'dog' : `dog-${target}`, url: `./?open=dog:${target}` }), { TTL: 60 * 60 * 12 });
       sent++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
@@ -57,6 +63,13 @@ async function notify(title: string, body: string) {
     }
   }
   return sent;
+}
+
+/** Remarks the user hid or asked to say no more about; the table may not be there yet. */
+async function speaking() {
+  const { data } = await db.from('dog_state').select('key, value').eq('owner', OWNER).in('key', ['hidden', 'learned', 'work']);
+  const of = (k: string) => (data ?? []).find(r => r.key === k)?.value, hidden = of('hidden');
+  return { say: speaks(Array.isArray(hidden) ? hidden as string[] : [], asLearned(of('learned'))), asked: of('work') ?? null };
 }
 
 function pushText(findings: Finding[], daily: DailyAdvice | null) {
@@ -67,15 +80,31 @@ function pushText(findings: Finding[], daily: DailyAdvice | null) {
   return { title, body };
 }
 
+/** What the user was already told about by a notification, so only new things come. */
+const keepSent = (urgent: Finding[]) => db.from('dog_state').upsert([{ owner: OWNER, key: 'sent', value: { ids: urgent.map(f => f.id).slice(0, 1000) } }], { onConflict: 'owner,key' });
+
+/** Twice an hour: something new and important → a notification at once. Nothing goes to the AI. */
+async function watch(before: { ids?: string[] }) {
+  const data = await loadWatchData(db, OWNER), { say } = await speaking();
+  const urgent = inspect(data).filter(say).filter(f => f.level === 'urgent'), known = before.ids, fresh = known ? urgent.filter(f => !known.includes(f.id)) : [];
+  await keepSent(urgent);
+  if (!fresh.length) return;
+  const title = fresh.length === 1 ? `🐶 Джорджик: важно, ${fresh[0].client}` : `🐶 Джорджик: новых важных дел ${fresh.length}`;
+  const body = fresh.length === 1 ? [fresh[0].text, fresh[0].todo].filter(Boolean).join('. ') : `${fresh.slice(0, 3).map(f => `${f.client}: ${f.text}`).join('. ')}${fresh.length > 3 ? `. И ещё ${fresh.length - 3}` : ''}`;
+  await db.from('push_log').insert({ k: `dog-now|${new Date().toISOString()}`, kind: 'dog', target: 'now', owner: OWNER, title, body, devices: await notify(title, body, 'now') });
+}
+
 async function walk(day: string, notified: boolean) {
   let findings: Finding[] = [], daily: DailyAdvice | null = null, error: string | null = null;
   try {
     const data = await loadWatchData(db, OWNER);
-    findings = inspect(data);
+    const { say, asked } = await speaking();
+    findings = inspect(data).filter(say);
+    const saturday = new Date(Date.now() + 4 * 3600000).getUTCDay() === 6;
     const { key, problem } = aiKey();
     if (problem) error = problem;
     else {
-      try { daily = await askForAdvice(new Anthropic({ apiKey: key, timeout: 55_000, maxRetries: 1 }), data, findings); }
+      try { daily = await askForAdvice(new Anthropic({ apiKey: key, timeout: 55_000, maxRetries: 1 }), data, findings, saturday ? { process: workFacts(data), asked } : null); }
       catch (e) { error = e instanceof Anthropic.APIError ? `AI ${e.status ?? 'connection'}: ${e.message}`.slice(0, 300) : String(e).slice(0, 300); }
     }
   } catch (e) {
@@ -84,6 +113,7 @@ async function walk(day: string, notified: boolean) {
   }
   await db.from('dog_reports').update({ findings: findings.length, ai: daily, error, finished_at: new Date().toISOString() }).eq('day', day);
   if (notified) return; // a later try only adds the advice
+  await keepSent(findings.filter(f => f.level === 'urgent'));
   const { title, body } = pushText(findings, daily);
   const devices = await notify(title, body);
   await db.from('push_log').insert({ k: `dog|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
@@ -96,12 +126,15 @@ async function evening(day: string) {
   const now = new Date(Date.now() + 4 * 3600000); // the server lives in UTC
   const shift = (v: string | null | undefined) => (v ? new Date(Date.parse(v) + 4 * 3600000).toISOString() : v);
   const dubai = { ...data, orders: data.orders.map(o => ({ ...o, created_at: shift(o.created_at)!, confirmed_at: shift(o.confirmed_at) ?? null, paid_at: shift(o.paid_at) ?? null, delivered_at: shift(o.delivered_at) ?? null })), requests: data.requests.map(r => ({ ...r, created_at: shift(r.created_at)!, updated_at: shift(r.updated_at)! })), clients: data.clients.map(c => ({ ...c, created_at: shift(c.created_at)! })) };
-  const { remind } = dayReport(dubai, now);
+  const { remind } = dayReport(dubai, now), findings = inspect(data).filter((await speaking()).say);
   const soon = remind.filter(r => /: завтра$/.test(r.text)).map(r => r.client);
   const title = '🐶 Джорджик: итог дня';
-  const body = [dayStory(dubai, inspect(data), now).push, soon.length ? `Завтра напомнить: ${soon.slice(0, 3).join(', ')}` : ''].filter(Boolean).join('. ');
+  const body = [dayStory(dubai, findings, now).push, soon.length ? `Завтра напомнить: ${soon.slice(0, 3).join(', ')}` : ''].filter(Boolean).join('. ');
   const devices = await notify(title, body);
   await db.from('push_log').insert({ k: `dog-evening|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
+  const more = async (k: string, target: string, title: string, body: string) => { await db.from('push_log').insert({ k: `${k}|${day}`, kind: 'dog', target, owner: OWNER, title, body, devices: await notify(title, body, target) }); };
+  if (now.getUTCDay() === 6) await more('dog-week', 'week', '🐶 Джорджик: отчёт за неделю', weekStory(dubai, findings, now).push);
+  if (new Date(now.getTime() + 86400000).getUTCDate() === 1) { const n = offerLists(dubai, now).length; if (n) await more('dog-offers', 'offers', '🐶 Джорджик: списки для клиентов готовы', `Клиентов: ${n}. Только артикулы, для запроса поставщикам`); }
 }
 
 /** The user named in the login; only a hint, auth.getUser checks it. */
@@ -127,6 +160,13 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const body = await req.json().catch(() => ({}));
+    if (body.action === 'watch') {
+      const { data, error } = await db.rpc('dog_watch_claim');
+      if (error) throw error;
+      if (!data) return json({ skipped: 'too soon' });
+      EdgeRuntime.waitUntil(watch(data as { ids?: string[] }).catch(e => console.error('watch', String(e).slice(0, 300))));
+      return json({ started: true });
+    }
     if (body.action === 'ask') {
       // Both questions at once; the role counts only when the login itself is confirmed for the same user.
       const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''), claimed = claimedUser(token);
@@ -144,14 +184,15 @@ Deno.serve(async req => {
       const about = { order: UUID.test(String(body.order ?? '')) ? String(body.order) : null, chat: Number.isInteger(body.chat) ? body.chat as number : null, focus, files };
       const history = (Array.isArray(body.history) ? body.history : []).slice(-12).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 6000) }));
       const go = (onText?: (t: string) => void) => ask(new Anthropic({ apiKey: key, timeout: files.length ? 120_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about, onText);
-      if (body.stream !== true) return json(await go());
+      const web = wantsWeb(text) && !files.length, goWeb = (onText?: (t: string) => void) => askWeb(new Anthropic({ apiKey: key, timeout: 120_000, maxRetries: 1 }), db, OWNER, text, history, about.order, onText);
+      if (body.stream !== true) return json(await (web ? goWeb() : go()));
       // The site shows and says the answer while it is being written (src/lib/dogStream.ts).
       const enc = new TextEncoder();
       let open = true;
       return new Response(new ReadableStream({
         async start(c) {
           const send = (x: unknown) => { if (open) try { c.enqueue(enc.encode(`data: ${JSON.stringify(x)}\n\n`)); } catch { open = false; } };
-          try { let last = ''; send({ done: await go(t => { if (t !== last) { last = t; send({ t }); } }) }); } catch (e) { send({ error: String(e) }); }
+          try { let last = ''; send({ done: await (web ? goWeb : go)(t => { if (t !== last) { last = t; send({ t }); } }) }); } catch (e) { send({ error: String(e) }); }
           if (open) { open = false; c.close(); }
         },
         cancel() { open = false; },

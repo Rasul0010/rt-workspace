@@ -14,6 +14,8 @@ const SYSTEM = `Ты Джорджик, пёс-помощник (о себе в �
 
 Дай от 0 до 6 советов, самые важные первыми. Совет полезен, когда говорит, что именно сделать и почему сейчас: кому написать, о чём напомнить, что проверить, что предложить клиенту. Объединяй несколько находок об одном клиенте в один совет. Замечай то, чего правила не видят: сочетание находок, клиента, который может уйти, товар, который пора предложить снова. Опирайся только на данные; если данных для совета нет, не выдумывай.
 
+ideas — идеи, как сделать работу хозяина проще и автоматичнее. Только если есть work: work.process — как идёт работа (middle_days — сколько дней обычно между шагами), work.asked — о чём он чаще всего просит тебя. Дай 2–4 идеи, каждая из конкретной цифры: что ты заметил и что это даст. Если идея требует доработки сайта, так и скажи. Без work оставь список пустым.
+
 Как писать:
 - по-русски, просто и коротко, одно или два предложения на совет, на «вы»;
 - клиента называй только его кодом, в поле client; номера заказов не называй;
@@ -30,6 +32,7 @@ const SCHEMA = {
   properties: {
     summary: { type: 'string' },
     push: { type: 'string' },
+    ideas: { type: 'array', items: { type: 'string' } },
     advice: {
       type: 'array',
       items: {
@@ -40,7 +43,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ['summary', 'push', 'advice'],
+  required: ['summary', 'push', 'advice', 'ideas'],
   additionalProperties: false,
 };
 
@@ -67,7 +70,7 @@ export function adviceInput(d: WatchData, findings: Finding[], now = new Date())
   };
 }
 
-export async function askForAdvice(ai: Anthropic, d: WatchData, findings: Finding[]): Promise<DailyAdvice> {
+export async function askForAdvice(ai: Anthropic, d: WatchData, findings: Finding[], work: unknown = null): Promise<DailyAdvice> {
   const res = await ai.beta.messages.create({
     model: 'claude-opus-5-6',
     max_tokens: 8000,
@@ -75,15 +78,16 @@ export async function askForAdvice(ai: Anthropic, d: WatchData, findings: Findin
     fallbacks: 'default', // a request declined by mistake is answered by another Claude model
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
     system: SYSTEM,
-    messages: [{ role: 'user', content: JSON.stringify(adviceInput(d, findings)) }],
+    messages: [{ role: 'user', content: JSON.stringify({ ...adviceInput(d, findings), ...(work ? { work } : {}) }) }],
   });
   if (res.stop_reason !== 'end_turn') throw new Error(`AI stopped: ${res.stop_reason}`);
   const text = res.content.flatMap(b => (b.type === 'text' ? [b.text] : [])).pop();
   if (!text) throw new Error('AI: empty answer');
-  const r = JSON.parse(text) as { summary: string; push: string; advice: { client: string; text: string; when: Advice['when']; ref: string | null }[] };
+  const r = JSON.parse(text) as { summary: string; push: string; ideas?: string[]; advice: { client: string; text: string; when: Advice['when']; ref: string | null }[] };
   return {
     summary: r.summary.trim().slice(0, 300),
     push: r.push.trim().slice(0, 160),
+    ideas: (r.ideas ?? []).slice(0, 4).map(x => x.trim().slice(0, 300)).filter(Boolean),
     advice: r.advice.slice(0, 6).map(a => ({
       client: a.client.trim().slice(0, 40), text: a.text.trim().slice(0, 500), when: a.when,
       target: (a.ref && findings[Number(a.ref.replace(/\D/g, '')) - 1]?.target) || null,

@@ -52,10 +52,11 @@ export function dayStory(d: WatchData, findings: Finding[], now = new Date(), ba
     ['Новых заказов', created.length, money(created)], ['Новых запросов', asked.length, ''], ['Отказов', lost.length, ''],
   ];
   const name = ['Сегодня', 'Вчера', 'Позавчера'][back] ?? '', some = facts.filter(f => f[1]);
-  const wait = todoOf(findings);
+  const todo = todoOf(findings), wait = todo.filter(f => f.level === 'urgent'), more = todo.length - wait.length; // only the important; the rest is a number
   const out = [`## ${name}, ${at.getDate()} ${OF_MONTH[at.getMonth()]}`, row('Что', 'Сколько', 'Сумма'), ...facts.filter((f, i) => f[1] || i < 4).map(f => row(f[0], String(f[1]), f[2] || '—'))];
   if (paid.length) out.push('## Оплаты', ...paidTable(paid));
-  if (wait.length) out.push(`## Что надо сделать: ${wait.length}`, row('Клиент', 'Что', 'Что делать'), ...wait.slice(0, 7).map(f => row(f.client, f.text, f.todo ?? '')), ...(wait.length > 7 ? [`И ещё ${wait.length - 7}.`] : []));
+  if (wait.length) out.push(`## Важное: ${wait.length}`, row('Клиент', 'Что', 'Что делать'), ...wait.slice(0, 7).map(f => row(f.client, f.text, f.todo ?? '')), ...(wait.length > 7 ? [`И ещё ${wait.length - 7}.`] : []));
+  if (more) out.push(`Не срочного: ${more}. Скажите «остальное», и я расскажу.`);
   if (tips.length) out.push('## Мои советы', ...tips.slice(0, 4).map(t => `- ${cell(t.client || 'Совет')} | | ${cell(t.text)}`));
 
   const SAY: Record<string, (n: number) => string> = {
@@ -64,7 +65,7 @@ export function dayStory(d: WatchData, findings: Finding[], now = new Date(), ba
   };
   const said = [some.length ? `${name} ${some.map(([k, n, s]) => `${SAY[k](n)}${s && k === 'Получено оплат' ? ` на ${s}` : ''}`).join(', ')}.` : `${name} пока ничего не отмечено.`];
   for (const p of paid.slice(0, 3)) said.push(`${sayCode(p.client)} оплатил ${num(p.amount)} ${p.currency}.`);
-  if (wait.length) said.push(`Надо сделать: ${wait.length}. Самое важное.`, ...wait.slice(0, 3).map(f => `${sayCode(f.client)}. ${f.text}. ${f.todo}.`));
+  if (wait.length) said.push(`Важных дел: ${wait.length}.`, ...wait.slice(0, 3).map(f => `${sayCode(f.client)}. ${f.text}. ${f.todo}.`));
   if (tips[0]) said.push(`Мой совет. ${tips[0].client ? `${sayCode(tips[0].client)}. ` : ''}${tips[0].text}`);
   const urgent = [...new Set(wait.filter(f => f.level === 'urgent').map(f => f.client))];
   const push = [...some.slice(0, 4).map(([k, n, s]) => `${k}: ${n}${s && k === 'Получено оплат' ? `, ${s}` : ''}`), urgent.length ? `Срочно: ${urgent.slice(0, 4).join(', ')}${urgent.length > 4 ? ` и ещё ${urgent.length - 4}` : ''}` : 'Срочного нет'].join('. ');

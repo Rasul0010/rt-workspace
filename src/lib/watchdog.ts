@@ -201,7 +201,7 @@ export function weekOf(d: WatchData, now = new Date()): Week {
 
 /** Advice of the AI, made once a day on the server (public.dog_reports). */
 export interface Advice { client: string; text: string; when: 'today' | 'week'; target: Target }
-export interface DailyAdvice { summary: string; push: string; advice: Advice[] }
+export interface DailyAdvice { summary: string; push: string; advice: Advice[]; /** once a week: how to make the work simpler */ ideas?: string[] }
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 /** Text for the ear: no amounts (others may hear them), dates in words. */

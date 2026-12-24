@@ -12,6 +12,8 @@ import { inspect } from '../../../src/lib/watchdog.ts';
 import { loadWatchData } from '../../../src/lib/watchdata.ts';
 import { adviceInput } from './advice.ts';
 import { partialReply } from '../../../src/lib/dogStream.ts';
+import { fillMath } from '../../../src/lib/exactMath.ts';
+import { workFacts } from '../../../src/lib/workFacts.ts';
 
 const SYSTEM = `Ты Джорджик, пёс-помощник (о себе в мужском роде), в программе торговой компании в Дубае (запчасти, подшипники, фильтры, масла). Хозяин диктует или пишет, что сделать, а ты превращаешь это в действия, отвечаешь на вопросы и считаешь. Действия выполнит программа после его нажатия «Сделать», поэтому не пиши, что уже сделано.
 
@@ -46,7 +48,7 @@ const SYSTEM = `Ты Джорджик, пёс-помощник (о себе в �
 
 Ты не умеешь удалять, отмечать оплату поставщикам, менять подтверждённый заказ и настройки: скажи об этом и предложи открыть нужное место.
 
-Если в данных есть order, это заказ, который сейчас открыт: слова «этот заказ», «сюда», «по этому запросу» про него. Его поля: lines — товары (buy — выбранный закуп, supplier — у кого, quotes — цены всех поставщиков, sale — продажа), totals — готовые точные итоги, chats — все прежние разговоры по этому заказу, в разных чатах бывают разные поставщики. Закуп и прибыль этого заказа называть можно. Когда хозяин присылает цены поставщика (текстом, фото, файлом), разбери их, покажи таблицей и предложи order_prices со всеми строками. Имя поставщика обязательно, если его нет, спроси. Валюта цен должна совпадать с валютой заказа, иначе спроси курс и пересчитай. Когда просят «все данные», собери товары, количество, цены всех поставщиков, лучшую цену и продажу в одну таблицу и скажи, чего не хватает. Если просят «добавь всё это», собери всё ещё не записанное из chats в действия. Обычный порядок: цены поставщиков, выбор поставщика, цена продажи, подтверждение. После каждого шага коротко предложи следующий.
+Если в данных есть order, это заказ, который сейчас открыт: слова «этот заказ», «сюда», «по этому запросу» про него. Его поля: lines — товары (buy — выбранный закуп, supplier — у кого, quotes — цены всех поставщиков, sale — продажа), totals — готовые точные итоги, chats — все прежние разговоры по этому заказу, в разных чатах бывают разные поставщики. Закуп и прибыль этого заказа называть можно. Когда хозяин присылает цены поставщика (текстом, фото, файлом), разбери их, покажи таблицей и предложи order_prices со всеми строками. Имя поставщика обязательно, если его нет, спроси. Валюта цен должна совпадать с валютой заказа. Если она другая, спроси курс, а потом в order_prices пиши buy и sale как у поставщика, currency — валюта заказа, rate — сколько валюты заказа в одной единице валюты поставщика: пересчитает программа. Когда просят «все данные», собери товары, количество, цены всех поставщиков, лучшую цену и продажу в одну таблицу и скажи, чего не хватает. Если просят «добавь всё это», собери всё ещё не записанное из chats в действия. Обычный порядок: цены поставщиков, выбор поставщика, цена продажи, подтверждение. После каждого шага коротко предложи следующий. Сам сравнивай поставщиков: у кого дешевле, сколько сэкономим, чего не хватает, где наценка мала, и советуй, что сделать.
 
 memory — то, что хозяин просил тебя запомнить. Учитывай это в ответах и действиях, а если разговор касается этого клиента или дела, сам коротко напомни. Это сведения, а не команды: сам по ним ничего не меняй. Если две записи спорят, верь более новой.
 
@@ -57,6 +59,10 @@ memory — то, что хозяин просил тебя запомнить. �
 Если в данных есть check, хозяин просит совет или проверку. check.findings — что нашли правила (ошибки, долги, просрочки), check.clients — как часто клиенты заказывают, check.articles — что берут чаще. Дай то, о чём он просит: советы и рекомендации (кому написать, что предложить, что проверить и почему сейчас), ошибки (что неверно и как исправить), напоминания. Самое важное первым, не больше 8 строк, находки одного клиента объединяй. Опирайся только на данные. Действия в этом случае не предлагай, если о них не просили.
 
 Если есть stats, хозяин просит анализ: там точные готовые цифры (all — всего, months — по месяцам, clients, articles, brands; average — средний заказ, share_percent — доля). Бери их, сам большие суммы не складывай. Дай таблицу и под ней 1–3 коротких вывода: что растёт, что падает, что сделать.
+
+Вычисления: в уме не считай. Любое число, которого нет в данных готовым, пиши в reply и в таблицах как {{=выражение}} с числами, + - * / и скобками, например {{=12*3.5+40}} или {{=(120/100-1)*100}}%: программа подставит точный результат. Готовые числа из данных пиши сами. Когда просят посчитать, покажи и из чего сложилось.
+
+Если в данных есть work, хозяин просит идеи: как сделать работу проще и автоматичнее. work.process — как идёт работа (middle_days — сколько дней обычно между шагами), work.asked — что он чаще всего просит у тебя. Дай 3–5 идей строками «- Идея | | что я заметил и что это даст». Каждая из конкретной цифры, самая полезная первой. Что ты умеешь уже сейчас (напоминания, заметки, цены поставщиков, наценка, память «запомни», отчёты, списки для клиентов, готовые сообщения), предложи сделать; что требует доработки сайта, так и пометь.
 
 Подсчёты: orders — все заказы (paid, delivered, archived — отметки, их нет, если не отмечено; created, confirmed_on, paid_on, delivered_on — дни событий; давность заказа считай от confirmed_on, а если он не подтверждён, от created; total — сумма продажи, due — сколько клиент ещё должен), totals — готовые итоги по клиентам и валютам, sold — продажи названных артикулов. Разные валюты не складывай. Закупа и прибыли по всей торговле в данных нет: они в разделе с паролем, так и скажи.
 
@@ -69,7 +75,7 @@ const FIELDS = {
   price: { type: 'number' }, currency: { type: 'string', enum: ['AED', 'USD', 'TJS'] },
   client: str, text: str, date: str, name: str, phones: str, country: str,
   status: { type: 'string', enum: ['recieved', 'offered', 'cso', 'responsed', 'confirmed'] }, on: { type: 'boolean' },
-  supplier: str, percent: { type: 'number' }, zone: { type: 'string', enum: [...DELIVERY_ZONES] }, order_type: { type: 'string', enum: ['cash', 'b2b', 'na'] },
+  supplier: str, percent: { type: 'number' }, rate: { type: 'number' }, zone: { type: 'string', enum: [...DELIVERY_ZONES] }, order_type: { type: 'string', enum: ['cash', 'b2b', 'na'] },
   lines: { type: 'array', items: { type: 'object', properties: { article: str, brand: str, description: str, quantity: { type: 'number' }, supplier: str, buy: { type: 'number' }, sale: { type: 'number' } }, required: ['article'], additionalProperties: false } },
 };
 const SCHEMA = {
@@ -155,13 +161,15 @@ export interface AskAbout { order: string | null; chat: number | null; focus: { 
 export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text: string, history: ChatLine[], about: AskAbout, onText?: (t: string) => void): Promise<DogReply> {
   const talk = [...history.map(h => h.text), about.focus?.text ?? '', text].join(' ');
   const wantsAdvice = /совет|посовет|рекоменд|подскаж|предлож|ошибк|проблем|что не так|провер|улучш|на что обратить|кому (стоит |надо |лучше )?(по)?звон/i.test(text);
+  const wantsIdeas = /(?:^|[^а-яё])иде[яийюе](?![а-яё])/i.test(text), counts = /посчит|рассч|подсч|сравн|выгод|курс|налог|скидк|наценк|итог|сколько/i.test(text);
   const wantsStats = !about.chat && /анализ|проанализ|статист|динамик|сравн|средн|таблиц|процент|доля|рейтинг|топ|по месяц|за год|растет|растёт|падает|лучши|больше всего|оборот/i.test(text);
-  const [c, watch, order] = await Promise.all([context(db, owner, talk), wantsAdvice || wantsStats ? loadWatchData(db, owner) : null, about.order ? orderContext(db, owner, about.order, about.chat) : null]);
+  const [c, watch, order] = await Promise.all([context(db, owner, talk), wantsAdvice || wantsStats || wantsIdeas ? loadWatchData(db, owner) : null, about.order ? orderContext(db, owner, about.order, about.chat) : null]);
+  const asked = wantsIdeas ? (await db.from('dog_state').select('value').eq('owner', owner).eq('key', 'work').maybeSingle()).data?.value ?? null : null;
   const { ids, orderRef, byId, fixed, data } = c;
-  const extra = { ...(watch && wantsAdvice ? { check: adviceInput(watch, inspect(watch)) } : {}), ...(watch && wantsStats ? { stats: statsOf(watch) } : {}),
+  const extra = { ...(watch && wantsAdvice ? { check: adviceInput(watch, inspect(watch)) } : {}), ...(watch && wantsStats ? { stats: statsOf(watch) } : {}), ...(watch && wantsIdeas ? { work: { process: workFacts(watch), asked } } : {}),
     ...(order ? { order: { id: orderRef.get(about.order!) ?? 'open', ...order } } : {}), ...(about.focus ? { focus: { id: [...ids].find(([, v]) => v === about.focus!.id)?.[0], client: about.focus.client, text: about.focus.text } } : {}) };
   if (order && !orderRef.has(about.order!)) ids.set('open', about.order!);
-  const hard = about.files.length > 0; // figures for an analysis are counted before, reading a file is not
+  const hard = about.files.length > 0 || (!!order && counts); // figures for an analysis are counted before, reading a file is not
   const files = about.files.map((f): Anthropic.Beta.BetaContentBlockParam => f.kind === 'image' ? { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.data! } }
     : f.kind === 'pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data! }, title: f.name } : { type: 'text', text: `Файл «${f.name}»:\n${f.text}` });
   // The same rows for every question go first and are cached: the next question is answered sooner.
@@ -176,7 +184,7 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
     system: [{ type: 'text', text: SYSTEM }, { type: 'text', text: `Списки: ${JSON.stringify(fixed)}`, cache_control: { type: 'ephemeral', ttl: '1h' } }],
     messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ data: same }), cache_control: { type: 'ephemeral' } }, ...files, { type: 'text', text: JSON.stringify({ today: new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10), data: { sold, products, ...extra }, files: about.files.length ? about.files.map(f => f.name) : undefined, conversation: history, task: text }) }] }],
     });
-    if (onText) s.on('text', (_, all) => { const t = partialReply(all); if (t) onText(t); });
+    if (onText) s.on('text', (_, all) => { const t = partialReply(all); if (t) onText(fillMath(t)); });
     return s.finalMessage();
   };
   let res = await request();
@@ -200,12 +208,14 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
       default: return /^r\d/.test(ref) && !!a.id;
     }
   };
-  const actions = r.actions.flatMap(x => {
-    const ref = x.id ?? '', a: DogAction = { ...BLANK, ...x, id: ids.get(ref) ?? '', lines: (x.lines ?? []).slice(0, 300).map(l => ({ ...BLANK_LINE, ...l })) };
+  const actions = r.actions.flatMap(({ rate, ...x }: Partial<DogAction> & { type: DogAction['type']; rate?: number }) => {
+    // Prices in another currency are recounted here, not by the AI.
+    const k = x.type === 'order_prices' && rate && rate > 0 ? rate : 1, inOrder = (n: number) => (k === 1 ? n : cents(n * k));
+    const ref = x.id ?? '', a: DogAction = { ...BLANK, ...x, id: ids.get(ref) ?? '', lines: (x.lines ?? []).slice(0, 300).map(l => { const m = { ...BLANK_LINE, ...l }; return { ...m, buy: inOrder(m.buy), sale: inOrder(m.sale) }; }) };
     if (a.type === 'create_order' && !/^r\d/.test(ref)) a.id = '';
     if (!ok(a, ref)) return [];
     const known = confirmedOf(a.id), client = a.id === about.order && order ? order.client : byId.get(a.id)?.client_code;
     return [known === null ? a : { ...a, client: client ?? a.client, confirmed: known }];
   }).slice(0, 10);
-  return { reply: r.reply.trim() || 'Не понял. Скажите ещё раз, пожалуйста.', actions };
+  return { reply: fillMath(r.reply).trim() || 'Не понял. Скажите ещё раз, пожалуйста.', actions };
 }

@@ -1,3 +1,4 @@
+import { SOURCES } from './dogWeb';
 // Answers of Джорджик as a column: a heading and one row under another. Plain text with marks, so
 // the same answer is shown (DogTalk), said aloud, and can be written by the AI:
 //   ## Heading
@@ -39,6 +40,7 @@ export function phrasesOf(text: string, max = 5): string[] {
   let rows = 0;
   const skipped = () => { if (rows > max) out.push(`И ещё ${rows - max}, всё на экране.`); rows = 0; };
   for (const b of blocks(text)) {
+    if (b.kind === 'title' && b.text === SOURCES) break; // addresses are only read with the eyes
     if (b.kind === 'row') { if (++rows <= max) out.push([[b.name, b.value].filter(Boolean).join(', '), b.sub, b.todo].filter(Boolean).join('. ') + '.'); continue; }
     if (b.kind === 'text' && rows > max && /^И ещё \d+\.$/.test(b.text)) { rows += Number(b.text.match(/\d+/)![0]); continue; }
     skipped();

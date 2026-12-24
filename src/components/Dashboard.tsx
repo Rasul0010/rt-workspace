@@ -166,9 +166,9 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   }
 
   // Notification tap / bell item → that section, opened on the exact item.
-  const [dogCall, setDogCall] = useState(0);
+  const [dogCall, setDogCall] = useState({ n: 0, what: '' });
   function openTarget(kind: FocusKind, target: string) {
-    if (kind === 'dog') { setDogCall(n => n + 1); return; }
+    if (kind === 'dog') { setDogCall(c => ({ n: c.n + 1, what: target })); return; }
     requestFocus(kind, target);
     const t: Tab = kind === 'request' ? 'requests' : 'accountant';
     setShowSettings(false);
