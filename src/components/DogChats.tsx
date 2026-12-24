@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Archive, X } from 'lucide-react';
+import { Archive, ChevronDown, X } from 'lucide-react';
 import { listChats, type ChatOrder } from '../lib/orderWork';
 import { chatTitle } from '../lib/openOrder';
 import DogTeach, { type TeachVoice } from './DogTeach';
-import { forget, loadMemory, type Memory } from '../lib/dogMemory';
+import { forget, loadMemory, titled, type Memory } from '../lib/dogMemory';
 
 // «Чаты заказов»: all chats of the orders, each under the client's code and the order number. The chat belongs to
 // its order: an order in the archive has its chat in «Архив».
@@ -16,6 +16,7 @@ export default function DogChats({ owner, memory = false, voice, onPick }: { own
   const [known, setKnown] = useState<Memory[] | null>(null);
   const [knownError, setKnownError] = useState('');
   const [q, setQ] = useState('');
+  const [full, setFull] = useState<number | null>(null); // the record shown with its details
   const again = () => loadMemory(owner).then(setKnown, e => setKnownError((e as Error).message));
   useEffect(() => {
     let on = true;
@@ -36,15 +37,16 @@ export default function DogChats({ owner, memory = false, voice, onPick }: { own
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Найти" aria-label={memory ? 'Найти в памяти' : 'Найти чат по клиенту или номеру'} className="h-8 min-w-0 flex-1 rounded-full bg-zinc-100 px-3 text-[16px] outline-none placeholder:text-zinc-400 sm:text-[12.5px]" />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        {memory && (known ?? []).filter(m => `${m.client} ${m.text}`.toLowerCase().includes(s)).map(m => (
+        {memory && (known ?? []).filter(m => `${m.client} ${m.text}`.toLowerCase().includes(s)).map(m => { const { title, more } = titled(m.text), on = full === m.id; return (
           <div key={m.id} className="flex items-start gap-2 py-2 pl-4 pr-2">
-            <span className="min-w-0 flex-1">
-              <span className="block break-words text-[13.5px] text-zinc-900">{m.text}</span>
+            <button type="button" disabled={!more} aria-expanded={more ? on : undefined} onClick={() => setFull(on ? null : m.id)} className="min-w-0 flex-1 text-left">
+              <span className="flex items-start gap-1 text-[13.5px] text-zinc-900"><span className="min-w-0 break-words">{title}</span>{more && <ChevronDown size={14} className={`mt-[3px] shrink-0 text-zinc-400 transition-transform ${on ? 'rotate-180' : ''}`} />}</span>
+              {on && more && <span className="mt-1 block whitespace-pre-line break-words text-[13px] leading-5 text-zinc-600">{more}</span>}
               {(m.client || m.remind_on) && <span className="block text-[12px] text-zinc-500">{[m.client, m.remind_on && `напомню ${m.remind_on.slice(8, 10)}.${m.remind_on.slice(5, 7)}`].filter(Boolean).join(' · ')}</span>}
-            </span>
-            <button type="button" onClick={() => { forget(m.id).then(() => setKnown(l => (l ?? []).filter(x => x.id !== m.id)), e => setKnownError((e as Error).message)); }} title="Забыть" aria-label={`Забыть: ${m.text}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100"><X size={14} /></button>
+            </button>
+            <button type="button" onClick={() => { forget(m.id).then(() => setKnown(l => (l ?? []).filter(x => x.id !== m.id)), e => setKnownError((e as Error).message)); }} title="Забыть" aria-label={`Забыть: ${title}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100"><X size={14} /></button>
           </div>
-        ))}
+        ); })}
         {memory && (knownError || !known?.length) && <p className="px-4 py-3 text-[13px] text-zinc-500">{knownError || (!known ? 'Загружаю…' : 'Пока пусто. Объясните ниже, что запомнить')}</p>}
         {!memory && shown.map(o => (
           <button key={o.id} type="button" onClick={() => onPick(o)} className="block w-full px-4 py-2.5 text-left hover:bg-zinc-50">

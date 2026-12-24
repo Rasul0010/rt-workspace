@@ -38,7 +38,7 @@ export function dayReport(d: WatchData, now = new Date(), back = 0): DayReport {
   for (const m of d.memory ?? []) {
     const left = m.remind_on < iso(now) ? -1 : daysBetween(now.toISOString(), new Date(`${m.remind_on}T12:00:00`));
     if (left < 0 || left > 7) continue;
-    remind.push({ id: `remind:${String(left + 1000).padStart(5, '0')}:m${m.id}`, client: m.client || 'Память', text: `${m.text.slice(0, 120)}: ${left === 0 ? 'сегодня' : left === 1 ? 'завтра' : `через ${left} ${left < 5 ? 'дня' : 'дней'}`}`, target: null });
+    remind.push({ id: `remind:${String(left + 1000).padStart(5, '0')}:m${m.id}`, client: m.client || 'Память', text: `${m.text.split('\n')[0].slice(0, 120)}: ${left === 0 ? 'сегодня' : left === 1 ? 'завтра' : `через ${left} ${left < 5 ? 'дня' : 'дней'}`}`, target: null });
   }
   for (const c of d.clients) if (on(c.created_at)) done.push({ id: `done:${c.id}`, client: name(c.code), text: 'Новый клиент', target: null });
   const made = d.newProducts.filter(p => on(p.created_at));

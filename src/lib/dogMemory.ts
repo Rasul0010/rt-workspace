@@ -30,6 +30,14 @@ export function memoryWish(said: string, history: ChatLine[]): MemoryWish | null
   return before && !SAVE.test(before) ? { do: 'save', text: before.replace(/^(?:## |- )/gm, '').replace(/\s*\n\s*/g, '. ') } : { do: 'what' };
 }
 
+/** A record is a short title and, below it, the details; an old one or a long sentence gets its title from the beginning. */
+export function titled(text: string): { title: string; more: string } {
+  const t = text.trim(), i = t.indexOf('\n');
+  if (i > 0) return { title: t.slice(0, i).trim(), more: t.slice(i + 1).trim() };
+  if (t.length <= 60) return { title: t, more: '' };
+  const part = /^.{12,60}?(?=[,;:—(]|\.\s)/.exec(t)?.[0] ?? `${t.slice(0, 54).replace(/\s+\S*$/, '')}…`;
+  return { title: part.trim(), more: t };
+}
 const NOT_ON = 'Память пока не включена. Попробуйте позже';
 export async function loadMemory(owner: string): Promise<Memory[]> {
   const { data, error } = await supabase.from('dog_memory').select('id, text, client, remind_on, created_at').eq('owner', owner).order('id', { ascending: false }).limit(200);
@@ -49,7 +57,7 @@ export async function remember(wish: MemoryWish, owner: string, codes: string[],
   if (wish.do === 'forget') return 'Открыл память. Нажмите крестик у того, что надо забыть.';
   if (wish.do === 'list') {
     const list = await loadMemory(owner);
-    return list.length ? column(`Помню: ${list.length}`, list.map(m => [m.client || 'Общее', m.remind_on ? `напомню ${dm(m.remind_on)}` : '', m.text]), 20) : 'Пока ничего не запоминал. Скажите: запомни, что…';
+    return list.length ? column(`Помню: ${list.length}`, list.map(m => [m.client || 'Общее', m.remind_on ? `напомню ${dm(m.remind_on)}` : '', titled(m.text).title]), 20) : 'Пока ничего не запоминал. Скажите: запомни, что…';
   }
   const text = wish.text.slice(0, 600), day = findDate(text.toLowerCase(), now), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   // A day to remind, not any day in the words: «платит по пятницам» and «25 декабря оплатил» are only facts.
@@ -58,5 +66,5 @@ export async function remember(wish: MemoryWish, owner: string, codes: string[],
   const { data, error } = await supabase.from('dog_memory').insert([{ owner, text, client: who, remind_on: on }]).select('id').maybeSingle();
   if (error) throw new Error(NOT_ON);
   if (data) keepUndo({ what: 'запись в памяти', light: true, steps: [], forget: data.id as number });
-  return `Запомнил${who ? ` про ${who}` : ''}: ${text.replace(/[.\s]+$/, '')}.${on ? ` Напомню ${dm(on)}.` : ''}`;
+  return `Запомнил${who ? ` про ${who}` : ''}: ${titled(text).title.replace(/[.\s]+$/, '')}.${on ? ` Напомню ${dm(on)}.` : ''}`;
 }

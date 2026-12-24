@@ -57,7 +57,7 @@ export default function DogTeach({ owner, voice, onSaved }: { owner: string; voi
     drop(); now.current.onHush();
     working.current = true; setDoing('think'); setNote('');
     try {
-      const said = await remember({ do: 'save', text: r.rule }, owner, await clientCodes(owner));
+      const said = await remember({ do: 'save', text: [r.title, r.rule].filter(Boolean).join('\n') }, owner, await clientCodes(owner));
       if (!alive.current) return;
       setRule(null); all.current = []; setText('');
       answer(said, spoken, false);
@@ -76,7 +76,7 @@ export default function DogTeach({ owner, voice, onSaved }: { owner: string; voi
     if (ruleNow.current && denies(t)) { answer('Объясните ещё раз, что не так.', spoken); return; }
     working.current = true; setDoing('think'); setRule(null);
     let r: Understood;
-    try { r = await understand(t, before); } catch { r = { rule: [...before.filter(l => l.role === 'user').map(l => l.text), t].join('. ').slice(0, 600), ask: '', plain: true }; }
+    try { r = await understand(t, before); } catch { r = { title: '', rule: [...before.filter(l => l.role === 'user').map(l => l.text), t].join('. ').slice(0, 600), ask: '', plain: true }; }
     working.current = false;
     if (!alive.current) return;
     setDoing(''); setRule(r);

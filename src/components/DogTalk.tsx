@@ -7,7 +7,7 @@ import { pressButton, scrollPage, type Move } from '../lib/dogNav';
 import { openOrder, type OrderRef } from '../lib/openOrder';
 import { canEdit, EDITS, loadChats, PRESS_EDIT, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
 import { BLANK } from '../lib/dogBlank';
-import { loadMemory, type Memory } from '../lib/dogMemory';
+import { loadMemory, titled, type Memory } from '../lib/dogMemory';
 import { canHear, hearOnce, onlyListen } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
@@ -537,7 +537,7 @@ export default function DogTalk(props: Props) {
           <button type="button" onClick={newChat} disabled={busy || loading} className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium text-accent-600 hover:bg-zinc-100"><Plus size={13} />Новый чат</button>
         </div>
       )}
-      {known.length > 0 && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-zinc-500"><span className="font-medium text-accent-600">Помню: </span>{known.slice(0, 3).map(m => m.text.replace(/[.\s]+$/, '')).join('. ')}</p>}
+      {known.length > 0 && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-zinc-500"><span className="font-medium text-accent-600">Помню: </span>{known.slice(0, 3).map(m => titled(m.text).title.replace(/[.\s]+$/, '')).join('. ')}</p>}
       {order && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">{loading ? 'Загружаю…' : 'Напишите цены поставщика или перетащите сюда фото и файлы. На каждого поставщика можно открыть свой чат.'}</p>}
       {props.chatty && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">О чём поговорим? Напишите или скажите. Можно прислать фото и файлы.</p>}
       {(lines.length > 0 || busy) && (
