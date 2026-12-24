@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, RefreshCw, X } from 'lucide-react';
+import { ChevronRight, RefreshCw, Volume2, VolumeX, X } from 'lucide-react';
 import { supabase, type OrderRequest, type Product, type Proforma, type ProformaItem } from '../lib/supabase';
-import { inspect, weekOf, type Finding, type Target, type WatchData, type Week } from '../lib/watchdog';
+import DogFace from './DogFace';
+import { canSpeak, russianVoice, speak, stopSpeaking, type Phrase } from '../lib/dogVoice';
+import { inspect, speechOf, weekOf, type Finding, type Target, type WatchData, type Week } from '../lib/watchdog';
 
 // Watch dog: walks along the bottom of the site, checks orders, requests, products and the
-// site itself, and shows a short report on click. Reads only, never changes anything.
+// site itself, and on click shows a short report and tells it aloud. Reads only, never changes anything.
 
 type SiteCheck = { label: string; ok: boolean | null; text: string };
 interface Report { at: Date; findings: Finding[]; week: Week; site: SiteCheck[] }
 
 const HIDDEN_KEY = 'rt_dog_hidden';
 const POS_KEY = 'rt_dog_pos';
+const VOICE_KEY = 'rt_dog_voice';
 const EVERY = 60 * 60 * 1000;
 const RUNS_URL = 'https://api.github.com/repos/Rasul0010/rt-workspace/actions/runs?per_page=20';
 
@@ -70,8 +73,33 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
   const [hidden, setHidden] = useState<string[]>(() => read<string[]>(HIDDEN_KEY, []));
   const [pos, setPos] = useState(() => read(POS_KEY, { right: 16, bottom: 12 }));
   const drag = useRef<{ x: number; y: number; right: number; bottom: number; moved: boolean } | null>(null);
+  const [voice, setVoice] = useState(() => read(VOICE_KEY, true));
+  const [talking, setTalking] = useState(false);
+  const [reading, setReading] = useState<string | null>(null); // finding being read aloud
+  const [voiceNote, setVoiceNote] = useState('');
+  const [pet, setPet] = useState(0);
+  const tellAfter = useRef(false); // tell the report as soon as the check ends
+  const list = useRef<HTMLDivElement>(null);
   const running = useRef(false);
   const last = useRef(0);
+
+  const hush = useCallback(() => { stopSpeaking(); setTalking(false); setReading(null); }, []);
+  const say = useCallback((phrases: Phrase[]) => {
+    setVoiceNote('');
+    setReading(null);
+    speak(phrases, p => { setTalking(true); setReading(p.id ?? null); }, failedToSpeak => {
+      setTalking(false);
+      setReading(null);
+      if (failedToSpeak) setVoiceNote(russianVoice() ? 'В этом окне голос не работает. Откройте сайт в Chrome, Safari или в приложении RT' : 'На этом устройстве нет русского голоса');
+    });
+  }, []);
+  useEffect(() => {
+    if (canSpeak()) speechSynthesis.getVoices(); // the list loads in the background
+    const quiet = () => { if (document.visibilityState === 'hidden') hush(); };
+    document.addEventListener('visibilitychange', quiet);
+    return () => { document.removeEventListener('visibilitychange', quiet); stopSpeaking(); };
+  }, [hush]);
+  useEffect(() => { if (reading) list.current?.querySelector('[data-reading]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [reading]);
 
   const check = useCallback(async () => {
     if (running.current) return;
@@ -105,19 +133,48 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
   const count = shown.length + siteBad;
   const alarm = failed || siteBad > 0 || shown.some(f => f.level === 'urgent');
 
+  const story = (): Phrase[] => failed
+    ? [{ text: 'Гав! Не смогла проверить. База не ответила. Проверьте интернет.' }]
+    : speechOf(shown, (report?.site ?? []).filter(x => x.ok === false).map(x => `${x.label}: ${x.text}`));
+  // The check has just ended and the report is open → tell it.
+  useEffect(() => {
+    if (busy || !tellAfter.current) return;
+    tellAfter.current = false;
+    if (open && voice) say(story());
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  function openReport() {
+    setOpen(true);
+    if (report || failed) { if (voice) say(story()); return; }
+    recheck();
+  }
+  // The first words are said right on the tap: phones allow the voice only after that.
+  function recheck() {
+    tellAfter.current = true;
+    if (voice) say([{ text: 'Гав! Сейчас всё проверю.' }]);
+    void check();
+  }
+  function close() { tellAfter.current = false; setOpen(false); hush(); }
+  function toggleVoice() {
+    const on = !voice;
+    setVoice(on); write(VOICE_KEY, on);
+    if (!on) hush(); else if (busy) { tellAfter.current = true; say([{ text: 'Гав!' }]); } else say(story());
+  }
+
   // The dog can be dragged anywhere, so it never covers a needed button.
   const clamp = (p: { right: number; bottom: number }) => ({
-    right: Math.min(Math.max(4, p.right), Math.max(4, window.innerWidth - 76)),
-    bottom: Math.min(Math.max(4, p.bottom), Math.max(4, window.innerHeight - 70)),
+    right: Math.min(Math.max(4, p.right), Math.max(4, window.innerWidth - 92)),
+    bottom: Math.min(Math.max(4, p.bottom), Math.max(4, window.innerHeight - 92)),
   });
   const at = clamp(pos);
   const walkLeft = at.right < window.innerWidth / 2;
 
   const groups: [string, Finding[]][] = [['Срочно', shown.filter(f => f.level === 'urgent')], ['Обратить внимание', shown.filter(f => f.level === 'note')]];
 
+  const mood = alarm ? 'alarm' : report && !count ? 'happy' : 'calm';
+
   return (
     <>
-      <button
+      {!open && <button
         type="button"
         aria-label={`Собачка: отчёт${count ? `, замечаний ${count}` : ''}`}
         title="Отчёт собачки. Её можно перетащить"
@@ -132,18 +189,21 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
         }}
         onPointerUp={() => { if (drag.current?.moved) write(POS_KEY, at); }}
         onPointerCancel={() => { drag.current = null; }}
-        onClick={() => { const moved = drag.current?.moved; drag.current = null; if (moved) return; setOpen(o => !o); if (!last.current) void check(); }}
-        className="fixed z-[35] h-[60px] w-[72px] cursor-pointer select-none outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500"
+        onClick={() => { const moved = drag.current?.moved; drag.current = null; if (!moved) openReport(); }}
+        className="fixed z-[35] h-[88px] w-[88px] cursor-pointer select-none outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500"
       >
         <span className={`relative block h-full w-full ${busy ? (walkLeft ? 'rt-dog-walk' : 'rt-dog-walk-right') : ''}`}>
-          <Dog walking={busy} alarm={alarm} />
-          {count > 0 && !busy && <span className={`absolute left-[38px] top-[3px] flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white ring-2 ring-white ${alarm ? 'bg-red-500' : 'bg-amber-500'}`}>{count > 99 ? '99+' : count}</span>}
+          {busy ? <span className="absolute bottom-0 left-1 block h-[66px] w-[80px]"><Dog walking alarm={alarm} /></span> : <DogFace mood={mood} talking={false} busy={false} className="h-full w-full" />}
+          {count > 0 && !busy && <span className={`absolute -right-0.5 top-0 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white ring-2 ring-white ${alarm ? 'bg-red-500' : 'bg-amber-500'}`}>{count > 99 ? '99+' : count}</span>}
         </span>
-      </button>
+      </button>}
 
       {open && (
-        <div role="dialog" aria-label="Отчёт собачки" className="fixed bottom-20 left-2 right-2 z-[150] flex max-h-[72vh] flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.16)] sm:left-auto sm:right-5 sm:w-[400px]">
-          <div className="flex items-center gap-2 border-b border-zinc-100 px-4 py-3">
+        <div role="dialog" aria-label="Отчёт собачки" className="fixed bottom-3 left-2 right-2 z-[150] flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.16)] sm:left-auto sm:right-5 sm:w-[400px]">
+          <div className="flex items-center gap-1 border-b border-zinc-100 bg-gradient-to-b from-accent-50 to-white py-2 pl-2 pr-3">
+            <button type="button" onClick={() => setPet(n => n + 1)} title="Погладить" aria-label="Погладить собачку" className="h-[104px] w-[104px] shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500">
+              <DogFace mood={mood} talking={talking} busy={busy} pet={pet} className="h-full w-full" />
+            </button>
             <div className="min-w-0 flex-1">
               <p className="text-[15px] font-semibold text-zinc-900">
                 {failed ? 'Не смогла проверить' : !report ? 'Проверяю…' : count ? `Нашла замечаний: ${count}` : 'Всё в порядке'}
@@ -151,19 +211,22 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
               <p className="text-[12px] text-zinc-400">
                 {failed ? 'База не ответила. Проверьте интернет и повторите' : busy ? 'Обхожу сайт…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
               </p>
+              {voiceNote ? <p className="mt-0.5 text-[12px] text-red-500">{voiceNote}</p>
+                : voice && !talking && !busy && (report || failed) && canSpeak() && <button onClick={() => say(story())} className="mt-1 text-[12.5px] font-medium text-accent-600">Рассказать ещё раз</button>}
             </div>
-            <button onClick={() => void check()} disabled={busy} title="Проверить ещё раз" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 disabled:opacity-50"><RefreshCw size={15} className={busy ? 'animate-spin' : ''} /></button>
-            <button onClick={() => setOpen(false)} title="Закрыть" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100"><X size={15} /></button>
+            {canSpeak() && <button onClick={toggleVoice} title={voice ? 'Выключить голос' : 'Включить голос'} aria-label={voice ? 'Выключить голос' : 'Включить голос'} className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-zinc-100 ${voice ? 'text-accent-600' : 'text-zinc-400'}`}>{voice ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>}
+            <button onClick={recheck} disabled={busy} title="Проверить ещё раз" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 disabled:opacity-50"><RefreshCw size={15} className={busy ? 'animate-spin' : ''} /></button>
+            <button onClick={close} title="Закрыть" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100"><X size={15} /></button>
           </div>
 
           {report && !failed && (
-            <div className="flex-1 overflow-y-auto pb-2">
+            <div ref={list} className="flex-1 overflow-y-auto pb-2">
               {groups.map(([label, list]) => list.length > 0 && (
                 <section key={label}>
                   <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">{label} <span className="font-normal text-zinc-400">{list.length}</span></h3>
                   {list.map(f => (
-                    <div key={f.id} className="flex items-center hover:bg-zinc-50">
-                      <button onClick={() => { if (f.target) { setOpen(false); onOpen(f.target); } }} disabled={!f.target} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-4 text-left disabled:cursor-default">
+                    <div key={f.id} data-reading={reading === f.id ? '' : undefined} className={`flex items-center transition-colors ${reading === f.id ? 'bg-accent-50' : 'hover:bg-zinc-50'}`}>
+                      <button onClick={() => { if (f.target) { close(); onOpen(f.target); } }} disabled={!f.target} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-4 text-left disabled:cursor-default">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${f.level === 'urgent' ? 'bg-red-500' : 'bg-amber-400'}`} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13.5px] font-medium text-zinc-900">{f.title}</span>
@@ -198,7 +261,7 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
   );
 }
 
-/** Side view, looks to the left. Legs move while walking, the tail wags at rest. */
+/** Side view for the walk during a check; sitting it looks at you (DogFace). */
 function Dog({ walking, alarm }: { walking: boolean; alarm: boolean }) {
   const leg = (x: number, back: boolean, far: boolean) => (
     <g className={walking ? (back ? 'rt-dog-leg-b' : 'rt-dog-leg-a') : ''} style={{ transformOrigin: `${x + 3.5}px 40px` }}>

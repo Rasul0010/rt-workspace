@@ -191,3 +191,45 @@ main > * > * { animation: rt-page 0.32s var(--ease-out); }
 @keyframes rt-dog-head { from { transform: translateY(0); } to { transform: translateY(2px); } }
 @keyframes rt-dog-tail { from { transform: rotate(-9deg); } to { transform: rotate(13deg); } }
 @keyframes rt-dog-eye { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
+
+/* The dog facing you (DogFace.tsx) */
+.dog { overflow: visible; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.16)); --look-x: 0; --look-y: 0; }
+.dog g { transform-box: view-box; }
+.dog-turn { transform: translate(calc(var(--look-x) * 2.2px), calc(var(--look-y) * 1.6px)) rotate(calc(var(--look-x) * 3deg)); transform-origin: 60px 66px; transition: transform 0.25s ease-out; }
+.dog-look { transform: translate(calc(var(--look-x) * 1.5px), calc(var(--look-y) * 1.7px)); transition: transform 0.12s ease-out; }
+.dog-nose { transform-origin: 60px 52px; }
+.dog-head { transform-origin: 60px 68px; transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); animation: dog-bob 3.2s ease-in-out infinite; }
+.dog-breath { transform-origin: 60px 110px; animation: dog-breath 3.2s ease-in-out infinite; }
+.dog-tail { transform-origin: 80px 100px; animation: dog-tail 0.5s ease-in-out infinite alternate; }
+.dog-blink { transform-origin: 60px 44px; animation: dog-blink 4.6s linear infinite; }
+.dog-ear-l { transform-origin: 40px 32px; transition: transform 0.25s; } .dog-ear-r { transform-origin: 80px 32px; transition: transform 0.25s; }
+.dog-brow, .dog-jaw { transition: transform 0.25s; }
+.dog-jaw { transform-origin: 60px 60px; }
+.dog-tongue { transform-origin: 60px 61px; animation: dog-pant 0.42s ease-in-out infinite alternate; }
+.dog-tag { transform-origin: 60px 75px; animation: dog-tag 1.6s ease-in-out infinite alternate; }
+.dog.is-tilt-l .dog-head { transform: rotate(-13deg); animation: none; } .dog.is-tilt-r .dog-head { transform: rotate(13deg); animation: none; }
+.dog.is-ear .dog-ear-l { animation: dog-ear 0.22s ease-in-out 4 alternate; }
+.dog.is-sniff .dog-nose { animation: dog-sniff 0.2s ease-in-out infinite alternate; }
+.dog.is-alarm .dog-ear-l { transform: rotate(7deg) scaleY(1.08); } .dog.is-alarm .dog-ear-r { transform: rotate(-7deg) scaleY(1.08); }
+.dog.is-talking .dog-jaw { animation: dog-talk 0.27s ease-in-out infinite alternate; }
+.dog.is-talking .dog-head { animation: dog-nod 0.9s ease-in-out infinite alternate; }
+.dog.is-talking .dog-brow { transform: translateY(-1.8px); }
+.dog.is-love .dog-jump { animation: dog-jump 0.4s ease-out 4 alternate; } .dog.is-love .dog-tail { animation-duration: 0.14s; }
+.dog.is-love .dog-ear-l { transform: rotate(-12deg); } .dog.is-love .dog-ear-r { transform: rotate(12deg); }
+.dog-heart { transform-box: fill-box; transform-origin: center; animation: dog-heart 1.5s ease-out both; }
+.dog.is-asleep .dog-head { transform: translateY(5px) rotate(5deg); animation: none; } .dog.is-asleep .dog-tail { animation: none; } .dog.is-asleep .dog-breath { animation-duration: 5s; }
+.dog.is-asleep .dog-ear-l { transform: rotate(-16deg); } .dog.is-asleep .dog-ear-r { transform: rotate(16deg); }
+.dog-zzz { animation: dog-zzz 3s ease-in-out infinite; }
+@keyframes dog-bob { 50% { transform: translateY(-1.2px); } }
+@keyframes dog-breath { 50% { transform: scale(1.022, 1.018); } }
+@keyframes dog-tail { from { transform: rotate(-9deg); } to { transform: rotate(15deg); } }
+@keyframes dog-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.06); } }
+@keyframes dog-ear { to { transform: rotate(-16deg); } }
+@keyframes dog-sniff { to { transform: translateY(-1.3px) scaleX(1.07); } }
+@keyframes dog-pant { to { transform: scaleY(1.13); } }
+@keyframes dog-tag { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+@keyframes dog-talk { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+@keyframes dog-nod { from { transform: rotate(-3deg) translateY(0); } to { transform: rotate(3deg) translateY(-1.5px); } }
+@keyframes dog-jump { to { transform: translateY(-9px); } }
+@keyframes dog-heart { 0% { opacity: 0; transform: translateY(10px) scale(0.3); } 30% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: translateY(-16px); } }
+@keyframes dog-zzz { 0%, 100% { opacity: 0.25; transform: translateY(2px); } 50% { opacity: 1; transform: translateY(-3px); } }

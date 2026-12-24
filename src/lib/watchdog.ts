@@ -104,3 +104,24 @@ export function weekOf(d: WatchData, now = new Date()): Week {
     delivered: d.orders.filter(p => p.delivered && inWeek(p.delivered_at)).length,
   };
 }
+
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const plural = (n: number, one: string, few: string, many: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
+/** Text for the ear: no amounts (others may hear them), dates in words. */
+const spoken = (s: string) => s
+  .replace(/: [\d\s.,]+ [A-Z]{3}$/, '')
+  .replace(/(\d{2})\.(\d{2})(?!\d)/g, (_m, d: string, m: string) => `${+d} ${MONTHS[+m - 1] ?? ''}`)
+  .replace(/ · /g, ', ');
+
+/** The report as short phrases: urgent ones are read one by one, the rest is only counted. */
+export function speechOf(findings: Finding[], siteProblems: string[]): { text: string; id?: string }[] {
+  const urgent = findings.filter(f => f.level === 'urgent');
+  const notes = findings.length - urgent.length;
+  if (!findings.length && !siteProblems.length) return [{ text: 'Гав! Я всё проверила. Всё в порядке!' }];
+  const out: { text: string; id?: string }[] = [{ text: urgent.length ? `Гав! Я всё проверила. Нашла ${plural(urgent.length, 'срочное дело', 'срочных дела', 'срочных дел')}.` : 'Гав! Я всё проверила. Срочного ничего нет.' }];
+  for (const s of siteProblems) out.push({ text: `Внимание, сайт. ${s}.` });
+  for (const f of urgent.slice(0, 6)) out.push({ id: f.id, text: `${spoken(f.title)}. ${spoken(f.text)}.` });
+  if (urgent.length > 6) out.push({ text: `И ещё ${plural(urgent.length - 6, 'срочное дело', 'срочных дела', 'срочных дел')} в списке.` });
+  if (notes) out.push({ text: `${urgent.length ? 'А также' : 'Есть'} ${plural(notes, 'замечание', 'замечания', 'замечаний')}, посмотрите, когда будет время.` });
+  return out;
+}
