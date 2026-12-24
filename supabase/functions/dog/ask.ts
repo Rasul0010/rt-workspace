@@ -11,6 +11,7 @@ import { statsOf } from '../../../src/lib/dogStats.ts';
 import { inspect } from '../../../src/lib/watchdog.ts';
 import { loadWatchData } from '../../../src/lib/watchdata.ts';
 import { adviceInput } from './advice.ts';
+import { partialReply } from '../../../src/lib/dogStream.ts';
 
 const SYSTEM = `Ты Джорджик, пёс-помощник (о себе в мужском роде), в программе торговой компании в Дубае (запчасти, подшипники, фильтры, масла). Хозяин диктует или пишет, что сделать, а ты превращаешь это в действия, отвечаешь на вопросы и считаешь. Действия выполнит программа после его нажатия «Сделать», поэтому не пиши, что уже сделано.
 
@@ -147,7 +148,7 @@ async function orderContext(db: SupabaseClient, owner: string, id: string, chat:
 export interface AskFile { kind: 'image' | 'pdf' | 'text'; name: string; data?: string; text?: string }
 export interface AskAbout { order: string | null; chat: number | null; focus: { client: string; text: string; id: string } | null; files: AskFile[] }
 
-export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text: string, history: ChatLine[], about: AskAbout): Promise<DogReply> {
+export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text: string, history: ChatLine[], about: AskAbout, onText?: (t: string) => void): Promise<DogReply> {
   const talk = [...history.map(h => h.text), about.focus?.text ?? '', text].join(' ');
   const wantsAdvice = /совет|посовет|рекоменд|подскаж|предлож|ошибк|проблем|что не так|провер|улучш|на что обратить|кому (стоит |надо |лучше )?(по)?звон/i.test(text);
   const wantsStats = !about.chat && /анализ|проанализ|статист|динамик|сравн|средн|таблиц|процент|доля|рейтинг|топ|по месяц|за год|растет|растёт|падает|лучши|больше всего|оборот/i.test(text);
@@ -159,15 +160,21 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
   const hard = about.files.length > 0; // figures for an analysis are counted before, reading a file is not
   const files = about.files.map((f): Anthropic.Beta.BetaContentBlockParam => f.kind === 'image' ? { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.data! } }
     : f.kind === 'pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data! }, title: f.name } : { type: 'text', text: `Файл «${f.name}»:\n${f.text}` });
-  const request = () => ai.beta.messages.create({
+  // The same rows for every question go first and are cached: the next question is answered sooner.
+  const { sold, products, ...same } = data;
+  const request = () => {
+    const s = ai.beta.messages.stream({
     model: 'claude-opus-5-6',
     max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: hard ? 'medium' : 'low', format: { type: 'json_schema', schema: SCHEMA } }, // low: the user is waiting
     system: [{ type: 'text', text: SYSTEM }, { type: 'text', text: `Списки: ${JSON.stringify(fixed)}`, cache_control: { type: 'ephemeral', ttl: '1h' } }],
-    messages: [{ role: 'user', content: [...files, { type: 'text', text: JSON.stringify({ today: new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10), data: { ...data, ...extra }, files: about.files.length ? about.files.map(f => f.name) : undefined, conversation: history, task: text }) }] }],
-  });
+    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ data: same }), cache_control: { type: 'ephemeral' } }, ...files, { type: 'text', text: JSON.stringify({ today: new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10), data: { sold, products, ...extra }, files: about.files.length ? about.files.map(f => f.name) : undefined, conversation: history, task: text }) }] }],
+    });
+    if (onText) s.on('text', (_, all) => { const t = partialReply(all); if (t) onText(t); });
+    return s.finalMessage();
+  };
   let res = await request();
   if ((res.stop_reason as string) === 'schema_enforcement_failed') res = await request();
   if (res.stop_reason !== 'end_turn') throw new Error(`AI stopped: ${res.stop_reason}`);

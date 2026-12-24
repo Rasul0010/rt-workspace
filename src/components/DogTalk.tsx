@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { askDog, describe, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
 import { FILE_TYPES, MAX_FILES, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
+import { firstSentence } from '../lib/dogStream';
 import { pressButton, scrollPage, type Move } from '../lib/dogNav';
 import { openOrder, type OpenOrder } from '../lib/openOrder';
 import { loadChats, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
@@ -17,7 +18,7 @@ import { canSpeak } from '../lib/dogVoice';
 // «review»: he tells the notifications one by one and waits what to do with each.
 
 type Card = DogAction & { state: 'new' | 'busy' | 'done' | 'error'; note: string; /** result not shown yet, to not lose an unfinished form */ place?: Place | null };
-type Line = ChatLine & { cards?: Card[]; files?: string[]; /** row in the base (chat of an order) */ row?: number | null };
+type Line = ChatLine & { /** the report he gave by himself: read from its beginning */ story?: boolean; cards?: Card[]; files?: string[]; /** row in the base (chat of an order) */ row?: number | null };
 /** One notification to talk about. */
 export interface ReviewItem { id: string; client: string; text: string; todo?: string; target: Target }
 const AGREE = 'да|ага|угу|конечно|сделай|делай|давай|хорошо|ок|окей|подтвержда(?:ю|й|ем)|подтверди|верно|правильно|точно|именно|согласен|выполняй|выполни|записывай|запиши|сохраняй|сохрани|создавай|создай|добавляй|добавь|отмечай|отметь|открывай|открой|поехали|можно|можешь';
@@ -56,6 +57,8 @@ interface Props {
   order: Omit<OpenOrder, 'dirty'> | null;
   /** n grows = tell these one by one; prev: said before the first */
   review: { n: number; items: ReviewItem[]; quiet?: boolean };
+  /** n grows = show this by himself; quiet: no voice yet */
+  story: { n: number; text: string; said: string; quiet: boolean };
   onReviewed: (id: string) => void;
   /** «рассказывай»: start the review */
   onReview: () => void;
@@ -65,14 +68,18 @@ interface Props {
   onChat: () => boolean;
 }
 
-const Table = ({ rows }: { rows: string[][] }) => (
+const NUMBER = /^[\d\s\u00a0.,+%×—-]*(?: ?[A-Z]{3})?$/;
+const Table = ({ rows }: { rows: string[][] }) => {
+  const right = rows[0].map((_, i) => i > 0 && rows.slice(1).every(r => NUMBER.test(r[i] ?? ''))); // numbers under one another, words from the left
+  return (
   <div className="my-1.5 overflow-x-auto rounded-lg border border-zinc-200">
     <table className="w-full border-collapse text-[12.5px] tabular-nums">
-      <thead><tr>{rows[0].map((c, i) => <th key={i} className={`whitespace-nowrap bg-zinc-50 px-2.5 py-1.5 font-medium text-zinc-500 ${i ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
-      <tbody>{rows.slice(1).map((r, n) => <tr key={n} className="border-t border-zinc-100">{rows[0].map((_, i) => <td key={i} className={`px-2.5 py-1.5 ${i ? 'text-right text-zinc-700' : 'text-left font-medium text-zinc-900'}`}>{r[i] ?? ''}</td>)}</tr>)}</tbody>
+      <thead><tr>{rows[0].map((c, i) => <th key={i} className={`whitespace-nowrap bg-zinc-50 px-2.5 py-1.5 font-medium text-zinc-500 ${right[i] ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
+      <tbody>{rows.slice(1).map((r, n) => <tr key={n} className="border-t border-zinc-100">{rows[0].map((_, i) => <td key={i} className={`px-2.5 py-1.5 align-top ${right[i] ? 'whitespace-nowrap text-right' : 'text-left'} ${i ? 'text-zinc-700' : 'font-medium text-zinc-900'}`}>{r[i] ?? ''}</td>)}</tr>)}</tbody>
     </table>
   </div>
-);
+  );
+};
 
 /** One thing under another: heading, then rows with the client on the left and the sum on the right. */
 function Answer({ text, onRead }: { text: string; onRead: () => void }) {
@@ -196,9 +203,17 @@ export default function DogTalk(props: Props) {
     return () => { alive.current = false; mic.current?.abort(); mic.current = null; document.removeEventListener('visibilitychange', quiet); };
   }, []);
   useEffect(() => { // The question goes to the top, so a long answer is read from its beginning.
-    if (lines.length) (end.current?.parentElement?.querySelector('[data-last]') ?? end.current)?.scrollIntoView({ block: lines.some(l => l.role === 'user') ? 'start' : 'nearest' }); }, [lines, busy]);
+    if (lines.length) (end.current?.parentElement?.querySelector('[data-last]') ?? end.current)?.scrollIntoView({ block: lines.some(l => l.role === 'user' || l.story) ? 'start' : 'nearest' }); }, [lines, busy]);
+  useEffect(() => {
+    if (!props.story.n) return;
+    setLines(l => [...l, { role: 'assistant', text: props.story.text, story: true }]);
+    if (!props.story.quiet) onSay(props.story.said, undefined, true);
+  }, [props.story.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [partial, setPartial] = useState(''); // the answer while it is being written
+  const cut = useRef<{ text: string } | null>(null); // «стоп» while he still writes the answer
   useEffect(() => {
     if (!called.n) return;
+    if (working.current) { cut.current = { text: called.text }; return; }
     if (called.text) void send(called.text, true);
     else if (called.stop) setTimeout(() => listen(true), 250);
     else { setLines(l => [...l, { role: 'assistant', text: 'Я тут!' }]); onSay('Я тут!', () => listen(true)); }
@@ -257,10 +272,18 @@ export default function DogTalk(props: Props) {
     }
     if (BYE.test(task)) { endReview(); reply('Хорошо. Позовите, если что.'); onSay('Хорошо. Позовите, если что.'); return; }
     working.current = true; setBusy(true);
-    let said = '';
+    // The first sentence is said as soon as it is written, the rest after it.
+    let said = '', early = '', earlyDone = false, rest: string | null = null;
+    cut.current = null;
+    const live = (t: string) => {
+      if (!alive.current) return;
+      setPartial(t);
+      if (early || cut.current || !(early = firstSentence(t))) return;
+      onSay(early, () => { earlyDone = true; if (rest !== null && !cut.current) answer(rest, spoken); });
+    };
     try {
       const about = itemNow.current, open = openOrder();
-      const r = await askDog(task, history, owner, { files: sent, ...(order ? { order: order.id, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) });
+      const r = await askDog(task, history, owner, { files: sent, ...(order ? { order: order.id, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
       if (!alive.current) return;
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
       setLines(l => [...l, { role: 'assistant', text: r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
@@ -279,8 +302,12 @@ export default function DogTalk(props: Props) {
       setNote((e as Error).message);
     }
     working.current = false;
-    setBusy(false);
-    if (said && alive.current) answer(said, spoken);
+    setBusy(false); setPartial('');
+    if (!alive.current) return;
+    const stopped = cut.current as { text: string } | null; cut.current = null;
+    if (stopped) { if (stopped.text) void send(stopped.text, true); else setTimeout(() => listen(true), 250); return; }
+    if (!said) return;
+    if (early && said.startsWith(early)) { rest = said.slice(early.length).trim(); if (earlyDone) answer(rest, spoken); } else answer(said, spoken);
   }
 
   const refused = useRef(''); // where he did not go because something is typed on the page
@@ -331,6 +358,22 @@ export default function DogTalk(props: Props) {
 
   const onOpenPlace = (li: number, ci: number) => setLines(l => l.map((x, i) => (i === li ? { ...x, cards: x.cards!.map((c, j) => (j === ci ? { ...c, place: null } : c)) } : x)));
 
+  // Photos and files dragged from the desktop: anywhere on his window.
+  const root = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const attachNow = useRef(attach);
+  attachNow.current = attach;
+  useEffect(() => {
+    const box = root.current?.closest<HTMLElement>('[role=dialog]');
+    if (!box) return;
+    const has = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+    const on = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer!.dropEffect = 'copy'; setOver(true); };
+    const off = (e: DragEvent) => { if (!box.contains(e.relatedTarget as Node | null)) setOver(false); };
+    const drop = (e: DragEvent) => { setOver(false); if (!has(e)) return; e.preventDefault(); e.stopPropagation(); void attachNow.current([...e.dataTransfer!.files]); };
+    box.addEventListener('dragenter', on); box.addEventListener('dragover', on); box.addEventListener('dragleave', off); box.addEventListener('drop', drop);
+    return () => { box.removeEventListener('dragenter', on); box.removeEventListener('dragover', on); box.removeEventListener('dragleave', off); box.removeEventListener('drop', drop); };
+  }, []);
+
   async function attach(list: File[]) {
     if (!list.length) return;
     setNote(''); setReading(true);
@@ -345,18 +388,19 @@ export default function DogTalk(props: Props) {
   }
 
   return (
-    <div className={`flex min-h-0 flex-col border-t border-zinc-100 ${order ? 'flex-1' : ''}`}>
+    <div ref={root} className={`flex min-h-0 flex-col border-t border-zinc-100 ${order ? 'flex-1' : ''}`}>
+      {over && <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-accent-500 bg-white/90 text-[15px] font-medium text-accent-600">Отпустите фото или файл здесь</div>}
       {order && (
         <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 pt-2.5">
           {chats.map(n => <button key={n} type="button" onClick={() => showChat(n)} disabled={busy} className={`h-7 shrink-0 rounded-full px-3 text-[12.5px] font-medium ${n === chat ? 'bg-accent-600 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>{chatName(n)}</button>)}
           <button type="button" onClick={newChat} disabled={busy || loading} className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium text-accent-600 hover:bg-zinc-100"><Plus size={13} />Новый чат</button>
         </div>
       )}
-      {order && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">{loading ? 'Загружаю…' : 'Пришлите цены поставщика текстом, фото или файлом. На каждого поставщика можно открыть свой чат.'}</p>}
+      {order && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">{loading ? 'Загружаю…' : 'Напишите цены поставщика или перетащите сюда фото и файлы. На каждого поставщика можно открыть свой чат.'}</p>}
       {(lines.length > 0 || busy) && (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-3">
           {lines.map((l, li) => (
-            <div key={li} data-last={li === lines.map(x => x.role).lastIndexOf('user') ? '' : undefined}>
+            <div key={li} data-last={li === lines.map(x => x.role === 'user' || !!x.story).lastIndexOf(true) ? '' : undefined}>
               {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-2xl bg-zinc-100 px-3 py-1.5 text-[13px] text-zinc-800">{l.text}{l.files?.map((f, i) => <span key={i} className="flex items-center gap-1 text-[12px] text-zinc-500"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={() => { drop(); now.current.onRead(l.text); }} />}
               {l.cards?.map((c, ci) => {
                 const d = describe(c), goods = linesOf(c);
@@ -377,7 +421,7 @@ export default function DogTalk(props: Props) {
               })}
             </div>
           ))}
-          {busy && <p className="text-[13px] text-zinc-400">Думаю…</p>}
+          {busy && (partial ? <div data-last><Answer text={partial} onRead={() => undefined} /></div> : <p className="text-[13px] text-zinc-400">Думаю…</p>)}
           <div ref={end} />
         </div>
       )}

@@ -12,7 +12,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { loadWatchData } from '../../../src/lib/watchdata.ts';
 import { askForAdvice } from './advice.ts';
 import { ask, type AskFile } from './ask.ts';
-import { dayReport, todoOf } from '../../../src/lib/dayReport.ts';
+import { dayReport } from '../../../src/lib/dayReport.ts';
+import { dayStory } from '../../../src/lib/dayStory.ts';
 import { byClient, inspect, type DailyAdvice, type Finding } from '../../../src/lib/watchdog.ts';
 
 const OWNER = 'admin';
@@ -95,15 +96,18 @@ async function evening(day: string) {
   const now = new Date(Date.now() + 4 * 3600000); // the server lives in UTC
   const shift = (v: string | null | undefined) => (v ? new Date(Date.parse(v) + 4 * 3600000).toISOString() : v);
   const dubai = { ...data, orders: data.orders.map(o => ({ ...o, created_at: shift(o.created_at)!, confirmed_at: shift(o.confirmed_at) ?? null, paid_at: shift(o.paid_at) ?? null, delivered_at: shift(o.delivered_at) ?? null })), requests: data.requests.map(r => ({ ...r, created_at: shift(r.created_at)!, updated_at: shift(r.updated_at)! })), clients: data.clients.map(c => ({ ...c, created_at: shift(c.created_at)! })) };
-  const { done, remind } = dayReport(dubai, now), wait = todoOf(inspect(data)).filter(f => f.level === 'urgent');
-  const codes = [...new Set(wait.map(f => f.client))];
+  const { remind } = dayReport(dubai, now);
   const soon = remind.filter(r => /: завтра$/.test(r.text)).map(r => r.client);
-  const title = `🐶 Итог дня: сделано ${done.length}, ждёт ${wait.length}`;
-  const body = [codes.length ? `Срочно: ${codes.slice(0, 4).join(', ')}${codes.length > 4 ? ` и ещё ${codes.length - 4}` : ''}` : 'Срочного нет', soon.length ? `Завтра напомнить: ${soon.slice(0, 3).join(', ')}` : ''].filter(Boolean).join('. ');
+  const title = '🐶 Джорджик: итог дня';
+  const body = [dayStory(dubai, inspect(data), now).push, soon.length ? `Завтра напомнить: ${soon.slice(0, 3).join(', ')}` : ''].filter(Boolean).join('. ');
   const devices = await notify(title, body);
   await db.from('push_log').insert({ k: `dog-evening|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
 }
 
+/** The user named in the login; only a hint, auth.getUser checks it. */
+function claimedUser(token: string): string | null {
+  try { const p = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), id = JSON.parse(atob(p.padEnd(Math.ceil(p.length / 4) * 4, '='))).sub; return UUID.test(id) ? id : null; } catch { return null; }
+}
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 /** Files as the site sends them: at most 5, of known kinds, not too big. null = something else came. */
 function filesOf(v: unknown): AskFile[] | null {
@@ -124,9 +128,11 @@ Deno.serve(async req => {
   try {
     const body = await req.json().catch(() => ({}));
     if (body.action === 'ask') {
-      const { data: u } = await db.auth.getUser((req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''));
+      // Both questions at once; the role counts only when the login itself is confirmed for the same user.
+      const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''), claimed = claimedUser(token);
+      const [{ data: u }, { data: me }] = await Promise.all([db.auth.getUser(token), claimed ? db.from('app_users').select('role').eq('user_id', claimed).maybeSingle() : Promise.resolve({ data: null })]);
       if (!u?.user) return json({ error: 'not signed in' }, 401);
-      const { data: me } = await db.from('app_users').select('role').eq('user_id', u.user.id).maybeSingle();
+      if (u.user.id !== claimed) return json({ error: 'not allowed' }, 403);
       if (me?.role !== OWNER) return json({ error: 'not allowed' }, 403);
       const text = String(body.text ?? '').trim().slice(0, 2000);
       if (!text) return json({ error: 'empty' }, 400);
@@ -137,7 +143,19 @@ Deno.serve(async req => {
       const f = body.focus, focus = f && typeof f === 'object' ? { client: String(f.client ?? '').slice(0, 60), text: String(f.text ?? '').slice(0, 500), id: String(f.id ?? '').slice(0, 60) } : null;
       const about = { order: UUID.test(String(body.order ?? '')) ? String(body.order) : null, chat: Number.isInteger(body.chat) ? body.chat as number : null, focus, files };
       const history = (Array.isArray(body.history) ? body.history : []).slice(-12).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 6000) }));
-      return json(await ask(new Anthropic({ apiKey: key, timeout: files.length ? 120_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about));
+      const go = (onText?: (t: string) => void) => ask(new Anthropic({ apiKey: key, timeout: files.length ? 120_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about, onText);
+      if (body.stream !== true) return json(await go());
+      // The site shows and says the answer while it is being written (src/lib/dogStream.ts).
+      const enc = new TextEncoder();
+      let open = true;
+      return new Response(new ReadableStream({
+        async start(c) {
+          const send = (x: unknown) => { if (open) try { c.enqueue(enc.encode(`data: ${JSON.stringify(x)}\n\n`)); } catch { open = false; } };
+          try { let last = ''; send({ done: await go(t => { if (t !== last) { last = t; send({ t }); } }) }); } catch (e) { send({ error: String(e) }); }
+          if (open) { open = false; c.close(); }
+        },
+        cancel() { open = false; },
+      }), { headers: { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } });
     }
     if (body.action === 'evening') {
       const { data, error } = await db.rpc('dog_evening_claim');

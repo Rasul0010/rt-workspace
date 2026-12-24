@@ -1,7 +1,8 @@
 import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
-import { askLocal, clientCodes, forgetRows } from './dogLocal';
+import { askLocal, clientCodes, forgetRows, tableNow } from './dogLocal';
 import { asksForDay, clearQuestion } from './dogBrain';
+import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
 import type { DogFile } from './dogFiles';
 import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
@@ -40,20 +41,25 @@ const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 /** The AI answers; without it Джорджик answers with his own head (dogBrain). */
-export async function askDog(text: string, history: ChatLine[], owner: string, about: About = {}): Promise<DogReply> {
+export async function askDog(text: string, history: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
   const files = about.files ?? [];
   if (!files.length) {
     const codes = needsCodes(text) ? await clientCodes(owner) : [];
     const move = moveOf(text, codes);
     if (move) return { reply: move.do === 'go' ? move.said : '', actions: [], move };
     if (codes.length && opensOne(text, codes)) return askLocal(text, history, owner); // «открой заказ хеликс»
+    if (!about.chat) { const table = await tableNow(text, owner).catch(() => null); if (table) return { reply: table, actions: [] }; }
     if (!about.focus) {
       if (!about.chat && (Date.now() < noAiUntil || asksForDay(text))) return askLocal(text, history, owner);
       // Clear questions are counted here at once; what his own head did not get goes to the AI.
       if (clearQuestion(text)) { const r = await askLocal(text, history, owner).catch(() => null); if (r && !/^(?:Не понял|Какой |Какая |Напишите)|не нашёл/.test(r.reply)) return r; }
     }
   }
-  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6), order: about.order, chat: about.chat, focus: about.focus, files } });
+  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6), order: about.order, chat: about.chat, focus: about.focus, files, stream: !!onText } });
+  if (!error && data instanceof Response) {
+    try { return await readStream<DogReply>(data, onText ?? (() => undefined)); }
+    catch { throw new Error(files.length ? 'Не смог разобрать файл. Попробуйте ещё раз или пришлите меньше страниц' : 'Не получилось ответить. Попробуйте ещё раз'); }
+  }
   if (error) {
     const body = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
     if (/^(no|bad) key/.test(body?.error ?? '')) noAiUntil = Date.now() + 5 * 60000;

@@ -60,6 +60,6 @@ export function speak(phrases: Phrase[], onPhrase: (p: Phrase) => void, onEnd: (
     setTimeout(() => { if (!started) fail(); }, 3000);
   };
   // At once when possible: phones allow the voice only right on the tap.
-  const wait = Math.max(cut ? 120 : 0, 400 - (performance.now() - micAt));
+  const wait = Math.max(cut ? 120 : 0, (matchMedia('(pointer: fine)').matches ? 250 : 400) - (performance.now() - micAt));
   if (wait > 0) setTimeout(run, wait); else run();
 }

@@ -16,14 +16,16 @@ export const canHear = !!Speech;
 
 /** One phrase. onEnd gets everything heard ('' = nothing) and the error, if any. */
 export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, error: string) => void): { stop: () => void; abort: () => void } {
-  let heard = '', error = '', dropped = false;
+  let heard = '', error = '', dropped = false, still: ReturnType<typeof setTimeout> | undefined;
   const r = new Speech!();
   r.lang = 'ru-RU'; r.interimResults = true; r.continuous = false;
-  r.onresult = e => { heard = Array.from(e.results, x => x[0].transcript).join(' ').trim(); onText(heard); };
+  r.onresult = e => { heard = Array.from(e.results, x => x[0].transcript).join(' ').trim(); onText(heard);
+    // Said and silent: do not wait for the browser, which may listen for some seconds more. A long task has longer pauses.
+    clearTimeout(still); if (heard) still = setTimeout(() => r.stop(), heard.split(' ').length <= 4 ? 900 : 1500); };
   r.onerror = e => { error = e.error; };
-  r.onend = () => { micReleased(); if (!dropped) onEnd(heard, error); };
+  r.onend = () => { clearTimeout(still); micReleased(); if (!dropped) onEnd(heard, error); };
   r.start();
-  return { stop: () => r.stop(), abort: () => { dropped = true; micReleased(); r.abort(); } };
+  return { stop: () => r.stop(), abort: () => { dropped = true; clearTimeout(still); micReleased(); r.abort(); } };
 }
 
 // Speech recognition often writes the name as «джойстик», «жоржик», «джорчик».
@@ -65,7 +67,7 @@ export function waitForName(onName: (rest: string) => void, onRefused: () => voi
         clearTimeout(settle);
         const go = () => { stop(); onName(rest); };
         if (e.results[i].isFinal) { go(); return; }
-        settle = setTimeout(go, 1200);
+        settle = setTimeout(go, rest ? 900 : 450); // only the name: answer at once
       }
     };
     r.onerror = e => {
@@ -73,7 +75,7 @@ export function waitForName(onName: (rest: string) => void, onRefused: () => voi
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || ++broken >= 3) { stop(); onRefused(); }
     };
     // The browser stops listening by itself after a while: start again, slower if it stops at once.
-    r.onend = () => { if (stopped) return; quick = Date.now() - started < 2000 ? quick + 1 : 0; timer = setTimeout(run, Math.min(30000, 300 * 2 ** quick)); };
+    r.onend = () => { if (stopped) return; quick = Date.now() - started < 1000 ? quick + 1 : 0; timer = setTimeout(run, quick < 4 ? 100 : 1500); }; // never deaf for long
     started = Date.now();
     try { r.start(); } catch { timer = setTimeout(run, 3000); }
   };
