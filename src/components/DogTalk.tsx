@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Mic, Square } from 'lucide-react';
+import { ArrowUp, Mic, Square, Volume2 } from 'lucide-react';
 import { askDog, describe, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
 import { canHear, hearOnce } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
+import { blocks } from '../lib/dogText';
+import { canSpeak } from '../lib/dogVoice';
 
 // Talk with Джорджик, by voice or text. What he understood is shown as cards, done after «Сделать»
 // or a spoken «да». After a spoken question he answers aloud and listens again.
@@ -17,6 +19,8 @@ interface Props {
   owner: string;
   /** say aloud, then call done (at once when the voice is off) */
   onSay: (text: string, done?: () => void) => void;
+  /** say aloud on a tap, also when the voice is off */
+  onRead: (text: string) => void;
   onHush: () => void;
   onOpen: (t: NonNullable<Target>) => void;
   /** shows a section; false = not now, something unfinished is open there (force: go anyway) */
@@ -26,6 +30,24 @@ interface Props {
   onTalk: () => void;
   /** the name was said: n grows, text is what followed the name */
   called: { n: number; text: string };
+}
+
+/** One thing under another: heading, then rows with the client on the left and the sum on the right. */
+function Answer({ text, onRead }: { text: string; onRead: () => void }) {
+  return (
+    <div className="text-[14px] text-zinc-800">
+      {blocks(text).map((b, i) => b.kind === 'title' ? <p key={i} className={`pb-1 text-[14px] font-semibold text-zinc-900 ${i ? 'pt-3' : ''}`}>{b.text}</p>
+        : b.kind === 'text' ? <p key={i} className="py-0.5">{b.text}</p>
+          : (
+            <div key={i} className="border-t border-zinc-100 py-1.5">
+              <p className="flex items-baseline gap-3"><span className="min-w-0 flex-1 break-words font-medium text-zinc-900">{b.name}</span>{b.value && <span className="shrink-0 tabular-nums text-zinc-900">{b.value}</span>}</p>
+              {b.sub && <p className="text-[13px] text-zinc-500">{b.sub}</p>}
+              {b.todo && <p className="text-[13px] text-accent-600">{b.todo}</p>}
+            </div>
+          ))}
+      {canSpeak() && <button type="button" onClick={onRead} className="mt-1 flex items-center gap-1.5 py-1 text-[12.5px] font-medium text-accent-600"><Volume2 size={14} /> Озвучить</button>}
+    </div>
+  );
 }
 
 export default function DogTalk(props: Props) {
@@ -56,7 +78,8 @@ export default function DogTalk(props: Props) {
     document.addEventListener('visibilitychange', quiet);
     return () => { alive.current = false; mic.current?.abort(); mic.current = null; document.removeEventListener('visibilitychange', quiet); };
   }, []);
-  useEffect(() => { if (lines.length) end.current?.scrollIntoView({ block: 'nearest' }); }, [lines, busy]);
+  useEffect(() => { // The question goes to the top, so a long answer is read from its beginning.
+    if (lines.length) (end.current?.parentElement?.querySelector('[data-last]') ?? end.current)?.scrollIntoView({ block: lines.some(l => l.role === 'user') ? 'start' : 'nearest' }); }, [lines, busy]);
   useEffect(() => {
     if (!called.n) return;
     if (called.text) void send(called.text, true);
@@ -142,12 +165,12 @@ export default function DogTalk(props: Props) {
   const onOpenPlace = (li: number, ci: number) => setLines(l => l.map((x, i) => (i === li ? { ...x, cards: x.cards!.map((c, j) => (j === ci ? { ...c, place: null } : c)) } : x)));
 
   return (
-    <div className="border-t border-zinc-100">
+    <div className="flex min-h-0 flex-col border-t border-zinc-100">
       {(lines.length > 0 || busy) && (
-        <div className="max-h-[32vh] space-y-2 overflow-y-auto px-4 pt-3">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-3">
           {lines.map((l, li) => (
-            <div key={li}>
-              <p className={l.role === 'user' ? 'ml-auto w-fit max-w-[85%] rounded-2xl bg-zinc-100 px-3 py-1.5 text-[13px] text-zinc-800' : 'text-[13px] text-zinc-800'}>{l.text}</p>
+            <div key={li} data-last={li === lines.map(x => x.role).lastIndexOf('user') ? '' : undefined}>
+              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-zinc-100 px-3 py-1.5 text-[13px] text-zinc-800">{l.text}</p> : <Answer text={l.text} onRead={() => { drop(); now.current.onRead(l.text); }} />}
               {l.cards?.map((c, ci) => {
                 const d = describe(c);
                 return (
@@ -169,7 +192,7 @@ export default function DogTalk(props: Props) {
         </div>
       )}
       {note && <p className="px-4 pt-2 text-[12px] text-red-500">{note}</p>}
-      <form onSubmit={e => { e.preventDefault(); void send(text); }} className="flex items-center gap-1.5 p-2.5">
+      <form onSubmit={e => { e.preventDefault(); void send(text); }} className="flex shrink-0 items-center gap-1.5 p-2.5">
         <input value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); }} maxLength={2000} aria-label="Задание для Джорджика"
           placeholder={listening ? 'Слушаю…' : 'Скажите или напишите'} className="h-10 min-w-0 flex-1 rounded-full bg-zinc-100 px-4 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[13.5px]" />
         {canHear && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : 'Сказать голосом'}

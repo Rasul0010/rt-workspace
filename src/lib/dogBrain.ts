@@ -2,7 +2,9 @@ import type { Product } from './supabase';
 import type { ChatLine, DogAction, DogReply } from './dogActions';
 import { invoiceDue } from './expenseLabels';
 import { sayCode } from './clientCodes';
-import { byClient, clientFacts, daysBetween, type Finding, type WatchData } from './watchdog';
+import { ago, clientFacts, daysBetween, type Finding, type WatchData } from './watchdog';
+import { dayReport, todoOf, type DayRow } from './dayReport';
+import { column, type Row } from './dogText';
 
 // Джорджик's own head: understands ordinary questions and tasks without the AI, free and on the device.
 // Pure: the rows come from the caller. When the AI is connected it answers first (see dogActions.askDog).
@@ -17,7 +19,6 @@ const dm = (d: string) => { const x = iso(new Date(d)); return `${x.slice(8, 10)
 const num = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 const plural = (n: number, a: string, b: string, c: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c}`;
 const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов');
-const days = (n: number) => (n ? plural(n, 'день', 'дня', 'дней') + ' назад' : 'сегодня');
 
 /* ---------- Numbers said in words ---------- */
 const UNITS: Record<string, number> = { ноль: 0, один: 1, одна: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15, шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19 };
@@ -141,7 +142,7 @@ const GLUE: Record<string, string> = { [ASK.brand]: ' бренд ', [ASK.article
 const blank: DogAction = { type: 'create_product', id: '', article: '', brand: '', description: '', origin: '', uom: 'PCS', price: 0, currency: 'AED', client: '', text: '', date: '', name: '', phones: '', country: '', confirmed: false };
 const say = (reply: string, ...actions: Partial<DogAction>[]): DogReply => ({ reply, actions: actions.map(a => ({ ...blank, ...a })) });
 const STATUS: Record<string, string> = { recieved: 'ждёт вашего ответа', offered: 'предложено клиенту', cso: 'клиент должен заказать', responsed: 'клиент ответил', confirmed: 'подтверждён' };
-export const HELP = 'Спросите про клиента, заказ, артикул, долги, доставку, запросы или продажи. Могу создать артикул, запрос или клиента, изменить цену и поставить напоминание.';
+export const HELP = column('Можно спросить', [['Полный отчёт за сегодня'], ['Что надо сделать'], ['Кто должен'], ['Что с клиентом TJ-10'], ['Цена артикула R457A-STD'], ['Создай артикул, запрос или клиента'], ['Напомни клиенту завтра']]);
 
 type Sum = Map<string, number>;
 const add = (m: Sum, c: string, n: number) => m.set(c, (m.get(c) ?? 0) + n);
@@ -154,6 +155,7 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
   let task = text;
   for (let i = history.length - 1; i > 0 && history[i].role === 'assistant' && GLUE[history[i].text] && history[i - 1].role === 'user'; i -= 2) task = history[i - 1].text + GLUE[history[i].text] + task;
   const t = low(task).trim();
+  const past = (d: string) => ago(daysBetween(d, now));
   const { data } = b;
   const open = data.requests.filter(r => !/ ⟦lost:/.test(r.comment ?? ''));
   const codes = [...new Set([...data.clients.map(c => c.code), ...data.orders.map(o => o.client_code), ...open.map(r => r.title)].map(c => (c ?? '').trim()).filter(Boolean))];
@@ -165,6 +167,23 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
   const ofClient = data.orders.filter(o => same(o.client_code, code)).sort((x, y) => y.created_at.localeCompare(x.created_at));
   const active = (o: (typeof data.orders)[number]) => !(o.confirmed && o.archived);
   const brands = [...new Set([...data.items.map(i => i.brand), ...data.newProducts.map(p => p.brand)].filter(Boolean))];
+
+  /* The day: what was done, what to do, what to be reminded of */
+  const back = /позавчера/.test(t) ? 2 : /вчера/.test(t) ? 1 : 0, dayName = ['Сегодня', 'Вчера', 'Позавчера'][back];
+  const setsTask = /(постав|созда|добав)\S*.*напомин/.test(t);
+  const wantsAll = /(полн|общ|весь|дневн)\S* отчет|отчет.*(за|на) (сегодня|день|вчера|позавчера)|итог\S* дня|(за|на) (сегодня|день|вчера) отчет/.test(t);
+  const wantsDone = wantsAll || /что\s.*(сдела(но|л|ли)|был[оа]\s*(сегодня|вчера|$)|произошло)|итог/.test(t);
+  const wantsTodo = wantsAll || /(что|чего|кому).*(надо|нужно|делать|осталось сделать)|задач|дела на|план на|список дел/.test(t);
+  const wantsRemind = wantsAll || (!setsTask && /(как|есть|покаж|список|мои|сколько)\S*\s.*напоминани|о чем.*напомн|^напоминания/.test(t));
+  if (wantsDone || wantsTodo || wantsRemind) {
+    const r = dayReport(data, now, back), mine = <T extends { client: string }>(l: T[]) => (code ? l.filter(x => same(x.client, code)) : l);
+    const rows = (l: DayRow[]): Row[] => l.map(x => { const [, what, sum] = x.text.match(/^(.*?)(?:: ([\d\s\u00a0.,]+ [A-Z]{3}))?$/) ?? ['', x.text, '']; return [x.client, sum, what]; });
+    const out: string[] = [];
+    if (wantsDone) { const l = mine(r.done); out.push(l.length ? column(`${dayName} сделано: ${l.length}`, rows(l), 15) : `${dayName} ничего не отмечено.`); }
+    if (wantsTodo) { const l = mine(todoOf(b.findings)); out.push(l.length ? column(`Надо сделать: ${l.length}`, l.map(f => { const [, what, sum] = f.text.match(/^(.*?)(?:: ([\d\s\u00a0.,]+ [A-Z]{3}))?$/) ?? ['', f.text, '']; return [f.client, sum, what, f.todo]; }), 10) : 'Срочных дел нет.'); }
+    if (wantsRemind) { const l = mine(r.remind); out.push(l.length ? column(`Напоминания: ${l.length}`, rows(l)) : 'Напоминаний на ближайшие 7 дней нет.'); }
+    return say(out.join('\n'));
+  }
 
   /* Tasks */
   const wantsNew = /(созда|добав|завед|заведи|новый|сделай)/.test(t);
@@ -216,7 +235,7 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
       return list.length ? say(list.length === 1 ? `Открываю запрос ${code}.` : `У клиента ${code} ${plural(list.length, 'запрос', 'запроса', 'запросов')}, выберите.`, ...list.slice(0, 5).map(r => ({ type: 'open_request' as const, id: r.id, client: r.title, text: note(r.comment) || STATUS[r.status] }))) : say(`Запросов клиента ${code} нет.`);
     }
     const list = ofClient.filter(active).length ? ofClient.filter(active) : ofClient.slice(0, 1);
-    return list.length ? say(list.length === 1 ? `Открываю заказ клиента ${code}.` : `У клиента ${code} ${orders(list.length)}, выберите.`, ...list.slice(0, 5).map(o => ({ type: 'open_order' as const, id: o.id, client: o.client_code, confirmed: o.confirmed, text: `от ${dm(o.created_at)}, ${o.confirmed ? (o.paid ? 'оплачен' : 'не оплачен') : 'не подтверждён'}` }))) : say(`Заказов клиента ${code} нет.`);
+    return list.length ? say(list.length === 1 ? `Открываю заказ клиента ${code}.` : `У клиента ${code} ${orders(list.length)}, выберите.`, ...list.slice(0, 5).map(o => ({ type: 'open_order' as const, id: o.id, client: o.client_code, confirmed: o.confirmed, text: `${past(o.created_at)}, ${o.confirmed ? (o.paid ? 'оплачен' : 'не оплачен') : 'не подтверждён'}` }))) : say(`Заказов клиента ${code} нет.`);
   }
 
   /* Questions */
@@ -228,22 +247,22 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
   if (/долг|долж[ен]|задолж|не ?оплат|неоплач|не ?заплат|остал\S* (за|о)?плат/.test(t)) {
     if (code) {
       const owe = ofClient.filter(o => o.confirmed && invoiceDue(o) > 0.004);
-      return say(owe.length ? `Клиент ${code} должен ${sums(debts(ofClient))}: ${orders(owe.length)}, ${owe.slice(0, 3).map(o => `от ${dm(o.confirmed_at ?? o.created_at)}`).join(', ')}.` : `Клиент ${code} ничего не должен.`);
+      return say(owe.length ? column(`${code} должен ${sums(debts(ofClient))}`, owe.map(o => [`Заказ ${past(o.confirmed_at ?? o.created_at)}`, `${num(invoiceDue(o))} ${o.currency}`, o.delivered ? 'доставлен' : 'ещё не доставлен'])) : `Клиент ${code} ничего не должен.`);
     }
     const all = [...new Set(confirmed.filter(o => invoiceDue(o) > 0.004).map(o => o.client_code.trim()))].map(c => ({ c, m: debts(confirmed.filter(o => same(o.client_code, c))) })).sort((x, y) => Math.max(...y.m.values()) - Math.max(...x.m.values()));
-    return say(all.length ? `Должны ${plural(all.length, 'клиент', 'клиента', 'клиентов')}, всего ${sums(debts(confirmed))}. ${all.slice(0, 5).map(x => `${x.c}: ${sums(x.m)}`).join('. ')}${all.length > 5 ? `. И ещё ${all.length - 5}` : ''}.` : 'Никто не должен, все подтверждённые заказы оплачены.');
+    return say(all.length ? column(`Должны всего ${sums(debts(confirmed))}`, all.map(x => [x.c, sums(x.m)])) : 'Никто не должен, все подтверждённые заказы оплачены.');
   }
   if (/достав/.test(t) && !/сколько.*(продал|сумм)/.test(t)) {
     const list = (code ? ofClient : confirmed).filter(o => o.confirmed && !o.delivered && !o.archived).sort((x, y) => (x.confirmed_at ?? x.created_at).localeCompare(y.confirmed_at ?? y.created_at));
-    return say(list.length ? `Не ${list.length === 1 ? 'доставлен' : 'доставлено'} ${orders(list.length)}: ${list.slice(0, 5).map(o => `${o.client_code.trim()} от ${dm(o.confirmed_at ?? o.created_at)}`).join(', ')}${list.length > 5 ? ' и другие' : ''}.` : `${code ? `У клиента ${code} все` : 'Все'} подтверждённые заказы доставлены.`);
+    return say(list.length ? column(`Не доставлено: ${orders(list.length)}`, list.map(o => [o.client_code.trim(), past(o.confirmed_at ?? o.created_at), o.paid ? 'оплачен' : 'не оплачен'])) : `${code ? `У клиента ${code} все` : 'Все'} подтверждённые заказы доставлены.`);
   }
   if (/не ?подтвержд|смет/.test(t)) {
     const list = (code ? ofClient : data.orders).filter(o => !o.confirmed && active(o)).sort((x, y) => x.created_at.localeCompare(y.created_at));
-    return say(list.length ? `Не подтверждено: ${orders(list.length)}. ${list.slice(0, 5).map(o => `${o.client_code.trim()} от ${dm(o.created_at)}`).join(', ')}.` : 'Неподтверждённых заказов нет.');
+    return say(list.length ? column(`Не подтверждено: ${orders(list.length)}`, list.map(o => [o.client_code.trim(), past(o.created_at), o.total_amount ? `на ${num(o.total_amount)} ${o.currency}` : 'без суммы'])) : 'Неподтверждённых заказов нет.');
   }
   if (/давно не|кто пропал|не заказыва|потеря/.test(t)) {
     const list = clientFacts(data, now).filter(f => f.lastOrderDays !== null && f.lastOrderDays > 30).sort((x, y) => y.lastOrderDays! - x.lastOrderDays!);
-    return say(list.length ? `Больше месяца не заказывали: ${plural(list.length, 'клиент', 'клиента', 'клиентов')}. ${list.slice(0, 5).map(f => `${f.code}, ${plural(f.lastOrderDays!, 'день', 'дня', 'дней')}`).join('; ')}.` : 'Все клиенты заказывали за последний месяц.');
+    return say(list.length ? column(`Больше месяца не заказывали: ${list.length}`, list.map(f => [f.code, ago(f.lastOrderDays!)])) : 'Все клиенты заказывали за последний месяц.');
   }
 
   // Articles: named after a keyword, or a piece with digits that is not a client.
@@ -256,9 +275,9 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
       const key = plain(list[0]?.article ?? article);
       const sold = data.items.filter(i => plain(i.article) === key || plain(i.article).startsWith(plain(article))).flatMap(i => { const o = data.orders.find(x => x.id === i.proforma_id); return o?.confirmed ? [{ i, o }] : []; }).sort((x, y) => y.o.created_at.localeCompare(x.o.created_at));
       const price = (p: FoundProduct) => [[p.price_aed, 'AED'], [p.price_usd, 'USD'], [p.price_tjs, 'TJS']].filter(([v]) => Number(v) > 0).map(([v, c]) => `${num(Number(v))} ${c}`).join(', ') || 'цены нет';
-      const last = sold[0] ? ` Продавали ${plural(sold.length, 'раз', 'раза', 'раз')}, последний раз клиенту ${sold[0].o.client_code.trim()} ${dm(sold[0].o.created_at)}: ${num(sold[0].i.quantity)} шт по ${num(sold[0].i.unit_price)} ${sold[0].o.currency}.` : ' Ещё не продавали.';
-      if (!list.length) return say(`Артикул ${article} в товарах не нашёл.${sold[0] ? last : ''}`);
-      return say(close ? `Точно такого, ${article}, нет. Похожие: ${list.slice(0, 5).map(p => `${p.article} ${p.brand}`).join(', ')}.` : `${list.length > 1 ? `Нашёл ${plural(list.length, 'товар', 'товара', 'товаров')}. ` : ''}${list.slice(0, 3).map(p => `${p.article}, ${p.brand}: ${price(p)}`).join('. ')}.${last}`);
+      const sales = sold.length ? column(`Продавали ${plural(sold.length, 'раз', 'раза', 'раз')}`, sold.map(({ i, o }) => [o.client_code.trim(), `${num(i.unit_price)} ${o.currency}`, `${num(i.quantity)} шт, ${past(o.created_at)}`]), 5) : 'Ещё не продавали.';
+      if (!list.length) return say(`Артикул ${article} в товарах не нашёл.${sold[0] ? `\n${sales}` : ''}`);
+      return say(close ? column(`${article} нет. Похожие:`, list.map(p => [p.article, price(p), p.brand]), 5) : `${column(list.length > 1 ? `Нашёл ${plural(list.length, 'товар', 'товара', 'товаров')}` : 'Товар', list.map(p => [p.article, price(p), p.brand]), 5)}\n${sales}`);
     }
   }
 
@@ -269,42 +288,42 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
     const m = new Map<string, { q: number; o: Set<string>; name: string }>();
     for (const i of data.items) { const o = data.orders.find(x => x.id === i.proforma_id); if (!o?.confirmed || !i.article?.trim() || (code && !same(o.client_code, code)) || !inPeriod(o.created_at)) continue; const k = plain(i.article); const v = m.get(k) ?? { q: 0, o: new Set<string>(), name: `${i.article.trim()} ${i.brand}` }; v.q += Number(i.quantity) || 0; v.o.add(o.id); m.set(k, v); }
     const top = [...m.values()].sort((x, y) => y.o.size - x.o.size || y.q - x.q).slice(0, 5);
-    return say(top.length ? `${code ? `Клиент ${code} чаще всего берёт` : 'Чаще всего берут'}: ${top.map(x => `${x.name}, ${orders(x.o.size)}, ${num(x.q)} шт`).join('; ')}.` : 'За это время продаж нет.');
+    return say(top.length ? column(code ? `${code} чаще всего берёт` : 'Чаще всего берут', top.map(x => [x.name, `${num(x.q)} шт`, orders(x.o.size)])) : 'За это время продаж нет.');
   }
   if (/продал|продаж|(^|\s)купил|взял|оборот|выручк|на какую сумму|сумма заказ|общая сумма/.test(t)) {
     const list = (code ? ofClient : data.orders).filter(o => o.confirmed && inPeriod(o.confirmed_at ?? o.created_at)), m: Sum = new Map();
     list.forEach(o => add(m, o.currency, o.total_amount ?? 0));
-    return say(list.length ? `${code ? `Клиент ${code}, п` : 'П'}родажи ${period[0] || 'за всё время'}: ${orders(list.length)} на ${sums(m) || '0'}.` : `Подтверждённых заказов ${period[0]} нет.`.replace(/\s+/g, ' '));
+    return say(list.length ? column(`${code ? `${code}, п` : 'П'}родажи ${period[0] || 'за всё время'}`, [['Заказов', String(list.length)], ['Сумма', sums(m) || '0']]) : `Подтверждённых заказов ${period[0]} нет.`.replace(/\s+/g, ' '));
   }
   if (/запрос/.test(t)) {
     const list = open.filter(r => r.status !== 'confirmed' && (!code || same(r.title, code)));
-    if (code) return say(list.length ? `У клиента ${code} ${plural(list.length, 'открытый запрос', 'открытых запроса', 'открытых запросов')}. ${list.slice(0, 3).map(r => `${note(r.comment) || 'Без комментария'}: ${STATUS[r.status] ?? r.status}`).join('. ')}.` : `Открытых запросов у клиента ${code} нет.`);
-    const wait = list.filter(r => r.status === 'recieved');
-    return say(list.length ? `Открытых запросов ${list.length}. ${wait.length ? `Ждут вашего ответа: ${wait.slice(0, 5).map(r => r.title.trim()).join(', ')}.` : 'Все клиенты получили ответ.'}` : 'Открытых запросов нет.');
+    if (code) return say(list.length ? column(`Запросы ${code}: ${list.length}`, list.map(r => [note(r.comment) || 'Без комментария', '', STATUS[r.status] ?? r.status])) : `Открытых запросов у клиента ${code} нет.`);
+    list.sort((x, y) => Number(y.status === 'recieved') - Number(x.status === 'recieved'));
+    return say(list.length ? column(`Открытых запросов: ${list.length}`, list.map(r => [r.title.trim(), '', [note(r.comment), STATUS[r.status] ?? r.status].filter(Boolean).join(', ')])) : 'Открытых запросов нет.');
   }
   if (code) {
     const live = ofClient.filter(active), owe = debts(ofClient), f = b.findings.filter(x => same(x.client, code) && x.level === 'urgent');
     const req = open.filter(r => same(r.title, code) && r.status !== 'confirmed').length;
     if (!ofClient.length && !req) return say(`У клиента ${code} пока нет заказов и запросов.`);
-    return say([`Клиент ${code}: ${ofClient.length ? `${orders(ofClient.length)}, последний ${days(daysBetween(ofClient[0].created_at, now))}${ofClient[0].total_amount ? ` на ${num(ofClient[0].total_amount)} ${ofClient[0].currency}` : ''}` : 'заказов нет'}${live.length ? `, в работе ${live.length}` : ''}`, sums(owe) ? `Должен ${sums(owe)}` : 'Долгов нет', req ? `Открытых запросов: ${req}` : '', f.length ? `Срочно: ${f.slice(0, 2).map(x => x.text[0].toLowerCase() + x.text.slice(1)).join('; ')}` : ''].filter(Boolean).join('. ') + '.');
+    return say([column(`Клиент ${code}`, [['Заказов', String(ofClient.length)], ...(ofClient[0] ? [['Последний заказ', ago(daysBetween(ofClient[0].created_at, now)), ofClient[0].total_amount ? `на ${num(ofClient[0].total_amount)} ${ofClient[0].currency}` : ''] as Row] : []), ['В работе', String(live.length)], ['Долг', sums(owe) || 'нет'], ['Открытых запросов', String(req)]]), f.length ? column('Срочно', f.map(x => [x.text, '', '', x.todo])) : ''].filter(Boolean).join('\n'));
   }
   if (/сколько.*клиент/.test(t)) return say(`Клиентов в списке ${data.clients.length}.`);
   if (/сколько.*(товар|артикул)/.test(t)) return say(b.productsTotal !== null ? `Товаров в каталоге ${num(b.productsTotal)}.` : 'Не смог посчитать товары, попробуйте ещё раз.');
   if (/заказ/.test(t)) {
-    if (period[0]) { const list = data.orders.filter(o => inPeriod(o.created_at)); return say(list.length ? `Новых заказов ${period[0]}: ${list.length}. ${[...new Set(list.map(o => o.client_code.trim()))].slice(0, 6).join(', ')}.` : `Новых заказов ${period[0]} нет.`); }
+    if (period[0]) { const list = data.orders.filter(o => inPeriod(o.created_at)); return say(list.length ? column(`Новых заказов ${period[0]}: ${list.length}`, list.map(o => [o.client_code.trim(), o.total_amount ? `${num(o.total_amount)} ${o.currency}` : 'без суммы', o.confirmed ? 'подтверждён' : 'не подтверждён'])) : `Новых заказов ${period[0]} нет.`); }
     const live = data.orders.filter(active), c = live.filter(o => o.confirmed);
-    return say(`В работе ${orders(live.length)}: подтверждённых ${c.length}, из них не оплачено ${c.filter(o => invoiceDue(o) > 0.004).length}, не доставлено ${c.filter(o => !o.delivered).length}. Не подтверждено ${live.length - c.length}.`);
+    return say(column(`В работе ${orders(live.length)}`, [['Подтверждено', String(c.length)], ['Не подтверждено', String(live.length - c.length)], ['Не оплачено', String(c.filter(o => invoiceDue(o) > 0.004).length)], ['Не доставлено', String(c.filter(o => !o.delivered).length)]]));
   }
   if (/сроч|что делать|что происход|что нового|новост|отчет|проблем|замечан|дела(ть)? сегодня|что там|что важн|посовет|совет/.test(t)) {
-    const urgent = byClient(b.findings.filter(f => f.level === 'urgent')), rest = b.findings.filter(f => f.level === 'note').length;
-    return say(urgent.length ? `Срочное по ${plural(urgent.length, 'клиенту', 'клиентам', 'клиентам')}. ${urgent.slice(0, 5).map(([c, l]) => `${c}: ${l.map(f => f.text[0].toLowerCase() + f.text.slice(1)).join('; ')}`).join('. ')}.${rest ? ` Ещё ${plural(rest, 'замечание', 'замечания', 'замечаний')} в отчёте.` : ''}` : `Срочного ничего нет.${rest ? ` ${plural(rest, 'замечание', 'замечания', 'замечаний')} в отчёте.` : ''}`);
+    const urgent = b.findings.filter(f => f.level === 'urgent'), rest = b.findings.length - urgent.length, more = rest ? `Ещё ${plural(rest, 'замечание', 'замечания', 'замечаний')} в отчёте.` : '';
+    return say(`${urgent.length ? column(`Срочно: ${urgent.length}`, urgent.map(f => [f.client, '', f.text, f.todo])) : 'Срочного ничего нет.'}${more && `\n${more}`}`);
   }
   if (/какое сегодня число|какая сегодня дата|который час|сколько времени/.test(t)) return say(`Сегодня ${dm(now.toISOString())}, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}.`);
   if (/как дела|как ты|как настроен/.test(t)) return say('Отлично, слежу за сайтом. Чем помочь?');
   if (/привет|здравств|салам|добрый|доброе|хай|алло|ты тут|ты здесь/.test(t)) return say('Гав! Я тут. Чем помочь?');
   if (/что ты умеешь|что умеешь|помощь|помоги|кто ты/.test(t)) return say(HELP);
   if (/молодец|умница|хорош|красав/.test(t)) return say('Гав! Рад помочь.');
-  return say(`Не понял. ${HELP}`);
+  return say(`Не понял. Скажите по-другому.\n${HELP}`);
 }
 
 /** Catalogue rows for a said article: the exact one, else those that begin with it, else that contain it. */

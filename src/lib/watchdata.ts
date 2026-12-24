@@ -26,8 +26,8 @@ export async function loadWatchData(db: Db, owner: string): Promise<WatchData> {
     all<Proforma>((a, b) => db.from('proformas').select('*').eq('owner', owner).eq('trashed', false).is('merged_into', null).order('id').range(a, b)),
     all<WatchItem>((a, b) => db.from('proforma_items').select('id, proforma_id, article, brand, description, supplier, quantity, purchase_price, unit_price, supplier_paid').eq('owner', owner).order('id').range(a, b)),
     all<OrderRequest>((a, b) => db.from('requests').select('*').eq('owner', owner).eq('archived', false).order('id').range(a, b)),
-    all<WatchData['clients'][number]>((a, b) => db.from('clients').select('id, code, phones, country').eq('owner', owner).order('id').range(a, b)),
-    db.from('products').select('id, article, brand').order('created_at', { ascending: false }).limit(60) as PromiseLike<{ data: unknown; error: unknown }>,
+    all<WatchData['clients'][number]>((a, b) => db.from('clients').select('id, code, phones, country, created_at').eq('owner', owner).order('id').range(a, b)),
+    db.from('products').select('id, article, brand, created_at').order('created_at', { ascending: false }).limit(60) as PromiseLike<{ data: unknown; error: unknown }>,
   ]);
   if (newest.error) throw newest.error;
   const newProducts = (newest.data ?? []) as WatchData['newProducts'];

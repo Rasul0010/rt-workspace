@@ -17,27 +17,49 @@ export function russianVoice(): SpeechSynthesisVoice | null {
 export function stopSpeaking() {
   turn++;
   keep = [];
-  if (canSpeak()) speechSynthesis.cancel();
+  if (canSpeak() && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
 }
+
+let micAt = -Infinity;
+/** The microphone was just released: the sound needs a moment to come back. */
+export const micReleased = () => { micAt = performance.now(); };
 
 /** Says the phrases one after another. onPhrase: a phrase started; onEnd: finished or failed (not called after stopSpeaking). */
 export function speak(phrases: Phrase[], onPhrase: (p: Phrase) => void, onEnd: (failed: boolean) => void) {
+  if (!canSpeak() || !phrases.length) { stopSpeaking(); onEnd(!canSpeak()); return; }
+  const cut = speechSynthesis.speaking || speechSynthesis.pending;
   stopSpeaking();
-  if (!canSpeak() || !phrases.length) { onEnd(!canSpeak()); return; }
   const mine = turn;
-  const voice = russianVoice();
-  if (!voice && speechSynthesis.getVoices().length) { onEnd(true); return; } // no Russian voice here
-  let started = false;
-  keep = phrases.map((p, i) => {
-    const u = new SpeechSynthesisUtterance(p.text);
-    u.lang = 'ru-RU';
-    if (voice) u.voice = voice;
-    u.pitch = 1.25;
-    u.rate = 1.05;
-    u.onstart = () => { if (turn === mine) { started = true; onPhrase(p); } };
-    u.onend = () => { if (turn === mine && i === phrases.length - 1) onEnd(!started); }; // some windows end every phrase without a sound
-    u.onerror = () => { if (turn === mine) { stopSpeaking(); onEnd(true); } };
-    return u;
-  });
-  keep.forEach(u => speechSynthesis.speak(u));
+  let attempt = 0;
+  const run = () => {
+    if (turn !== mine) return;
+    const voice = russianVoice(), now = ++attempt;
+    if (!voice && speechSynthesis.getVoices().length) { onEnd(true); return; } // no Russian voice here
+    let started = false;
+    const live = () => turn === mine && now === attempt;
+    const fail = () => {
+      if (!live()) return;
+      if (started || attempt > 1) { stopSpeaking(); onEnd(true); return; }
+      attempt++; // the events of the first try no longer count
+      speechSynthesis.cancel();
+      setTimeout(run, 300);
+    };
+    keep = phrases.map((p, i) => {
+      const u = new SpeechSynthesisUtterance(p.text);
+      u.lang = 'ru-RU';
+      if (voice) u.voice = voice;
+      u.pitch = 1.25;
+      u.rate = 1.05;
+      u.onstart = () => { if (live()) { started = true; onPhrase(p); } };
+      u.onend = () => { if (live() && i === phrases.length - 1) onEnd(!started); }; // some windows end every phrase without a sound
+      u.onerror = fail;
+      return u;
+    });
+    speechSynthesis.resume();
+    keep.forEach(u => speechSynthesis.speak(u));
+    setTimeout(() => { if (!started) fail(); }, 3000);
+  };
+  // At once when possible: phones allow the voice only right on the tap.
+  const wait = Math.max(cut ? 120 : 0, 400 - (performance.now() - micAt));
+  if (wait > 0) setTimeout(run, wait); else run();
 }

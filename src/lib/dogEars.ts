@@ -1,6 +1,8 @@
 // Hearing of Джорджик: speech recognition of the browser. Chrome does it on Google's servers,
 // Safari on Apple's or on the device, so the microphone is on only when the user turned it on.
 
+import { micReleased } from './dogVoice';
+
 interface Recognition {
   lang: string; interimResults: boolean; continuous: boolean;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
@@ -19,9 +21,9 @@ export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, err
   r.lang = 'ru-RU'; r.interimResults = true; r.continuous = false;
   r.onresult = e => { heard = Array.from(e.results, x => x[0].transcript).join(' ').trim(); onText(heard); };
   r.onerror = e => { error = e.error; };
-  r.onend = () => { if (!dropped) onEnd(heard, error); };
+  r.onend = () => { micReleased(); if (!dropped) onEnd(heard, error); };
   r.start();
-  return { stop: () => r.stop(), abort: () => { dropped = true; r.abort(); } };
+  return { stop: () => r.stop(), abort: () => { dropped = true; micReleased(); r.abort(); } };
 }
 
 // Speech recognition often writes the name as «джойстик», «жоржик», «джорчик».
@@ -37,7 +39,7 @@ export function waitForName(onName: (rest: string) => void, onRefused: () => voi
   let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, started = 0, quick = 0, broken = 0;
   let settle: ReturnType<typeof setTimeout> | undefined; // the name was heard, the phrase may go on
   let r: Recognition | null = null;
-  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(settle); r?.abort(); };
+  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(settle); if (r) { micReleased(); r.abort(); } };
   const run = () => {
     if (stopped) return;
     r = new Speech!();

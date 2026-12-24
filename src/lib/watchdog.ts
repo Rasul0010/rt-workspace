@@ -8,14 +8,14 @@ import { sayCode, sayCodes } from './clientCodes';
 // No profit and no «Кто даст» here: those sections have their own password.
 
 export type Target = { type: 'order'; id: string; confirmed: boolean } | { type: 'request'; id: string } | null;
-export interface Finding { id: string; level: 'urgent' | 'note'; /** client code */ client: string; text: string; target: Target }
-type ShortProduct = Pick<Product, 'id' | 'article' | 'brand'>;
+export interface Finding { id: string; level: 'urgent' | 'note'; /** client code */ client: string; text: string; target: Target; /** what to do about it */ todo?: string }
+type ShortProduct = Pick<Product, 'id' | 'article' | 'brand'> & { created_at?: string };
 export type WatchItem = Pick<ProformaItem, 'id' | 'proforma_id' | 'article' | 'brand' | 'description' | 'supplier' | 'quantity' | 'purchase_price' | 'unit_price' | 'supplier_paid'>;
 export interface WatchData {
   orders: Proforma[];
   items: WatchItem[]; // of all orders: older ones are the price history
   requests: OrderRequest[];
-  clients: Pick<Client, 'id' | 'code' | 'phones' | 'country'>[];
+  clients: Pick<Client, 'id' | 'code' | 'phones' | 'country' | 'created_at'>[];
   newProducts: ShortProduct[];
   sameArticle: ShortProduct[];
 }
@@ -26,8 +26,9 @@ const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 export const daysBetween = (iso: string, now: Date) => Math.max(0, Math.round((midnight(now) - midnight(new Date(iso))) / DAY));
 const plural = (n: number, one: string, few: string, many: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
 const daysWord = (n: number) => plural(n, 'день', 'дня', 'дней');
+/** How long ago, said in days: «сегодня», «вчера», «4 дня назад». Джорджик never names a past date. */
+export const ago = (n: number) => (n <= 0 ? 'сегодня' : n === 1 ? 'вчера' : `${daysWord(n)} назад`);
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const dm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const money = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 const norm = (s: string | null | undefined) => (s ?? '').trim().toLowerCase();
 const isOpen = (p: Proforma) => !(p.confirmed && p.archived);
@@ -52,6 +53,16 @@ export function clientFacts(d: WatchData, now = new Date()): ClientFacts[] {
   });
 }
 
+// What to do about each kind of finding, by the beginning of its id.
+const TODO: Record<string, string> = {
+  'delivered-unpaid': 'Напомните клиенту об оплате', unpaid: 'Напомните клиенту об оплате', undelivered: 'Проверьте, где груз, и сообщите клиенту',
+  'supplier-unpaid': 'Заплатите поставщикам или отметьте оплату', 'smeta-old': 'Спросите клиента, подтверждает ли он заказ', missing: 'Дозаполните заказ',
+  'unknown-client': 'Исправьте код или добавьте клиента', 'below-cost': 'Проверьте цены продажи', dearer: 'Проверьте цену закупа', cheaper: 'Проверьте цену для клиента',
+  'same-number': 'Исправьте номер', due: 'Свяжитесь с клиентом и поставьте новую дату', 'no-answer': 'Ответьте клиенту', idle: 'Узнайте, что решил клиент, и поставьте напоминание',
+  'paid-mismatch': 'Сверьте отметку оплаты', 'delivered-mismatch': 'Сверьте отметку доставки', 'client-empty': 'Дополните карточку клиента', 'same-code': 'Уберите лишний код',
+  quiet: 'Напишите клиенту, предложите товар', 'same-product': 'Проверьте дубль',
+};
+
 export function inspect(d: WatchData, now = new Date()): Finding[] {
   const out: Finding[] = [];
   const today = iso(now);
@@ -64,21 +75,21 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
   for (const p of d.orders.filter(isOpen)) {
     const client = clientOf(p);
     const target: Target = { type: 'order', id: p.id, confirmed: p.confirmed };
-    const order = `Заказ от ${dm(iso(new Date(dateOf(p))))}`;
+    const age = daysBetween(dateOf(p), now);
+    const order = `Заказ был ${ago(age)}`;
     const add = (rule: string, level: Finding['level'], text: string) => out.push({ id: `${rule}:${p.id}`, level, client, text, target });
     const items = itemsOf.get(p.id) ?? [];
-    const age = daysBetween(dateOf(p), now);
 
     if (p.confirmed) {
       const due = invoiceDue(p);
-      if (due > 0.004 && p.delivered && daysBetween(p.delivered_at ?? dateOf(p), now) >= 3) add('delivered-unpaid', 'urgent', `${order} доставлен, но не оплачен: ${money(due)} ${p.currency}`);
-      else if (due > 0.004 && age >= 7) add('unpaid', 'urgent', `${order} не оплачен ${daysWord(age)}: ${money(due)} ${p.currency}`);
-      if (!p.delivered && age >= 14) add('undelivered', 'urgent', `${order} не доставлен ${daysWord(age)}`);
+      if (due > 0.004 && p.delivered && daysBetween(p.delivered_at ?? dateOf(p), now) >= 3) add('delivered-unpaid', 'urgent', `${order}, доставлен, но не оплачен: ${money(due)} ${p.currency}`);
+      else if (due > 0.004 && age >= 7) add('unpaid', 'urgent', `${order}, не оплачен: ${money(due)} ${p.currency}`);
+      if (!p.delivered && age >= 14) add('undelivered', 'urgent', `${order}, не доставлен`);
       if (p.paid) {
         const left = [...new Set(items.filter(i => (i.supplier ?? '').trim() && !i.supplier_paid).map(i => i.supplier.trim()))];
-        if (left.length) add('supplier-unpaid', 'note', `${order}: клиент оплатил, поставщикам не отмечено: ${left.join(', ')}`);
+        if (left.length) add('supplier-unpaid', 'note', `${order}, клиент оплатил, поставщикам не отмечено: ${left.join(', ')}`);
       }
-    } else if (age >= 14) add('smeta-old', 'note', `${order} не подтверждён ${daysWord(age)}`);
+    } else if (age >= 14) add('smeta-old', 'note', `${order}, не подтверждён`);
 
     // A new smeta is still being filled in: look at it from the 3rd day.
     if (p.confirmed || age >= 3) {
@@ -90,7 +101,7 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
       if (!items.length) miss.push('нет ни одного товара');
       if (miss.length) add('missing', 'note', `${order}, не заполнено: ${miss.join(', ')}`);
     }
-    if (norm(p.client_code) && codes.size && !codes.has(norm(p.client_code))) add('unknown-client', 'note', `${order}: такого кода нет в списке клиентов`);
+    if (norm(p.client_code) && codes.size && !codes.has(norm(p.client_code))) add('unknown-client', 'note', `${order}, такого кода нет в списке клиентов`);
 
     // Articles: compare with the last order that had the same one in the same currency.
     const below: string[] = [], dearer: string[] = [], cheaper: string[] = [];
@@ -128,7 +139,7 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
     const what = `Запрос${note ? ` «${note.slice(0, 40)}»` : ''}`;
     const add = (rule: string, level: Finding['level'], text: string) => out.push({ id: `${rule}:${r.id}${rule === 'due' ? `:${due}` : ''}`, level, client: r.title.trim() || 'Без кода клиента', text, target: { type: 'request', id: r.id } });
     const idle = daysBetween(r.updated_at ?? r.created_at, now);
-    if (due && due < today) add('due', 'urgent', `${what}: срок напоминания прошёл ${dm(due)}`);
+    if (due && due < today) add('due', 'urgent', `${what}: срок напоминания прошёл ${ago(daysBetween(due + 'T12:00:00', now))}`);
     else if (!due && r.status === 'recieved' && idle >= 3) add('no-answer', 'urgent', `${what}: клиент ждёт ответа ${daysWord(idle)}`);
     else if (!due && ['offered', 'cso', 'responsed'].includes(r.status) && idle >= 7) add('idle', 'note', `${what}: нет движения ${daysWord(idle)}, напоминание не стоит`);
     // The marks on the request must match its order.
@@ -162,7 +173,7 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
     const n = new Set([...d.sameArticle, ...d.newProducts].filter(x => key(x) === k).map(x => x.id)).size;
     if (n > 1) out.push({ id: `same-product:${k}`, level: 'note', client: PRODUCTS, text: `${p.article} ${p.brand}: добавлен ${plural(n, 'раз', 'раза', 'раз')}, есть дубль`, target: null });
   }
-  return out.sort((a, b) => Number(a.level === 'note') - Number(b.level === 'note'));
+  return out.map(f => ({ ...f, todo: TODO[f.id.split(':')[0]] })).sort((a, b) => Number(a.level === 'note') - Number(b.level === 'note'));
 }
 
 /** One group per client code; clients with something urgent come first. */
@@ -197,16 +208,21 @@ const spoken = (s: string) => s
   .replace(/[«»]/g, '');
 
 /** The report as short phrases: urgent things by client, then the advice; the rest is only counted. */
-export function speechOf(findings: Finding[], siteProblems: string[], daily: DailyAdvice | null = null): { text: string; id?: string }[] {
+type Said = { id: string; client: string; text: string };
+export function speechOf(findings: Finding[], siteProblems: string[], daily: DailyAdvice | null = null, day: { done: Said[]; remind: Said[] } = { done: [], remind: [] }): { text: string; id?: string }[] {
   const urgent = byClient(findings.filter(f => f.level === 'urgent')).flatMap(([, l]) => l);
   const notes = findings.length - urgent.length;
   const tips = (daily?.advice ?? []).slice(0, 5);
-  if (!findings.length && !siteProblems.length && !tips.length) return [{ text: 'Гав! Я всё проверил. Всё в порядке!' }];
+  const row = (r: Said) => ({ id: r.id, text: `${sayCode(r.client)}. ${sayCodes(spoken(r.text))}.` });
+  if (!findings.length && !siteProblems.length && !tips.length && !day.done.length && !day.remind.length) return [{ text: 'Гав! Я всё проверил. Всё в порядке!' }];
   const out: { text: string; id?: string }[] = [{ text: urgent.length ? `Гав! Я всё проверил. Нашёл ${plural(urgent.length, 'срочное дело', 'срочных дела', 'срочных дел')}.` : 'Гав! Я всё проверил. Срочного ничего нет.' }];
   for (const s of siteProblems) out.push({ text: `Внимание, сайт. ${s}.` });
   let last = '';
-  for (const f of urgent.slice(0, 6)) { out.push({ id: f.id, text: `${f.client === last ? '' : `Клиент ${sayCode(f.client)}. `}${spoken(f.text)}.` }); last = f.client; }
+  for (const f of urgent.slice(0, 6)) { out.push({ id: f.id, text: `${f.client === last ? '' : `Клиент ${sayCode(f.client)}. `}${spoken(f.text)}.${f.todo ? ` ${f.todo}.` : ''}` }); last = f.client; }
   if (urgent.length > 6) out.push({ text: `И ещё ${plural(urgent.length - 6, 'срочное дело', 'срочных дела', 'срочных дел')} в списке.` });
+  if (day.remind.length) out.push({ text: 'Напоминаю.' }, ...day.remind.slice(0, 5).map(row));
+  if (day.done.length) out.push({ text: 'Сегодня сделано.' }, ...day.done.slice(0, 5).map(row));
+  if (day.done.length > 5) out.push({ text: `И ещё ${day.done.length - 5}, всё в списке.` });
   if (tips.length) out.push({ text: 'Теперь мои советы.' });
   tips.forEach((a, i) => out.push({ id: `advice:${i}`, text: `${a.client ? `${sayCode(a.client)}. ` : ''}${sayCodes(spoken(a.text))}` }));
   if (notes) out.push({ text: `${urgent.length || tips.length ? 'А также' : 'Есть'} ${plural(notes, 'замечание', 'замечания', 'замечаний')}, посмотрите, когда будет время.` });
