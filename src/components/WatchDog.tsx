@@ -7,6 +7,7 @@ import DogChats from './DogChats';
 import { chatTitle, onOrderChat, openOrder, type OrderRef } from '../lib/openOrder';
 import { warmRows } from '../lib/dogLocal';
 import { dayStory, type Story } from '../lib/dayStory';
+import { monthDue, monthId, monthStory } from '../lib/monthStory';
 import type { Place } from '../lib/dogActions';
 import { canSpeak, russianVoice, speak, stopSpeaking, type Phrase } from '../lib/dogVoice';
 import { byClient, inspect, speechOf, weekOf, type DailyAdvice, type Finding, type Target, type Week } from '../lib/watchdog';
@@ -21,16 +22,18 @@ import { afterName, afterStop, canHear, waitForName } from '../lib/dogEars';
 // The advice comes from the daily walk on the server. Reads only, never changes anything.
 
 type SiteCheck = { label: string; ok: boolean | null; text: string };
-interface Report { at: Date; findings: Finding[]; day: DayReport; week: Week; site: SiteCheck[]; daily: DailyAdvice | null; dailyDay: string; /** the report he gives by himself */ story: Story }
+interface Report { at: Date; findings: Finding[]; day: DayReport; week: Week; site: SiteCheck[]; daily: DailyAdvice | null; dailyDay: string; /** the report he gives by himself */ story: Story; /** results of the last month, in the first week of a new one */ month: { id: string; story: Story } | null }
 
 const HIDDEN_KEY = 'rt_dog_hidden';
 const POS_KEY = 'rt_dog_pos';
 const BOX_KEY = 'rt_dog_box'; // how far his window was moved from the corner
 const VOICE_KEY = 'rt_dog_voice';
 const NAME_KEY = 'rt_dog_name'; // answers to his name (microphone on while the site is on screen)
-const SEEN_KEY = 'rt_dog_told'; // notifications already discussed today
+const SEEN_KEY = 'rt_dog_told'; // notifications already discussed, with the day
+const NOTE_REST = 7; // days a discussed note stays quiet; an urgent one comes back the next day
 const HELLO_KEY = 'rt_dog_hello'; // when he last told the news by himself
 const HELLO_EVERY = 3 * 60 * 60 * 1000;
+const MONTH_KEY = 'rt_dog_month'; // the last month whose results he gave by himself
 const STORY_KEY = 'rt_dog_story'; // the last report of the day given by himself
 /** Morning: yesterday and what to do now. From 19:00: today. */
 const storySlot = () => { const now = new Date(), evening = now.getHours() >= 19; return { id: `${now.toLocaleDateString('en-CA')}-${evening ? 'evening' : 'morning'}`, back: evening ? 0 : 1 }; };
@@ -171,7 +174,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
     try {
       const [data, site, last] = await Promise.all([loadWatchData(supabase, owner), checkSite(), loadDaily()]);
       const fresh = last.row?.ai && last.row.day >= dubaiDay(-1) ? last.row : null;
-      setReport({ at: new Date(), findings: byClient(inspect(data)).flatMap(([, l]) => l), day: dayReport(data), week: weekOf(data), site: [...site, dailyCheck(last)], daily: fresh?.ai ?? null, dailyDay: fresh?.day ?? '', story: dayStory(data, inspect(data), new Date(), storySlot().back, fresh?.ai?.advice ?? []) });
+      setReport({ at: new Date(), findings: byClient(inspect(data)).flatMap(([, l]) => l), day: dayReport(data), week: weekOf(data), site: [...site, dailyCheck(last)], daily: fresh?.ai ?? null, dailyDay: fresh?.day ?? '', story: dayStory(data, inspect(data), new Date(), storySlot().back, fresh?.ai?.advice ?? []), month: (at => at && { id: monthId(at), story: monthStory(data, at) })(monthDue()) });
       setFailed(false);
     } catch { setFailed(true); }
     last.current = Date.now();
@@ -193,21 +196,32 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
   const all = report?.findings ?? [];
   const shown = all.filter(f => !hidden.includes(f.id));
   const siteBad = report?.site.filter(s => s.ok === false).length ?? 0;
-  const count = shown.length + siteBad;
+  const [toldDays, setToldDays] = useState<Record<string, string>>(() => {
+    const v = read<Record<string, unknown>>(SEEN_KEY, {});
+    if (Array.isArray(v.ids)) return Object.fromEntries((v.ids as string[]).map(id => [id, String(v.day)])); // as it was kept before
+    return v as Record<string, string>;
+  });
+  const toldNow = useRef(toldDays);
   // What to talk about, the most important first; what was discussed today is not repeated.
-  const told = (): string[] => { const v = read<{ day: string; ids: string[] }>(SEEN_KEY, { day: '', ids: [] }); return v.day === dubaiDay() ? v.ids : []; };
+  const wasTold = (id: string, urgent: boolean) => { const day = toldNow.current[id]; return !!day && (urgent ? day === dubaiDay() : day > dubaiDay(-NOTE_REST)); };
   const news = (): ReviewItem[] => {
     if (!report) return [];
-    const of = (f: Finding): ReviewItem => ({ id: f.id, client: f.client, text: f.text, todo: f.todo, target: f.target }), known = told();
+    const of = (f: Finding): ReviewItem => ({ id: f.id, client: f.client, text: f.text, todo: f.todo, target: f.target }), notes = new Set(shown.filter(f => f.level === 'note').map(f => f.id));
     return [
       ...report.site.filter(s => s.ok === false).map(s => ({ id: `site:${s.label}`, client: 'Сайт', text: `${s.label}: ${s.text}`, target: null })),
       ...shown.filter(f => f.level === 'urgent').map(of),
       ...report.day.remind.map(r => ({ id: r.id, client: r.client, text: r.text, target: r.target })),
       ...(report.daily?.advice ?? []).map(a => ({ id: `advice:${report.dailyDay}:${a.client}:${a.text.slice(0, 40)}`, client: a.client || 'Совет', text: a.text.replace(/[.\s]+$/, ''), target: a.target })),
       ...shown.filter(f => f.level === 'note').map(of),
-    ].filter(i => !known.includes(i.id));
+    ].filter(i => !wasTold(i.id, !notes.has(i.id)));
   };
-  const markTold = (id: string) => write(SEEN_KEY, { day: dubaiDay(), ids: [...told().filter(x => x !== id), id].slice(-500) });
+  /** The number at the dog: only what is not discussed yet, the same as he counts aloud. */
+  const count = news().length;
+  const markAll = (ids: string[]) => {
+    const old = Object.entries(toldNow.current).filter(([id, day]) => day > dubaiDay(-NOTE_REST) && !ids.includes(id));
+    toldNow.current = Object.fromEntries([...old, ...ids.map(id => [id, dubaiDay()])].slice(-500)); setToldDays(toldNow.current); write(SEEN_KEY, toldNow.current);
+  };
+  const markTold = (id: string) => markAll([id]);
   /** One by one, waiting for an answer to each. Nothing new: the usual report. */
   function startReview(quiet = false) {
     const items = news();
@@ -220,10 +234,12 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
   function giveStory() {
     if (!report) return;
     write(STORY_KEY, storySlot().id); write(HELLO_KEY, Date.now());
-    const now = !!navigator.userActivation?.hasBeenActive, said = `Гав! ${report.story.said}\n${byName ? 'Скажите: рассказывай, и разберём по порядку.' : ''}`;
+    const now = !!navigator.userActivation?.hasBeenActive, month = report.month && read(MONTH_KEY, '') !== report.month.id ? report.month : null;
+    if (month) write(MONTH_KEY, month.id);
+    const said = `Гав! ${month ? `${month.story.said}\nТеперь про день. ` : ''}${report.story.said}\n${byName ? 'Скажите: рассказывай, и разберём по порядку.' : ''}`;
     setHello(null); setOrder(null); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 }));
     setBrief(true); setOpen(true);
-    setStory1(s => ({ n: s.n + 1, text: report.story.text, said, quiet: !voice || !now }));
+    setStory1(s => ({ n: s.n + 1, text: month ? `${month.story.text}\n${report.story.text}` : report.story.text, said, quiet: !voice || !now }));
     if (!voice || now || !canSpeak()) return;
     // The browser allows the voice only after the first tap or key.
     const go = () => { off(); if (openNow.current) say(aloud(said, true), true); };
@@ -372,7 +388,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
               );
   const aloud = (t: string, whole = false): Phrase[] => phrasesOf(t, whole ? 60 : 5).map(x => ({ text: sayCodes(x) }));
 
-  const mood = resting ? 'calm' : alarm ? 'alarm' : report && !count ? 'happy' : 'calm';
+  const mood = resting ? 'calm' : alarm && (failed || count) ? 'alarm' : report && !count ? 'happy' : 'calm';
 
   return (
     <>
@@ -389,7 +405,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
       )}
       {!open && <button
         type="button"
-        aria-label={`Джорджик: отчёт${count ? `, замечаний ${count}` : ''}`}
+        aria-label={`Джорджик: отчёт${count ? `, осталось обсудить ${count}` : ''}`}
         title="Джорджик. Его можно перетащить"
         style={{ right: at.right, bottom: at.bottom, touchAction: 'none' }}
         onPointerDown={e => { drag.current = { x: e.clientX, y: e.clientY, ...at, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }}
@@ -421,7 +437,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
             <div className="min-w-0 flex-1">
               <p className="text-[12px] font-medium text-accent-600">{folded ? (talking ? 'Говорю…' : talkBusy ? 'Слушаю…' : 'Джорджик') : 'Джорджик'}</p>
               <p className={`font-semibold text-zinc-900 ${folded ? 'truncate text-[13px]' : 'text-[15px]'}`}>
-                {chats ? 'Чаты и память' : order ? chatTitle(order) : failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Замечаний: ${count}` : 'Всё в порядке'}
+                {chats ? 'Чаты и память' : order ? chatTitle(order) : failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Осталось обсудить: ${count}` : shown.length ? 'Всё обсудили' : 'Всё в порядке'}
               </p>
               {!folded && (order || chats) && <button type="button" onClick={() => { hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); }} className="flex items-center gap-1 text-[12.5px] font-medium text-accent-600"><ArrowLeft size={12} />Общий разговор</button>}
               <p className={`text-[12px] text-zinc-400 ${folded ? 'hidden' : ''}`}>
@@ -458,6 +474,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
                   ))}
                 </section>
               )}
+              {count > 0 && <button type="button" onClick={() => markAll(news().map(i => i.id))} className="px-4 pt-2 text-left text-[12.5px] font-medium text-accent-600">Всё обсудили, убрать число {count}</button>}
               {group(groups[0])}
               {dayRows.map(([label, rows, none]) => (
                 <section key={label}>

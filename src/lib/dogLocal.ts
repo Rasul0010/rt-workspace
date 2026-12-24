@@ -3,6 +3,7 @@ import { inspect, type WatchData } from './watchdog';
 import { loadWatchData } from './watchdata';
 import { findClient, findOpen, think, type FoundProduct } from './dogBrain';
 import { mayBeTable, paidAnswer, salesTable } from './dayStory';
+import { monthAnswer } from './monthStory';
 import type { ChatLine, DogReply } from './dogActions';
 
 // Answers without the AI: reads the site's rows under the user's own login and asks dogBrain.
@@ -22,7 +23,7 @@ function rows(owner: string): Promise<WatchData> {
 /** Read ahead, so the first question is answered at once. */
 export const warmRows = (owner: string) => { void rows(owner).catch(() => undefined); };
 /** Tables that are only counted: shown at once, without the AI. */
-export const tableNow = (text: string, owner: string) => (mayBeTable(text) ? rows(owner).then(d => (findClient(text.toLowerCase(), d.clients.map(c => c.code)) ? null : paidAnswer(text, d) ?? salesTable(text, d))) : Promise.resolve(null));
+export const tableNow = (text: string, owner: string) => (mayBeTable(text) ? rows(owner).then(d => (findClient(text.toLowerCase(), d.clients.map(c => c.code)) ? null : monthAnswer(text, d) ?? paidAnswer(text, d) ?? salesTable(text, d))) : Promise.resolve(null));
 export const openNow = (text: string, owner: string) => rows(owner).then(d => findOpen(text, d));
 export const clientCodes = (owner: string) => rows(owner).then(d => d.clients.map(c => c.code), () => [] as string[]);
 

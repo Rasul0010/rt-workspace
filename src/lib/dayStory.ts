@@ -9,14 +9,14 @@ import type { Finding, WatchData } from './watchdog';
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const cents = (n: number) => Math.round(n * 100) / 100;
-const num = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-const plural = (n: number, a: string, b: string, c: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c}`;
-const cell = (s: string) => s.replace(/[|\n]+/g, ' ').trim();
-const row = (...c: string[]) => `| ${c.map(cell).join(' | ')} |`;
+export const num = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+export const plural = (n: number, a: string, b: string, c: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c}`;
+export const cell = (s: string) => s.replace(/[|\n]+/g, ' ').trim();
+export const row = (...c: string[]) => `| ${c.map(cell).join(' | ')} |`;
 const MONTH = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 const OF_MONTH = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 type Sums = Map<string, number>;
-const sums = (list: { amount: number; currency: string }[]) => {
+export const sums = (list: { amount: number; currency: string }[]) => {
   const m: Sums = new Map();
   for (const x of list) m.set(x.currency, cents((m.get(x.currency) ?? 0) + x.amount));
   return [...m].filter(([, n]) => n > 0).map(([c, n]) => `${num(n)} ${c}`).join(' и ');
@@ -71,10 +71,10 @@ export function dayStory(d: WatchData, findings: Finding[], now = new Date(), ba
   return { text: out.join('\n'), said: said.join('\n'), push };
 }
 
-const low = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[?!.,]+(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
+export const low = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[?!.,]+(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** Worth reading the rows for: everything else goes on without waiting. */
-export const mayBeTable = (text: string) => /оплат|заплат|платеж|деньг|денег|продаж|продал|продае|оборот|выручк|таблиц|статистик|топ|рейтинг|лучш|больше|чаще|сумм/.test(low(text));
+export const mayBeTable = (text: string) => /оплат|заплат|платеж|деньг|денег|продаж|продал|продае|оборот|выручк|таблиц|статистик|топ|рейтинг|лучш|больше|чаще|сумм|итог|отчет|сводк/.test(low(text));
 
 /** «Какие оплаты получены за неделю», «кто сегодня оплатил». null = something else was asked. */
 export function paidAnswer(text: string, d: WatchData, now = new Date()): string | null {
