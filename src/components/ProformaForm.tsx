@@ -587,15 +587,22 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
   const total = afterDiscount + taxAmt + extraExpenses;
 
   const purchaseSubtotal = items.reduce((s, i) => s + i.quantity * i.purchase_price, 0);
-  const purchaseTotal = items.reduce((s, i, idx) => {
+  // Purchase of all lines after supplier discounts: without VAT, and the VAT on top
+  const purchase = items.reduce((acc, i, idx) => {
     const base = i.quantity * i.purchase_price;
     const discMode = i.supplier_discount_mode ?? 'percent';
     const hasPreviousSupplierItem = items.slice(0, idx).some(previous => (previous.supplier ?? '').trim() === (i.supplier ?? '').trim());
     const discBase = discMode === 'percent'
       ? base * (1 - (i.supplier_discount_percent ?? 0) / 100)
       : Math.max(0, base - (hasPreviousSupplierItem ? 0 : (i.supplier_discount_fixed ?? 0)));
-    return s + discBase * (i.purchase_tax_enabled ? 1.05 : 1);
-  }, 0) + extraDelivery;
+    const vat = i.purchase_tax_enabled ? discBase * 0.05 : 0;
+    acc.net += discBase;
+    acc.vat += vat;
+    if (!(i.supplier ?? '').trim()) acc.noSupplier += discBase + vat;
+    return acc;
+  }, { net: 0, vat: 0, noSupplier: 0 });
+  const purchaseGoods = purchase.net + purchase.vat;
+  const purchaseTotal = purchaseGoods + extraDelivery;
   const profitBeforeExtraDelivery = total - (purchaseTotal - extraDelivery);
   const profit = profitBeforeExtraDelivery - extraDelivery;
 
@@ -2108,6 +2115,19 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
                       </button>
                     </div>
                   ))}
+                </div>
+                {/* Total purchase: every supplier, discounts and VAT included */}
+                <div className="mt-2 flex items-center justify-between gap-3 flex-wrap rounded-xl px-3 py-2.5 bg-red-50 border border-red-200">
+                  <div>
+                    <div className="text-sm font-bold text-red-600">Общий закуп{purchase.vat > 0 ? ` с НДС ${TAX_RATE}%` : ''}</div>
+                    {purchase.vat > 0 && (
+                      <div className="text-xs text-gray-500 tabular-nums">Без НДС {fmt(purchase.net)} · НДС {fmt(purchase.vat)}</div>
+                    )}
+                    {purchase.noSupplier > 0 && (
+                      <div className="text-xs text-gray-500 tabular-nums">В том числе без поставщика: {fmt(purchase.noSupplier)}</div>
+                    )}
+                  </div>
+                  <span className="tabular-nums text-base font-black font-pro text-red-600">{fmt(purchaseGoods)} {meta.currency}</span>
                 </div>
                 {offerSummary.length > 0 && (
                   <>
