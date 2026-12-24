@@ -110,6 +110,36 @@ begin
     from debt d;
 end $$;
 
+-- «Просмотрено» in the bell: hidden there and not sent again. The key contains the date,
+-- so moving the reminder to a new date makes it notify again. seen_at null = «Вернуть».
+create table if not exists public.push_seen (
+  owner text not null,
+  k text not null,
+  seen_at timestamptz default now(),
+  primary key (owner, k)
+);
+alter table public.push_seen enable row level security;
+revoke all on public.push_seen from anon, authenticated;
+
+create or replace function public.push_set_seen(keys text[], seen boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if public.is_staff() is not true then raise exception 'not allowed'; end if;
+  insert into public.push_seen (owner, k, seen_at)
+  select distinct public.app_role(), x, case when seen then now() end from unnest(keys) x where x is not null
+  on conflict (owner, k) do update set seen_at = excluded.seen_at;
+end $$;
+
+create or replace function public.push_seen_list()
+returns table (k text, seen_at timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select v.k, v.seen_at from public.push_seen v
+   where public.is_staff() and v.owner = public.app_role() and v.seen_at is not null
+   order by v.seen_at desc limit 1000;
+$$;
+revoke all on function public.push_set_seen(text[], boolean), public.push_seen_list() from public, anon;
+grant execute on function public.push_set_seen(text[], boolean), public.push_seen_list() to authenticated;
+
 -- What the hourly job sends now: due today or overdue, from 9:00 Dubai, once a day.
 create or replace function public.push_due_items()
 returns table (k text, kind text, target text, owner text, title text, body text)
@@ -118,17 +148,19 @@ language sql stable security definer set search_path = '' as $$
     from public.push_items() i
    where extract(hour from now() at time zone 'Asia/Dubai') >= 9
      and i.due <= (now() at time zone 'Asia/Dubai')::date
-     and not exists (select 1 from public.push_sent s where s.k = i.k and s.day >= (now() at time zone 'Asia/Dubai')::date);
+     and not exists (select 1 from public.push_sent s where s.k = i.k and s.day >= (now() at time zone 'Asia/Dubai')::date)
+     and not exists (select 1 from public.push_seen v where v.owner = i.owner and v.k = i.k and v.seen_at is not null);
 $$;
 
 -- For the bell: everything pending in my section, with whether today's one already went out.
-create or replace function public.push_upcoming()
-returns table (kind text, target text, title text, body text, due date, sent_today boolean)
+create or replace function public.push_bell()
+returns table (k text, kind text, target text, title text, body text, due date, sent_today boolean)
 language sql stable security definer set search_path = '' as $$
-  select i.kind, i.target, i.title, i.body, i.due,
+  select i.k, i.kind, i.target, i.title, i.body, i.due,
          exists (select 1 from public.push_sent s where s.k = i.k and s.day >= (now() at time zone 'Asia/Dubai')::date)
     from public.push_items() i
    where public.is_staff() and i.owner = public.app_role()
+     and not exists (select 1 from public.push_seen v where v.owner = i.owner and v.k = i.k and v.seen_at is not null)
    order by i.due, i.title;
 $$;
 
@@ -139,9 +171,9 @@ returns void language sql security definer set search_path = '' as $$
   on conflict (k) do update set day = excluded.day;
 $$;
 
-revoke all on function public.push_try_jsonb(text), public.push_items(), public.push_due_items(), public.push_upcoming(), public.push_mark_sent(text[]) from public, anon, authenticated;
+revoke all on function public.push_try_jsonb(text), public.push_items(), public.push_due_items(), public.push_bell(), public.push_mark_sent(text[]) from public, anon, authenticated;
 grant execute on function public.push_try_jsonb(text), public.push_items(), public.push_due_items(), public.push_mark_sent(text[]) to service_role;
-grant execute on function public.push_upcoming() to authenticated;
+grant execute on function public.push_bell() to authenticated;
 
 -- Every hour on the hour (9:00 Dubai = 05:00 UTC is the first send of the day)
 select cron.unschedule('rt-push') where exists (select 1 from cron.job where jobname = 'rt-push');
