@@ -1,25 +1,31 @@
-import { supabase } from './supabase';
+import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
 import { askLocal, forgetRows } from './dogLocal';
 import { asksForDay } from './dogBrain';
+import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
 
 // Tasks given to the dog by voice or text. The AI (supabase/functions/dog, action «ask») only
 // proposes them; the site does them here, under the user's own login, after «Сделать».
 // Nothing here deletes.
 
 export interface DogAction {
-  type: 'create_product' | 'update_price' | 'create_request' | 'set_reminder' | 'create_client' | 'open_order' | 'open_request';
+  type: 'create_product' | 'update_price' | 'update_product' | 'create_request' | 'set_reminder' | 'clear_reminder' | 'add_note' | 'set_status' | 'close_request' | 'create_client' | 'update_client'
+    | 'confirm_order' | 'mark_paid' | 'mark_delivered' | 'add_payment' | 'open_order' | 'open_request';
   id: string; article: string; brand: string; description: string; origin: string; uom: 'PCS' | 'CTN' | 'SET';
   price: number; currency: 'AED' | 'USD' | 'TJS';
   client: string; text: string; date: string; name: string; phones: string; country: string; confirmed: boolean;
+  /** set_status */ status: '' | 'recieved' | 'offered' | 'cso' | 'responsed' | 'confirmed';
+  /** mark_paid, mark_delivered: false takes the mark off */ on: boolean;
 }
 /** Section of the site to show, and what to show in it. */
-export interface Place { section: 'products' | 'requests' | 'clients'; focus?: string }
+export type Place = { section: 'products' | 'requests' | 'clients'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
 export interface DogReply { reply: string; actions: DogAction[] }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
 const PRICE = { AED: 'price_aed', USD: 'price_usd', TJS: 'price_tjs' } as const;
 const dm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+const STATUS = { recieved: 'Запрос получен', offered: 'Предложено клиенту', cso: 'Клиент должен заказать', responsed: 'Ответ дан', confirmed: 'Подтверждено' } as const;
+const today = () => new Date().toLocaleDateString('en-CA');
 const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
@@ -44,6 +50,18 @@ export function describe(a: DogAction): { title: string; text: string; button: s
     case 'update_price': return { title: `Изменить цену ${a.article}`, text: list(a.brand, `новая цена ${price}`), button: 'Сделать' };
     case 'create_request': return { title: `Создать запрос ${a.client}`, text: list(a.text, a.date && `напомнить ${dm(a.date)}`) || 'без комментария', button: 'Сделать' };
     case 'set_reminder': return { title: `Напомнить по запросу ${a.client}`, text: dm(a.date), button: 'Сделать' };
+    case 'update_product': return { title: `Изменить товар ${a.article}`, text: list(a.brand, a.description && `описание: ${a.description}`, a.origin && `страна: ${a.origin}`), button: 'Сделать' };
+    case 'clear_reminder': return { title: `Убрать напоминание ${a.client}`, text: a.text, button: 'Сделать' };
+    case 'add_note': return { title: `Дописать в запрос ${a.client}`, text: a.text, button: 'Сделать' };
+    case 'set_status': return { title: `Запрос ${a.client}`, text: a.status ? `перенести в «${STATUS[a.status]}»` : '', button: 'Сделать' };
+    case 'close_request': return { title: `Отказ по запросу ${a.client}`, text: a.text || 'без причины', button: 'Сделать' };
+    case 'update_client': return { title: `Изменить клиента ${a.client}`, text: list(a.name && `имя: ${a.name}`, a.phones && `телефон: ${a.phones}`, a.country && `страна: ${a.country}`), button: 'Сделать' };
+    case 'confirm_order': return { title: `Подтвердить заказ ${a.client}`, text: a.text, button: 'Сделать' };
+    case 'mark_paid': case 'mark_delivered': {
+      const what = a.type === 'mark_paid' ? 'оплачен' : 'доставлен';
+      return { title: `Заказ ${a.client}: ${a.on ? what : `не ${what}`}`, text: list(a.text, a.on && a.date && isDay(a.date) ? dm(a.date) : ''), button: 'Сделать' };
+    }
+    case 'add_payment': return { title: `Частичная оплата ${a.client}: ${price}`, text: list(a.text, isDay(a.date) ? dm(a.date) : ''), button: 'Сделать' };
     case 'create_client': return { title: `Создать клиента ${a.client}`, text: list(a.name, a.phones, a.country), button: 'Сделать' };
     case 'open_order': return { title: `Заказ клиента ${a.client}`, text: a.text, button: 'Открыть' };
     case 'open_request': return { title: `Запрос ${a.client}`, text: a.text, button: 'Открыть' };
@@ -55,7 +73,11 @@ export const targetOf = (a: DogAction): Target => a.type === 'open_order' ? { ty
 export function placeOf(a: DogAction): Place | null {
   switch (a.type) {
     case 'create_product': return { section: 'products' };
-    case 'update_price': return { section: 'products', focus: a.article };
+    case 'update_price': case 'update_product': return { section: 'products', focus: a.article };
+    case 'clear_reminder': case 'add_note': case 'set_status': case 'close_request': return { section: 'requests', focus: a.id };
+    case 'update_client': return { section: 'clients' };
+    case 'confirm_order': return { section: 'order', focus: a.id, confirmed: false };
+    case 'mark_paid': case 'mark_delivered': case 'add_payment': return { section: 'order', focus: a.id, confirmed: true };
     case 'create_request': return { section: 'requests' };
     case 'set_reminder': return { section: 'requests', focus: a.id };
     case 'create_client': return { section: 'clients' };
@@ -66,6 +88,75 @@ export function placeOf(a: DogAction): Place | null {
 const norm = (s: string) => s.trim().toLowerCase();
 const exact = (s: string) => s.trim().replace(/[\\%_]/g, '\\$&'); // ilike without wildcards
 function check(error: unknown) { if (error) throw new Error('Не сохранилось. Попробуйте ещё раз'); }
+const clean = (s: string) => s.replace(/[⟦⟧|]/g, ' ').trim();
+
+/** Changes a request; edit gets the visible note and the hidden marks after it (due, files, lost, B2B), as in RequestsPage. */
+async function changeRequest(id: string, owner: string, edit: (note: string, marks: string) => Record<string, unknown>) {
+  const got = await supabase.from('requests').select('comment').eq('id', id).eq('owner', owner).maybeSingle();
+  check(got.error);
+  if (!got.data) throw new Error('Запрос не найден');
+  const c = (got.data.comment as string | null) ?? '', i = c.indexOf(' ⟦');
+  const { data, error } = await supabase.from('requests').update({ ...edit(i < 0 ? c : c.slice(0, i), i < 0 ? '' : c.slice(i)), updated_at: new Date().toISOString() }).eq('id', id).eq('owner', owner).select('id');
+  check(error);
+  if (!data?.length) throw new Error('Запрос не найден');
+}
+
+/** Payment, delivery and confirmation of an order, with everything the order page changes together with them. */
+async function changeOrder(a: DogAction, owner: string): Promise<{ said: string; place: Place | null }> {
+  const got = await supabase.from('proformas').select('*').eq('id', a.id).eq('owner', owner).eq('trashed', false).is('merged_into', null).maybeSingle();
+  check(got.error);
+  const o = got.data as Proforma | null;
+  if (!o) throw new Error('Заказ не найден');
+  const now = new Date().toISOString(), date = isDay(a.date) ? a.date : today();
+  if (date > today()) throw new Error('Эта дата ещё не наступила');
+  const at = new Date(date + 'T00:00:00').toISOString();
+  // Only if nobody changed the order meanwhile.
+  const save = async (values: Record<string, unknown>) => {
+    const { data, error } = await supabase.from('proformas').update({ ...values, updated_at: now }).eq('id', o.id).eq('owner', owner).eq('updated_at', o.updated_at).select('id');
+    check(error);
+    if (!data?.length) throw new Error('Заказ только что изменили. Попробуйте ещё раз');
+  };
+  const place: Place = { section: 'order', focus: o.id, confirmed: true };
+  const rest: PromiseLike<{ error: unknown }>[] = [];
+  let said: string;
+  if (a.type === 'confirm_order') {
+    if (o.confirmed) throw new Error('Этот заказ уже подтверждён');
+    const lines = await supabase.from('proforma_items').select('quantity, unit_price').eq('proforma_id', o.id).limit(1000);
+    check(lines.error);
+    const items = (lines.data ?? []) as { quantity: number; unit_price: number }[];
+    if (!items.length) throw new Error('В заказе нет товаров, подтверждать нечего');
+    if (items.some(i => !(i.unit_price > 0))) throw new Error('Не у всех товаров есть цена продажи. Сначала заполните их');
+    const sub = items.reduce((s, i) => s + i.quantity * i.unit_price, 0);
+    const after = sub - (o.discount_mode === 'fixed' ? o.discount_fixed ?? 0 : sub * (o.discount_percent ?? 0) / 100);
+    const total = after + after * (o.tax_percent ?? 0) / 100 + (o.extra_expenses ?? 0);
+    await save({ confirmed: true, confirmed_at: now, total_amount: total, extra_cost_on_invoice: true });
+    if (o.client_code) {
+      const c = await supabase.from('clients').select('id').eq('code', o.client_code).eq('owner', owner).maybeSingle();
+      if (c.data) rest.push(supabase.from('client_transactions').upsert([{ client_id: c.data.id, proforma_id: o.id, date: today(), amount: total, details: `Счёт ${o.number}`, owner }], { onConflict: 'proforma_id' }));
+    }
+    rest.push(supabase.from('requests').update({ status: 'confirmed', updated_at: now }).eq('proforma_id', o.id).eq('owner', owner).eq('archived', false));
+    said = 'Готово, заказ подтверждён';
+  } else {
+    if (!o.confirmed) throw new Error('Заказ ещё не подтверждён');
+    if (a.type === 'add_payment') {
+      const due = invoiceDue(o), sum = Math.round(a.price * 100) / 100;
+      if (!(sum > 0)) throw new Error('Не понял сумму');
+      if (a.currency !== o.currency) throw new Error(`Этот заказ в ${o.currency}, а сумма в ${a.currency}`);
+      if (sum > due - 0.004) throw new Error(due > 0.004 ? `Осталось оплатить ${Math.round(due * 100) / 100} ${o.currency}. Если оплачено всё, скажите: отметь оплату` : 'Этот заказ уже оплачен');
+      const labels = parseExpenseLabels(o.extra_delivery_label);
+      await save({ extra_delivery_label: serializeExpenseLabels({ ...labels, payments: [...(labels.payments ?? []), { d: date, a: sum }] }) });
+      return { said: `Готово, записал ${sum} ${o.currency}. Осталось ${Math.round((due - sum) * 100) / 100}`, place };
+    }
+    const field = a.type === 'mark_paid' ? 'paid' : 'delivered';
+    if (!!o[field] === a.on) throw new Error(a.on ? 'Это уже отмечено' : 'Такой отметки и не было');
+    await save({ [field]: a.on, [`${field}_at`]: a.on ? at : null });
+    rest.push(supabase.from('requests').update({ [`check_${field}`]: a.on, updated_at: now }).eq('proforma_id', o.id).eq('owner', owner).eq('archived', false));
+    if (field === 'paid') rest.push(supabase.from('client_transactions').update({ details: `Счёт ${o.number}${a.on ? ' (оплачен)' : ''}` }).eq('proforma_id', o.id));
+    said = a.on ? `Готово, заказ ${field === 'paid' ? 'оплачен' : 'доставлен'}` : 'Готово, отметку убрал';
+  }
+  const failed = (await Promise.all(rest)).some(r => r.error);
+  return { said: failed ? `${said}. Но запрос или счёт клиента не обновился, проверьте их` : said, place };
+}
 
 /** Does the task; returns what to say and where the result is. Throws with a text for the user. */
 export async function perform(a: DogAction, owner: string): Promise<{ said: string; place: Place | null }> {
@@ -104,6 +195,7 @@ export async function perform(a: DogAction, owner: string): Promise<{ said: stri
   }
   if (a.type === 'set_reminder') {
     if (!isDay(a.date)) throw new Error('Не понял дату');
+    if (a.date < today()) throw new Error('Эта дата уже прошла');
     const got = await supabase.from('requests').select('comment').eq('id', a.id).maybeSingle();
     check(got.error);
     if (!got.data) throw new Error('Запрос не найден');
@@ -120,5 +212,41 @@ export async function perform(a: DogAction, owner: string): Promise<{ said: stri
     check(error);
     return { said: `Готово, клиент ${code} создан`, place: placeOf(a) };
   }
+  if (a.type === 'clear_reminder') {
+    await changeRequest(a.id, owner, (note, marks) => ({ comment: note + marks.replace(/ ⟦due:[^⟧]*⟧/g, '') }));
+    return { said: 'Готово, напоминание убрал', place: placeOf(a) };
+  }
+  if (a.type === 'add_note') {
+    const text = clean(a.text);
+    if (!text) throw new Error('Не понял, что дописать');
+    await changeRequest(a.id, owner, (note, marks) => ({ comment: (note.trim() ? `${note.trimEnd()}, ${text}` : text) + marks }));
+    return { said: 'Готово, дописал', place: placeOf(a) };
+  }
+  if (a.type === 'set_status') {
+    if (!a.status) throw new Error('Не понял, куда перенести');
+    await changeRequest(a.id, owner, () => ({ status: a.status }));
+    return { said: `Готово, запрос в «${STATUS[a.status]}»`, place: placeOf(a) };
+  }
+  if (a.type === 'close_request') {
+    await changeRequest(a.id, owner, (note, marks) => ({ comment: `${note}${marks.replace(/ ⟦lost:[^⟧]*⟧/g, '')} ⟦lost:${today()}|${clean(a.text)}⟧` }));
+    return { said: 'Готово, отметил отказ', place: placeOf(a) };
+  }
+  if (a.type === 'update_client') {
+    const values = Object.fromEntries((['name', 'phones', 'country'] as const).map(k => [k, a[k].trim()]).filter(([, v]) => v));
+    if (!Object.keys(values).length) throw new Error('Не понял, что изменить');
+    const { data, error } = await supabase.from('clients').update(values).eq('code', a.client.trim()).eq('owner', owner).select('id');
+    check(error);
+    if (!data?.length) throw new Error('Клиент не найден');
+    return { said: `Готово, клиент ${a.client.trim()} изменён`, place: placeOf(a) };
+  }
+  if (a.type === 'update_product') {
+    const values = Object.fromEntries((['description', 'origin'] as const).map(k => [k, a[k].trim()]).filter(([, v]) => v));
+    if (!Object.keys(values).length) throw new Error('Не понял, что изменить');
+    const { data, error } = await supabase.from('products').update(values).eq('id', a.id).select('id');
+    check(error);
+    if (!data?.length) throw new Error('Товар не найден');
+    return { said: 'Готово, товар изменён', place: placeOf(a) };
+  }
+  if (a.type === 'confirm_order' || a.type === 'mark_paid' || a.type === 'mark_delivered' || a.type === 'add_payment') return changeOrder(a, owner);
   return { said: '', place: null };
 }

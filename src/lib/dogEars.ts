@@ -34,8 +34,19 @@ export function afterName(t: string): string | null {
   return m ? t.slice(m.index + m[0].length).replace(/^[\s,.!?]+/, '').trim() : null;
 }
 
-/** Waits for the name until stopped. onRefused: the microphone or the recognition does not work here. */
-export function waitForName(onName: (rest: string) => void, onRefused: () => void): () => void {
+const STOP = /(?:^|[^\p{L}])(стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи)(?![\p{L}])/iu;
+const words = (t: string): string[] => t.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [];
+/** While he speaks (saying): text after «стоп» or his name, or null. His own words from the loudspeaker are left out. */
+export function afterStop(t: string, saying: string): string | null {
+  const m = STOP.exec(t), own = words(saying);
+  const rest = m && !own.includes(m[1].toLowerCase()) ? t.slice(m.index + m[0].length).replace(/^[\s,.!?]+/, '').trim() : NAME.test(saying) ? null : afterName(t);
+  if (!rest) return rest;
+  const w = words(rest);
+  return w.filter(x => own.includes(x)).length * 4 >= Math.max(1, w.length * 3) ? '' : rest;
+}
+
+/** Waits for the name (or what match finds) until stopped. onHit: heard, the phrase may go on. onRefused: the microphone or the recognition does not work here. */
+export function waitForName(onName: (rest: string) => void, onRefused: () => void, match: (t: string) => string | null = afterName, onHit?: () => void): () => void {
   let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, started = 0, quick = 0, broken = 0;
   let settle: ReturnType<typeof setTimeout> | undefined; // the name was heard, the phrase may go on
   let r: Recognition | null = null;
@@ -48,8 +59,9 @@ export function waitForName(onName: (rest: string) => void, onRefused: () => voi
       if (stopped) return;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         broken = 0;
-        const rest = afterName(e.results[i][0].transcript);
+        const rest = match(e.results[i][0].transcript);
         if (rest === null) continue;
+        onHit?.();
         clearTimeout(settle);
         const go = () => { stop(); onName(rest); };
         if (e.results[i].isFinal) { go(); return; }

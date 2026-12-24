@@ -139,7 +139,7 @@ function calc(text: string): number | null {
 /* ---------- Answers ---------- */
 const ASK = { brand: 'Какой бренд?', article: 'Какой артикул?', client: 'Какой клиент?', date: 'Когда напомнить?', price: 'Какая новая цена?' };
 const GLUE: Record<string, string> = { [ASK.brand]: ' бренд ', [ASK.article]: ' артикул ', [ASK.client]: ' клиент ', [ASK.date]: ' ', [ASK.price]: ' цена ' };
-const blank: DogAction = { type: 'create_product', id: '', article: '', brand: '', description: '', origin: '', uom: 'PCS', price: 0, currency: 'AED', client: '', text: '', date: '', name: '', phones: '', country: '', confirmed: false };
+const blank: DogAction = { type: 'create_product', id: '', article: '', brand: '', description: '', origin: '', uom: 'PCS', price: 0, currency: 'AED', client: '', text: '', date: '', name: '', phones: '', country: '', confirmed: false, status: '', on: true };
 const say = (reply: string, ...actions: Partial<DogAction>[]): DogReply => ({ reply, actions: actions.map(a => ({ ...blank, ...a })) });
 const STATUS: Record<string, string> = { recieved: 'ждёт вашего ответа', offered: 'предложено клиенту', cso: 'клиент должен заказать', responsed: 'клиент ответил', confirmed: 'подтверждён' };
 export const HELP = column('Можно спросить', [['Полный отчёт за сегодня'], ['Что надо сделать'], ['Кто должен'], ['Что с клиентом TJ-10'], ['Цена артикула R457A-STD'], ['Создай артикул, запрос или клиента'], ['Напомни клиенту завтра']]);
@@ -157,10 +157,15 @@ function dayWish(t: string) {
   const wantsDone = wantsAll || /что\s.*(сдела(но|л|ли)|был[оа]\s*(сегодня|вчера|$)|произошло)|итог/.test(t);
   const wantsTodo = wantsAll || /(что|чего|кому).*(надо|нужно|делать|осталось сделать)|задач|дела на|план на|список дел/.test(t);
   const wantsRemind = wantsAll || (!setsTask && /(как|есть|покаж|список|мои|сколько)\S*\s.*напоминани|о чем.*напомн|^напоминания/.test(t));
-  return { wantsAll, wantsDone, wantsTodo, wantsRemind };
+  const wantsErrors = /(ошибк|неправильн|что не так|не ?заполнен)/.test(t) && !/исправ/.test(t);
+  return { wantsAll, wantsDone, wantsTodo, wantsRemind, wantsErrors };
 }
+const ERRORS = ['below-cost', 'missing', 'dearer', 'unknown-client', 'same-code', 'same-product', 'paid-mismatch', 'delivered-mismatch'];
 /** The report of the day is counted here, exactly, also when the AI is connected. */
-export const asksForDay = (text: string) => { const w = dayWish(low(text).trim()); return w.wantsDone || w.wantsTodo || w.wantsRemind; };
+export const asksForDay = (text: string) => {
+  const t = low(text).trim(), w = dayWish(t);
+  return !/совет|рекоменд|подскаж|предлож/.test(t) && (w.wantsDone || w.wantsTodo || w.wantsRemind || w.wantsErrors);
+};
 
 export async function think(text: string, history: ChatLine[], b: BrainData, now = new Date()): Promise<DogReply> {
   // An answer to his question («Какой бренд?» → «тайхо») completes the task before it.
@@ -182,13 +187,14 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
 
   /* The day: what was done, what to do, what to be reminded of */
   const back = /позавчера/.test(t) ? 2 : /вчера/.test(t) ? 1 : 0, dayName = ['Сегодня', 'Вчера', 'Позавчера'][back];
-  const { wantsAll, wantsDone, wantsTodo, wantsRemind } = dayWish(t);
-  if (wantsDone || wantsTodo || wantsRemind) {
+  const { wantsDone, wantsTodo, wantsRemind, wantsErrors } = dayWish(t);
+  if (wantsDone || wantsTodo || wantsRemind || wantsErrors) {
     const r = dayReport(data, now, back), mine = <T extends { client: string }>(l: T[]) => (code ? l.filter(x => same(x.client, code)) : l);
     const rows = (l: DayRow[]): Row[] => l.map(x => { const [, what, sum] = x.text.match(/^(.*?)(?:: ([\d\s\u00a0.,]+ [A-Z]{3}))?$/) ?? ['', x.text, '']; return [x.client, sum, what]; });
     const out: string[] = [];
     if (wantsDone) { const l = mine(r.done); out.push(l.length ? column(`${dayName} сделано: ${l.length}`, rows(l), 15) : `${dayName} ничего не отмечено.`); }
     if (wantsTodo) { const l = mine(todoOf(b.findings)); out.push(l.length ? column(`Надо сделать: ${l.length}`, l.map(f => { const [, what, sum] = f.text.match(/^(.*?)(?:: ([\d\s\u00a0.,]+ [A-Z]{3}))?$/) ?? ['', f.text, '']; return [f.client, sum, what, f.todo]; }), 10) : 'Срочных дел нет.'); }
+    if (wantsErrors) { const l = mine(b.findings.filter(f => ERRORS.includes(f.id.split(':')[0]))); out.push(l.length ? column(`Ошибки: ${l.length}`, l.map(f => [f.client, '', f.text, f.todo]), 15) : 'Ошибок не нашёл.'); }
     if (wantsRemind) { const l = mine(r.remind); out.push(l.length ? column(`Напоминания: ${l.length}`, rows(l)) : 'Напоминаний на ближайшие 7 дней нет.'); }
     return say(out.join('\n'));
   }
@@ -206,6 +212,14 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
     if (!brand) return say(ASK.brand);
     const price = Number((wordsToNumbers(cut(/цен[аоуы]\S*\s*/, /бренд|описани|[;]/)).match(/\d+(?:[.,]\d+)?/)?.[0] ?? '0').replace(',', '.'));
     return say(`Создам артикул ${article}, бренд ${brand}. Сделать?`, { article, brand, price, currency: currency(t), description: cut(/описани\S*\s*/, /цен[аоуы]|бренд|страна|[;]/).toUpperCase(), uom: /комплект|набор|сет\b|set/.test(t) ? 'SET' : 'PCS' });
+  }
+  if (/(отмет|пометь|поставь|запиши|проставь)/.test(t) && /(оплат|оплач|достав)/.test(t) && !/напомн|не ?(оплач|достав)/.test(t)) {
+    if (!code) return say(ASK.client);
+    const field = /достав/.test(t) ? 'delivered' as const : 'paid' as const, done = field === 'paid' ? 'оплачен' : 'доставлен';
+    const list = ofClient.filter(o => o.confirmed && !o[field]);
+    if (!list.length) return say(`У клиента ${code} нет подтверждённых заказов, которые ещё не отмечены.`);
+    return say(list.length > 1 ? `У клиента ${code} таких заказов ${list.length}, выберите.` : `Отмечу: заказ ${code} ${done}. Сделать?`,
+      ...list.slice(0, 5).map(o => ({ type: field === 'paid' ? 'mark_paid' as const : 'mark_delivered' as const, id: o.id, client: o.client_code, confirmed: true, text: `заказ ${past(o.confirmed_at ?? o.created_at)}, ${num(o.total_amount ?? 0)} ${o.currency}` })));
   }
   if (/напомни|напоминани/.test(t) && !/(какие|покаж|список|сколько)/.test(t)) {
     if (!code) return say(ASK.client);
@@ -252,7 +266,7 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
 
   const confirmed = data.orders.filter(o => o.confirmed);
   const debts = (list: typeof data.orders) => { const m: Sum = new Map(); list.filter(o => o.confirmed).forEach(o => add(m, o.currency, invoiceDue(o))); return m; };
-  if (/долг|долж[ен]|задолж|не ?оплат|неоплач|не ?заплат|остал\S* (за|о)?плат/.test(t)) {
+  if (/долг|долж[ен]|задолж|не ?опла[тч]|не ?заплат|остал\S* (за|о)?плат/.test(t)) {
     if (code) {
       const owe = ofClient.filter(o => o.confirmed && invoiceDue(o) > 0.004);
       return say(owe.length ? column(`${code} должен ${sums(debts(ofClient))}`, owe.map(o => [`Заказ ${past(o.confirmed_at ?? o.created_at)}`, `${num(invoiceDue(o))} ${o.currency}`, o.delivered ? 'доставлен' : 'ещё не доставлен'])) : `Клиент ${code} ничего не должен.`);

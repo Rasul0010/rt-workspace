@@ -13,7 +13,9 @@ type Card = DogAction & { state: 'new' | 'busy' | 'done' | 'error'; note: string
 type Line = ChatLine & { cards?: Card[] };
 const YES = /^(?:ну\s+)?(?:да|ага|сделай|делай|давай|хорошо|ок|окей|подтверждаю|верно|правильно)(?:[\s,.!]+(?:да|сделай|делай|давай|хорошо|верно|вс[её]|пожалуйста|джордж\S*))*[\s.!]*$/i;
 const NO = /^(?:нет|не надо|не нужно|отмена|отмени)(?:[\s,.!]+(?:не надо|не нужно|спасибо|джордж\S*))*[\s.!]*$/i;
-const BYE = /^(?:вс[её][\s,]+)?(?:стоп|хватит|спасибо|пока|замолчи)(?:[\s,.!]+(?:спасибо|пока|джордж\S*|вс[её]))*[\s.!]*$/i;
+// «Стоп» = be silent and listen; words after it are the next task.
+const STOP = /^(?:джордж\S*[\s,]+)?(?:(?:стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи)(?![а-яё])[\s,.!]*)+/i;
+const BYE = /^(?:вс[её][\s,]+)?(?:спасибо|пока|до свидания|свободен)(?:[\s,.!]+(?:спасибо|пока|джордж\S*|вс[её]))*[\s.!]*$/i;
 
 interface Props {
   owner: string;
@@ -21,15 +23,20 @@ interface Props {
   onSay: (text: string, done?: () => void) => void;
   /** say aloud on a tap, also when the voice is off */
   onRead: (text: string) => void;
-  onHush: () => void;
+  /** silent; true: the microphone was just closed and needs a moment */
+  onHush: () => boolean;
+  /** he is speaking now */
+  talking: boolean;
+  /** he listens to a task or thinks */
+  onBusy: (on: boolean) => void;
   onOpen: (t: NonNullable<Target>) => void;
   /** shows a section; false = not now, something unfinished is open there (force: go anyway) */
   onGo: (p: Place, force?: boolean) => boolean;
   /** opens without closing the talk; false = as above */
   onShow: (t: NonNullable<Target>) => boolean;
-  onTalk: () => void;
-  /** the name was said: n grows, text is what followed the name */
-  called: { n: number; text: string };
+  onTalk: (spoken: boolean) => void;
+  /** the name was said, or «стоп» while he spoke: n grows, text is what followed */
+  called: { n: number; text: string; stop: boolean };
 }
 
 /** One thing under another: heading, then rows with the client on the left and the sum on the right. */
@@ -60,7 +67,7 @@ export default function DogTalk(props: Props) {
   const onOpen: Props['onOpen'] = t => now.current.onOpen(t);
   const onGo: Props['onGo'] = (p, force) => now.current.onGo(p, force);
   const onShow: Props['onShow'] = t => now.current.onShow(t);
-  const onTalk = () => now.current.onTalk();
+  const onTalk = (spoken: boolean) => now.current.onTalk(spoken);
   const [lines, setLinesState] = useState<Line[]>([]);
   const all = useRef<Line[]>([]);
   const setLines = (f: (l: Line[]) => Line[]) => { all.current = f(all.current); setLinesState(all.current); };
@@ -83,8 +90,11 @@ export default function DogTalk(props: Props) {
   useEffect(() => {
     if (!called.n) return;
     if (called.text) void send(called.text, true);
+    else if (called.stop) setTimeout(() => listen(true), 250);
     else { setLines(l => [...l, { role: 'assistant', text: 'Я тут!' }]); onSay('Я тут!', () => listen(true)); }
   }, [called.n]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { now.current.onBusy(listening || busy); }, [listening, busy]);
 
   function drop() { mic.current?.abort(); mic.current = null; setListening(false); }
   const answer = (t: string, spoken: boolean) => onSay(t, spoken ? () => listen(true) : undefined);
@@ -92,7 +102,7 @@ export default function DogTalk(props: Props) {
   /** auto: he listens by himself after his answer; silence then just ends the talk. */
   function listen(auto = false) {
     if (!canHear || !alive.current || mic.current || working.current || document.visibilityState === 'hidden') return;
-    onHush();
+    if (onHush()) { setTimeout(() => listen(auto), 250); return; }
     setNote('');
     try {
       mic.current = hearOnce(setText, (heard, error) => {
@@ -107,15 +117,21 @@ export default function DogTalk(props: Props) {
   }
 
   async function send(value: string, spoken = false) {
-    const task = value.trim().slice(0, 2000);
+    let task = value.trim().slice(0, 2000);
     if (!task || working.current) return;
+    if (STOP.test(task)) {
+      onHush();
+      task = task.replace(STOP, '').trim();
+      if (!task) { setText(''); if (spoken) setTimeout(() => listen(true), 250); return; } // the cards stay: «да» still works
+    }
     const history = all.current.map(({ role, text }) => ({ role, text }));
     const lastLine = all.current.length - 1;
     const waiting = (all.current[lastLine]?.cards ?? []).flatMap((c, i) => (c.state === 'new' ? [i] : []));
     setLines(l => [...l, { role: 'user', text: task }]);
     setText(''); setNote('');
-    onTalk();
+    onTalk(spoken);
     const reply = (t: string) => setLines(l => [...l, { role: 'assistant', text: t }]);
+    if (waiting.length > 1 && YES.test(task) && /выберите|на какой/i.test(all.current[lastLine].text)) { reply('Нажмите нужный.'); answer('Нажмите нужный.', spoken); return; }
     if (waiting.length && YES.test(task)) {
       const said: string[] = [];
       for (const i of waiting) said.push(await act(lastLine, i, false));
@@ -195,8 +211,8 @@ export default function DogTalk(props: Props) {
       <form onSubmit={e => { e.preventDefault(); void send(text); }} className="flex shrink-0 items-center gap-1.5 p-2.5">
         <input value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); }} maxLength={2000} aria-label="Задание для Джорджика"
           placeholder={listening ? 'Слушаю…' : 'Скажите или напишите'} className="h-10 min-w-0 flex-1 rounded-full bg-zinc-100 px-4 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[13.5px]" />
-        {canHear && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : 'Сказать голосом'}
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>{listening ? <Square size={14} /> : <Mic size={17} />}</button>}
+        {canHear && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>{listening ? <Square size={14} /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
         <button type="submit" disabled={busy || listening || !text.trim()} title="Отправить" aria-label="Отправить" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} /></button>
       </form>
     </div>

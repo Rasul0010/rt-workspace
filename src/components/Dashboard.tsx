@@ -193,6 +193,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   }, []);
   function dogGo(p: Place, force = false): boolean {
     if (typed.current && !force) return false;
+    if (p.section === 'order') { openFinding({ type: 'order', id: p.focus, confirmed: p.confirmed }); return true; }
     if (p.focus && p.section !== 'clients') requestFocus(p.section === 'products' ? 'product' : 'request', p.focus);
     setShowSettings(false);
     if (p.section === tab) setRefreshKey(k => k + 1);

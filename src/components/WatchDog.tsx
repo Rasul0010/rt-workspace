@@ -10,7 +10,7 @@ import { loadWatchData } from '../lib/watchdata';
 import { dayReport, type DayReport } from '../lib/dayReport';
 import { sayCodes } from '../lib/clientCodes';
 import { phrasesOf } from '../lib/dogText';
-import { canHear, waitForName } from '../lib/dogEars';
+import { afterName, afterStop, canHear, waitForName } from '../lib/dogEars';
 
 // Джорджик, the watch dog: walks along the bottom of the site, checks orders, requests, clients, products and
 // the site itself, and on click shows a short report by client code and tells it aloud.
@@ -88,17 +88,22 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
   const running = useRef(false);
   const last = useRef(0);
 
-  const hush = useCallback(() => { stopSpeaking(); setTalking(false); setReading(null); }, []);
+  const ear = useRef<(() => void) | null>(null); // waits for the name or for «стоп»; one microphone at a time
+  const saying = useRef('');
+  const closeEar = useCallback(() => { const on = !!ear.current; ear.current?.(); ear.current = null; return on; }, []);
+  /** true: the microphone was just closed and needs a moment before it opens again */
+  const hush = useCallback(() => { stopSpeaking(); setTalking(false); setReading(null); return closeEar(); }, [closeEar]);
   const say = useCallback((phrases: Phrase[], quietFail = false, done?: () => void) => {
     setVoiceNote('');
     setReading(null);
+    saying.current = phrases.map(p => p.text).join(' ');
     speak(phrases, p => { setTalking(true); setReading(p.id ?? null); }, failedToSpeak => {
       setTalking(false);
       setReading(null);
-      done?.();
+      if (closeEar() && done) setTimeout(done, 250); else done?.();
       if (failedToSpeak && !(quietFail && russianVoice())) setVoiceNote(russianVoice() ? 'Голос здесь не прозвучал. Нажмите «Озвучить» или откройте сайт в Safari или Chrome' : 'На этом устройстве нет русского голоса');
     });
-  }, []);
+  }, [closeEar]);
   useEffect(() => {
     if (canSpeak()) speechSynthesis.getVoices(); // the list loads in the background
     const quiet = () => { if (document.visibilityState === 'hidden') hush(); };
@@ -112,7 +117,9 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
   const [deaf, setDeaf] = useState(false); // the microphone is closed here: say so once
   useEffect(() => { if (!deaf) return; const t = setTimeout(() => setDeaf(false), 12000); return () => clearTimeout(t); }, [deaf]);
   const [brief, setBrief] = useState(false); // during a talk the report folds, so the section is seen
-  const [called, setCalled] = useState({ n: 0, text: '' });
+  const [called, setCalled] = useState({ n: 0, text: '', stop: false });
+  const [talkBusy, setTalkBusy] = useState(false); // he listens to a task or thinks
+  const [byVoice, setByVoice] = useState(false); // the user speaks to him: «стоп» works too
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   useEffect(() => {
     const f = () => setVisible(document.visibilityState === 'visible');
@@ -120,9 +127,17 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
     return () => document.removeEventListener('visibilitychange', f);
   }, []);
   useEffect(() => {
-    if (!byName || open || !visible) return;
-    return waitForName(text => { setCalled(c => ({ n: c.n + 1, text })); setBrief(true); setOpen(true); }, () => { setByName(false); setDeaf(true); });
-  }, [byName, open, visible]);
+    // Speaking: «стоп» makes him silent and he listens. A phone cannot listen and speak at once: there is the button.
+    const stops = open && talking;
+    if (!visible || (stops ? !(byName || byVoice) || !canHear || !matchMedia('(pointer: fine)').matches : !byName || (open && talkBusy))) return;
+    ear.current = waitForName(text => {
+      if (stops) hush();
+      setCalled(c => ({ n: c.n + 1, text, stop: stops }));
+      if (!stops || text) setBrief(true);
+      setOpen(true);
+    }, () => { if (stops) return; setByName(false); setDeaf(true); }, stops ? t => afterStop(t, saying.current) : afterName, stops ? stopSpeaking : undefined);
+    return () => { closeEar(); };
+  }, [byName, byVoice, open, visible, talking, talkBusy, hush, closeEar]);
   function toggleName() { const on = !byName; setByName(on); setDeaf(false); write(NAME_KEY, on); }
 
   const check = useCallback(async () => {
@@ -185,7 +200,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
     if (voice) say([{ text: 'Гав! Сейчас всё проверю.' }]);
     void check();
   }
-  function close() { tellAfter.current = false; setOpen(false); setBrief(false); setCalled(c => ({ ...c, n: 0 })); hush(); }
+  function close() { tellAfter.current = false; setOpen(false); setBrief(false); setCalled(c => ({ ...c, n: 0 })); setTalkBusy(false); setByVoice(false); hush(); }
   function toggleVoice() {
     const on = !voice;
     setVoice(on); write(VOICE_KEY, on);
@@ -330,7 +345,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
               </p>
             </div>
           )}
-          <DogTalk owner={owner} onGo={onGo} onShow={onShow} onTalk={() => setBrief(true)} onHush={hush} called={called} onSay={(t, done) => { if (voice) say(aloud(t), false, done); else done?.(); }} onRead={t => say(aloud(t))} onOpen={t => { close(); onOpen(t); }} />
+          <DogTalk owner={owner} onGo={onGo} onShow={onShow} onTalk={spoken => { setBrief(true); if (spoken) setByVoice(true); }} talking={talking} onBusy={setTalkBusy} onHush={hush} called={called} onSay={(t, done) => { if (voice) say(aloud(t), false, done); else done?.(); }} onRead={t => say(aloud(t))} onOpen={t => { close(); onOpen(t); }} />
         </div>
       )}
     </>
