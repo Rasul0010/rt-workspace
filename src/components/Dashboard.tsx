@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib/openProforma';
 import type { DeviceMode } from '../App';
 import NotificationBell from './NotificationBell';
+import type { Target } from '../lib/watchdog';
 import { requestFocus, takeOpenFromUrl, parseOpen, type FocusKind } from '../lib/focus';
 import type { Role } from './LoginPage';
 
@@ -18,6 +19,7 @@ const DeliveryPage = lazy(() => import('./DeliveryPage'));
 const AccountantPage = lazy(() => import('./AccountantPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 const ClientsPage = lazy(() => import('./ClientsPage'));
+const WatchDog = lazy(() => import('./WatchDog'));
 type StaffRole = Exclude<Role, 'supplier'>;
 
 type Tab = 'accountant' | 'clients' | 'products' | 'orders' | 'smeta' | 'invoice' | 'delivery' | 'requests';
@@ -169,6 +171,16 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     if (t === tab) setRefreshKey(k => k + 1); // remount → the page reads the target
     else navigate(t);
   }
+  // A finding of the watch dog → that order / request.
+  function openFinding(t: NonNullable<Target>) {
+    if (t.type === 'request') { openTarget('request', t.id); return; }
+    requestOpenProforma(t.id);
+    setShowSettings(false);
+    const next: Tab = t.confirmed ? 'invoice' : 'smeta';
+    if (next === tab) setRefreshKey(k => k + 1);
+    else navigate(next);
+  }
+  const dog = role === 'admin' && <Suspense fallback={null}><WatchDog owner={owner} onOpen={openFinding} /></Suspense>;
   const openRef = useRef(openTarget);
   openRef.current = openTarget;
   useEffect(() => {
@@ -250,6 +262,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
         setShowSettings={setShowSettings}
         tabs={tabs}
       />
+      {dog}
       {showPasswordModal && <PasswordModal
         value={passwordInput} error={passwordError} inputRef={passwordRef}
         onChange={v => { setPasswordInput(v); setPasswordError(false); }}
@@ -267,6 +280,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
       setShowSettings={setShowSettings}
       tabs={tabs}
     />
+    {dog}
     {showPasswordModal && <PasswordModal
       value={passwordInput} error={passwordError} inputRef={passwordRef}
       onChange={v => { setPasswordInput(v); setPasswordError(false); }}

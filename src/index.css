@@ -176,3 +176,18 @@ main > * > * { animation: rt-page 0.32s var(--ease-out); }
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
 }
 @keyframes rt-shake { 0%,100% { translate: 0 } 20%,60% { translate: -8px 0 } 40%,80% { translate: 8px 0 } }
+
+/* Watch dog (WatchDog.tsx) */
+.rt-dog-walk { animation: rt-dog-walk 4s ease-in-out infinite; }
+.rt-dog-walk-right { animation: rt-dog-walk-right 4s ease-in-out infinite; }
+.rt-dog-leg-a { animation: rt-dog-leg 0.4s ease-in-out infinite alternate; }
+.rt-dog-leg-b { animation: rt-dog-leg 0.4s ease-in-out infinite alternate-reverse; }
+.rt-dog-head { animation: rt-dog-head 0.4s ease-in-out infinite alternate; }
+.rt-dog-tail { animation: rt-dog-tail 0.45s ease-in-out infinite alternate; }
+.rt-dog-eye { animation: rt-dog-eye 5s linear infinite; }
+@keyframes rt-dog-walk { 0% { transform: translateX(0); } 48% { transform: translateX(-150px); } 52% { transform: translateX(-150px) scaleX(-1); } 96% { transform: translateX(0) scaleX(-1); } 100% { transform: translateX(0); } }
+@keyframes rt-dog-walk-right { 0% { transform: translateX(0) scaleX(-1); } 48% { transform: translateX(150px) scaleX(-1); } 52% { transform: translateX(150px); } 100% { transform: translateX(0); } }
+@keyframes rt-dog-leg { from { transform: rotate(-20deg); } to { transform: rotate(20deg); } }
+@keyframes rt-dog-head { from { transform: translateY(0); } to { transform: translateY(2px); } }
+@keyframes rt-dog-tail { from { transform: rotate(-9deg); } to { transform: rotate(13deg); } }
+@keyframes rt-dog-eye { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
