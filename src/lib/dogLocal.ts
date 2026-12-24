@@ -1,0 +1,35 @@
+import { supabase } from './supabase';
+import { inspect, type WatchData } from './watchdog';
+import { loadWatchData } from './watchdata';
+import { think, type FoundProduct } from './dogBrain';
+import type { ChatLine, DogReply } from './dogActions';
+
+// Answers without the AI: reads the site's rows under the user's own login and asks dogBrain.
+
+let kept: { owner: string; at: number; data: Promise<WatchData> } | null = null;
+/** After a change the next answer reads the rows again. */
+export const forgetRows = () => { kept = null; };
+function rows(owner: string): Promise<WatchData> {
+  if (!kept || kept.owner !== owner || Date.now() - kept.at > 60000) {
+    const data = loadWatchData(supabase, owner);
+    data.catch(forgetRows);
+    kept = { owner, at: Date.now(), data };
+  }
+  return kept.data;
+}
+
+/** «R457A-050» → %R%457%A%0%50%: finds the article however its dashes and dots are written. */
+const pattern = (article: string) => `%${(article.replace(/0(\d\d)$/, '0 $1').match(/[A-Z]+|\d+/gi) ?? []).join('%')}%`;
+async function findProducts(article: string): Promise<FoundProduct[]> {
+  const { data, error } = await supabase.from('products').select('id, article, brand, description, price_aed, price_usd, price_tjs').ilike('article', pattern(article)).order('article').limit(1000);
+  if (error) throw error;
+  return (data ?? []) as FoundProduct[];
+}
+
+export async function askLocal(text: string, history: ChatLine[], owner: string): Promise<DogReply> {
+  try {
+    const count = /сколько.*(товар|артикул)/i.test(text) ? supabase.from('products').select('id', { count: 'exact', head: true }) : null;
+    const [data, total] = await Promise.all([rows(owner), count]);
+    return await think(text, history, { data, findings: inspect(data), productsTotal: total?.count ?? null, findProducts });
+  } catch { throw new Error('Не удалось прочитать данные. Проверьте интернет'); }
+}

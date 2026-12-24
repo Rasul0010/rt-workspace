@@ -105,7 +105,7 @@ export default function DogTalk(props: Props) {
     working.current = true; setBusy(true);
     let said = '';
     try {
-      const r = await askDog(task, history);
+      const r = await askDog(task, history, owner);
       setLines(l => [...l, { role: 'assistant', text: r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
       said = r.reply;
       // He goes to the section by himself; changes wait for «Сделать».

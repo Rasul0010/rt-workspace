@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import type { Target } from './watchdog';
+import { askLocal, forgetRows } from './dogLocal';
 
 // Tasks given to the dog by voice or text. The AI (supabase/functions/dog, action «ask») only
 // proposes them; the site does them here, under the user's own login, after «Сделать».
@@ -20,11 +21,15 @@ const PRICE = { AED: 'price_aed', USD: 'price_usd', TJS: 'price_tjs' } as const;
 const dm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
-export async function askDog(text: string, history: ChatLine[]): Promise<DogReply> {
+let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
+/** The AI answers; without it Джорджик answers with his own head (dogBrain). */
+export async function askDog(text: string, history: ChatLine[], owner: string): Promise<DogReply> {
+  if (Date.now() < noAiUntil) return askLocal(text, history, owner);
   const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6) } });
   if (error) {
     const body = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
-    throw new Error(body?.error === 'no key' ? 'ИИ ещё не подключён' : 'ИИ не ответил. Попробуйте ещё раз');
+    if (body?.error === 'no key') noAiUntil = Date.now() + 5 * 60000;
+    return askLocal(text, history, owner);
   }
   return data as DogReply;
 }
@@ -63,6 +68,7 @@ function check(error: unknown) { if (error) throw new Error('Не сохрани
 
 /** Does the task; returns what to say and where the result is. Throws with a text for the user. */
 export async function perform(a: DogAction, owner: string): Promise<{ said: string; place: Place | null }> {
+  forgetRows();
   if (a.type === 'create_product') {
     const article = a.article.trim(), brand = a.brand.trim();
     if (!article || !brand) throw new Error('Нужны артикул и бренд');
