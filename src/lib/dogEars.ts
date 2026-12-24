@@ -24,30 +24,40 @@ export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, err
   return { stop: () => r.stop(), abort: () => { dropped = true; r.abort(); } };
 }
 
-const NAME = /(?:^|[^\p{L}])(?:д?жорд?ж\p{L}*|george|georgie?)(?![\p{L}])/iu;
+// Speech recognition often writes the name as «джойстик», «жоржик», «джорчик».
+const NAME = /(?:^|[^\p{L}])(?:д?жо[рй]\p{L}*|[дтч][жшч]?ор[дт]?[жшч]ик\p{L}*|george|georgie?|joystick)(?![\p{L}])/iu;
 /** Text after the name «Джорджик», or null when the name was not said. */
 export function afterName(t: string): string | null {
   const m = NAME.exec(t);
   return m ? t.slice(m.index + m[0].length).replace(/^[\s,.!?]+/, '').trim() : null;
 }
 
-/** Waits for the name until stopped. onRefused: no access to the microphone. */
+/** Waits for the name until stopped. onRefused: the microphone or the recognition does not work here. */
 export function waitForName(onName: (rest: string) => void, onRefused: () => void): () => void {
-  let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, started = 0, quick = 0;
+  let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, started = 0, quick = 0, broken = 0;
+  let settle: ReturnType<typeof setTimeout> | undefined; // the name was heard, the phrase may go on
   let r: Recognition | null = null;
-  const stop = () => { stopped = true; clearTimeout(timer); r?.abort(); };
+  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(settle); r?.abort(); };
   const run = () => {
     if (stopped) return;
     r = new Speech!();
-    r.lang = 'ru-RU'; r.interimResults = false; r.continuous = true;
+    r.lang = 'ru-RU'; r.interimResults = true; r.continuous = true;
     r.onresult = e => {
       if (stopped) return;
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        const rest = e.results[i].isFinal ? afterName(e.results[i][0].transcript) : null;
-        if (rest !== null) { stop(); onName(rest); return; }
+        broken = 0;
+        const rest = afterName(e.results[i][0].transcript);
+        if (rest === null) continue;
+        clearTimeout(settle);
+        const go = () => { stop(); onName(rest); };
+        if (e.results[i].isFinal) { go(); return; }
+        settle = setTimeout(go, 1200);
       }
     };
-    r.onerror = e => { if (!stopped && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) { stop(); onRefused(); } };
+    r.onerror = e => {
+      if (stopped || e.error === 'no-speech' || e.error === 'aborted') return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || ++broken >= 3) { stop(); onRefused(); }
+    };
     // The browser stops listening by itself after a while: start again, slower if it stops at once.
     r.onend = () => { if (stopped) return; quick = Date.now() - started < 2000 ? quick + 1 : 0; timer = setTimeout(run, Math.min(30000, 300 * 2 ** quick)); };
     started = Date.now();

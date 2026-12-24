@@ -1,5 +1,6 @@
 -- RT Workspace: daily walk of the watch dog (Edge Function «dog»). Adds only new things,
--- changes nothing that exists. Safe to run more than once. Deploy the function first.
+-- changes nothing that exists. Safe to run more than once. Deploy the function first, and run
+-- push-notifications.sql before it.
 
 create table if not exists public.dog_reports (
   day date primary key,                 -- Dubai day
@@ -31,14 +32,12 @@ $$;
 revoke all on function public.dog_claim() from public, anon, authenticated;
 grant execute on function public.dog_claim() to service_role;
 
--- Every day at 8:45 Dubai (04:45 UTC), and once more at 9:15 if the first try gave no advice
-select cron.schedule('rt-dog', '45 4 * * *', $job$
+-- Every day at 8:45 Dubai (04:45 UTC), and once more at 9:15 if the first try gave no advice.
+-- The public key of the site is taken from the job «rt-push» (push-notifications.sql).
+select cron.schedule(j.name, j.at, replace($job$
   select net.http_post(url := 'https://oehpxwvwqahdyejztkna.supabase.co/functions/v1/dog',
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer __ANON_KEY__'), body := '{"action":"run"}'::jsonb)
-$job$);
-select cron.schedule('rt-dog-again', '15 5 * * *', $job$
-  select net.http_post(url := 'https://oehpxwvwqahdyejztkna.supabase.co/functions/v1/dog',
-    headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer __ANON_KEY__'), body := '{"action":"run"}'::jsonb)
-$job$);
+$job$, '__ANON_KEY__', (select substring(command from 'Bearer ([^'']+)') from cron.job where jobname = 'rt-push')))
+from (values ('rt-dog', '45 4 * * *'), ('rt-dog-again', '15 5 * * *')) j(name, at);
 
 select 'Watch dog ready' as status;

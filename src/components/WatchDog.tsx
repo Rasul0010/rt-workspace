@@ -107,6 +107,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
 
   // «Джорджик!» → «Я тут!» and he listens; words after the name are the task at once.
   const [byName, setByName] = useState<boolean>(() => canHear && read(NAME_KEY, matchMedia('(pointer: fine)').matches)) // a phone: only after a tap on the ear;
+  const [deaf, setDeaf] = useState(false); // the microphone is closed here: say so once
+  useEffect(() => { if (!deaf) return; const t = setTimeout(() => setDeaf(false), 12000); return () => clearTimeout(t); }, [deaf]);
   const [brief, setBrief] = useState(false); // during a talk the report folds, so the section is seen
   const [called, setCalled] = useState({ n: 0, text: '' });
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
@@ -117,9 +119,9 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
   }, []);
   useEffect(() => {
     if (!byName || open || !visible) return;
-    return waitForName(text => { setCalled(c => ({ n: c.n + 1, text })); setBrief(true); setOpen(true); }, () => setByName(false));
+    return waitForName(text => { setCalled(c => ({ n: c.n + 1, text })); setBrief(true); setOpen(true); }, () => { setByName(false); setDeaf(true); });
   }, [byName, open, visible]);
-  function toggleName() { const on = !byName; setByName(on); write(NAME_KEY, on); }
+  function toggleName() { const on = !byName; setByName(on); setDeaf(false); write(NAME_KEY, on); }
 
   const check = useCallback(async () => {
     if (running.current) return;
@@ -202,6 +204,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
 
   return (
     <>
+      {!open && deaf && <button type="button" onClick={() => setDeaf(false)} style={{ right: at.right, bottom: at.bottom + 94 }} className="fixed z-[35] w-[210px] rounded-2xl border border-black/[0.08] bg-white px-3 py-2 text-left text-[12.5px] text-zinc-700 shadow-[0_8px_24px_rgb(0_0_0_/_0.12)]">Не слышу вас: микрофон здесь закрыт. Откройте сайт в Chrome и разрешите микрофон</button>}
       {!open && <button
         type="button"
         aria-label={`Джорджик: отчёт${count ? `, замечаний ${count}` : ''}`}

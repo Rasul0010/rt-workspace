@@ -60,7 +60,7 @@ export default function DogTalk(props: Props) {
   useEffect(() => {
     if (!called.n) return;
     if (called.text) void send(called.text, true);
-    else onSay('Я тут!', () => listen(true));
+    else { setLines(l => [...l, { role: 'assistant', text: 'Я тут!' }]); onSay('Я тут!', () => listen(true)); }
   }, [called.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function drop() { mic.current?.abort(); mic.current = null; setListening(false); }
