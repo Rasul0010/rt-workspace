@@ -97,6 +97,9 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  function askDelete(p: Product) { setDeleteError(''); setDeleteTarget(p); }
   const [justCreatedId, setJustCreatedId] = useState<string | null>(null);
   const [justCreatedForm, setJustCreatedForm] = useState<NewProduct | null>(null);
   const [originFilter, setOriginFilter] = useState('');
@@ -191,19 +194,19 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
         return;
       }
       if (e.key === 'Escape') {
-        if (deleteTarget) { setDeleteTarget(null); return; }
+        if (deleteTarget) { if (!deleting) setDeleteTarget(null); return; }
         if (bulk) { if (!bulkBusy) setBulk(null); return; }
         if (imp) { if (imp.stage !== 'busy') setImp(null); return; }
         if (showForm) { closeForm(); }
       }
-      if (e.key === 'Enter' && showForm && !(e.target as HTMLElement).matches('textarea, select, button')) {
+      if (e.key === 'Enter' && showForm && !deleteTarget && !(e.target as HTMLElement).matches('textarea, select, button')) {
         e.preventDefault();
         saveProductRef.current();
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showForm, deleteTarget, bulk, bulkBusy, imp]);
+  }, [showForm, deleteTarget, deleting, bulk, bulkBusy, imp]);
 
   async function fetchProducts() {
     const id = ++requestId.current;
@@ -323,7 +326,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
     setBulkBusy(false);
     setBulk(null);
     setPicked(new Set());
-    if (failed) alert(`Не удалось изменить ${failed} из ${ids.length} товаров. Попробуйте ещё раз.`);
+    if (failed) alert(`Не удалось ${bulk === 'delete' ? 'удалить' : 'изменить'} ${failed} из ${ids.length} товаров. Попробуйте ещё раз.`);
   }
 
   async function exportExcel() {
@@ -405,9 +408,19 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
   }
 
   async function deleteProduct(id: string) {
-    await supabase.from('products').delete().eq('id', id);
+    setDeleting(true);
+    setDeleteError('');
+    // .select() returns the deleted row: none back means nothing was deleted (e.g. signed out)
+    const { data, error } = await supabase.from('products').delete().eq('id', id).select('id');
+    if (error || !data?.length) {
+      setDeleteError(error ? 'Не удалось удалить: ' + error.message : 'Товар не удалён. Обновите страницу и войдите заново.');
+      setDeleting(false);
+      return;
+    }
     await refreshAll();
+    setDeleting(false);
     setDeleteTarget(null);
+    setPicked(prev => { const next = new Set(prev); next.delete(id); return next; });
     if (selected?.id === id) closeForm();
     if (justCreatedId === id) {
       setJustCreatedId(null);
@@ -681,7 +694,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
                       </span>
                       <button onClick={e => duplicateProduct(p, e)} aria-label="Дублировать" className="p-1.5 rounded-lg text-slate-400 active:bg-slate-200"><Copy size={14} /></button>
                       {!hideDelete && (
-                        <button onClick={e => { e.stopPropagation(); setDeleteTarget(p); }} aria-label="Удалить" className="p-1.5 rounded-lg text-slate-400 active:bg-rose-100 active:text-rose-500"><Trash2 size={14} /></button>
+                        <button onClick={e => { e.stopPropagation(); askDelete(p); }} aria-label="Удалить" className="p-1.5 rounded-lg text-slate-400 active:bg-rose-100 active:text-rose-500"><Trash2 size={14} /></button>
                       )}
                     </div>
                     <span className="col-span-2 md:col-span-1 text-xs text-slate-500 truncate" title={p.description}>
@@ -718,7 +731,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
                       <button onClick={e => duplicateProduct(p, e)} title="Дублировать"
                         className="p-1 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-white transition-all"><Copy size={14} /></button>
                       {!hideDelete && (
-                        <button onClick={e => { e.stopPropagation(); setDeleteTarget(p); }} title="Удалить"
+                        <button onClick={e => { e.stopPropagation(); askDelete(p); }} title="Удалить"
                           className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-white transition-all"><Trash2 size={14} /></button>
                       )}
                     </div>
@@ -766,7 +779,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
                 className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-60">Отмена</button>
               <button onClick={() => void applyBulk(pickedRows)} disabled={bulkBusy || (bulk !== 'delete' && !bulkValue.trim())}
                 className={`flex-1 py-2.5 rounded-xl text-sm font-semibold text-white transition-colors disabled:opacity-50 ${bulk === 'delete' ? 'bg-rose-500 hover:bg-rose-600' : 'bg-slate-900 hover:bg-slate-800'}`}>
-                {bulkBusy ? 'Сохранение…' : bulk === 'delete' ? 'Удалить' : 'Применить'}
+                {bulk === 'delete' ? (bulkBusy ? 'Удаление…' : 'Удалить') : bulkBusy ? 'Сохранение…' : 'Применить'}
               </button>
             </div>
           </div>
@@ -1066,7 +1079,9 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
             </div>
 
             <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-200">
-              <span className="hidden sm:block text-[11px] text-slate-400">Enter — сохранить · Esc — закрыть</span>
+              {selected && !hideDelete
+                ? <button onClick={() => askDelete(selected)} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50"><Trash2 size={14} />Удалить</button>
+                : <span className="hidden sm:block text-[11px] text-slate-400">Enter — сохранить · Esc — закрыть</span>}
               <div className="flex gap-2 ml-auto">
                 <button onClick={closeForm} className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">Отмена</button>
                 <button onClick={saveProduct} disabled={saving}
@@ -1093,14 +1108,15 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
                 <p className="text-xs text-slate-500 mt-0.5">«{deleteTarget.article}» будет удалён без возможности восстановления.</p>
               </div>
             </div>
+            {deleteError && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-600">{deleteError}</p>}
             <div className="flex gap-2 mt-4">
-              <button onClick={() => setDeleteTarget(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
+              <button onClick={() => setDeleteTarget(null)} disabled={deleting}
+                className="disabled:opacity-60 flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
                 Отмена
               </button>
-              <button onClick={() => deleteProduct(deleteTarget.id)}
-                className="flex-1 py-2.5 rounded-xl bg-rose-500 text-sm font-semibold text-white hover:bg-rose-600 transition-colors">
-                Удалить
+              <button onClick={() => void deleteProduct(deleteTarget.id)} disabled={deleting}
+                className="disabled:opacity-60 flex-1 py-2.5 rounded-xl bg-rose-500 text-sm font-semibold text-white hover:bg-rose-600 transition-colors">
+                {deleting ? 'Удаление…' : 'Удалить'}
               </button>
             </div>
           </div>
