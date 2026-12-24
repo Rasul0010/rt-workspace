@@ -390,8 +390,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       qty: p.delivery_qty ?? '',
       deliverer: p.deliverer ?? '',
     });
-    setPaidDate(p.paid_at ? new Date(p.paid_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
-    setDeliveredDate(p.delivered_at ? new Date(p.delivered_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
+    setPaidDate(p.paid_at ? new Date(p.paid_at).toLocaleDateString('en-CA') : new Date().toISOString().slice(0, 10));
+    setDeliveredDate(p.delivered_at ? new Date(p.delivered_at).toLocaleDateString('en-CA') : new Date().toISOString().slice(0, 10));
     setShowPartForm(false);
     setEditingDeliveredDate(false);
     setEditingNumber(false);
@@ -1635,6 +1635,25 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     finally { container.remove(); }
   }
 
+  // ── Packing list values (PDF and Excel) ──
+  // Date: the «Доставлено» date entered in the order (older orders may have only delivery_date).
+  function packingDate(): string {
+    const d = (selected?.delivered && selected.delivered_at) || selected?.delivery_date;
+    return d ? fmtDate(d) : '—';
+  }
+  // Packages as typed, unit in capitals: «130 ctn» → «130 CTN»; a bare number means cartons.
+  function packingPackages(): string {
+    const q = delivery.qty.trim();
+    if (!q) return '—';
+    return /^\d+$/.test(q) ? `${q} CTN` : q.replace(/\b(ctns?|pcs|sets?)\b/gi, u => u.toUpperCase());
+  }
+  // Total quantity with its unit: «130 CTN», or «100 PCS + 5 SET» when units are mixed.
+  function packingTotal(): string {
+    const by = new Map<string, number>();
+    items.forEach(i => { const u = i.uom || 'PCS'; by.set(u, (by.get(u) ?? 0) + i.quantity); });
+    return [...by].map(([u, n]) => `${n} ${u}`).join(' + ') || '0';
+  }
+
   function exportPackingExcel() {
     if (!selected) return;
     try {
@@ -1725,10 +1744,10 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       aoa.push(row); rowH[r] = { hpt: 40 }; r++;
     }
     const details: [string, string, boolean][] = [
-      ['Мест / коробок · Packages', selected.delivery_qty || '—', true],
+      ['Мест / коробок · Packages', packingPackages(), true],
       ['Позиций · Line items', String(items.length), true],
-      ['Всего штук · Total QTY', String(totalQty), true],
-      ['Дата доставки · Delivery date', selected.delivery_date ? new Date(selected.delivery_date).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—', false],
+      ['Всего · Total QTY', packingTotal(), true],
+      ['Дата доставки · Delivery date', packingDate(), false],
       ['Тип доставки · Delivery type', selected.delivery_type || '—', false],
       ['Местоположение · Zone', proformaZone(selected) || '—', false],
       ['Адрес / ТК · Delivery location', proformaDeliveryAddress(selected) || '—', false],
@@ -1832,13 +1851,13 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
         <td class="ctr">${item.quantity}</td><td class="ctr">${item.uom || ''}</td>
       </tr>`).join('');
 
-    const deliveryDate = selected.delivery_date ? new Date(selected.delivery_date).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+    const deliveryDate = packingDate();
     const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // Big tiles: places / boxes, line items, total pieces
     const bigTile = (label: string, value: string) => `
       <div style="flex:1;background:#fff;border:1px solid #8db7a0;border-radius:8px;padding:12px 14px;text-align:center;">
         <div style="font-size:11px;font-weight:700;color:#14532d;text-transform:uppercase;letter-spacing:.05em;">${label}</div>
-        <div style="font-size:34px;font-weight:900;color:#111827;line-height:1.25;margin-top:2px;padding-bottom:8px;font-variant-numeric:tabular-nums;">${esc(value || '—')}</div>
+        <div style="font-size:${value.length > 10 ? 20 : 34}px;font-weight:900;color:#111827;line-height:1.25;margin-top:2px;padding-bottom:8px;font-variant-numeric:tabular-nums;">${esc(value || '—')}</div>
       </div>`;
     const smallTile = (label: string, value: string) => `
       <div style="flex:1;background:#fff;border:1px solid #8db7a0;border-radius:8px;padding:10px 12px;text-align:center;">
@@ -1864,9 +1883,9 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
             <div style="font-size:52px;font-weight:900;color:#111827;line-height:1.25;letter-spacing:.04em;margin-top:0;padding-bottom:14px;">${esc(selected.client_code || '—')}</div>
           </div>
           <div style="display:flex;gap:12px;margin-bottom:12px;">
-            ${bigTile('Мест / коробок · Packages', selected.delivery_qty ?? '')}
+            ${bigTile('Мест / коробок · Packages', packingPackages())}
             ${bigTile('Позиций · Line items', String(items.length))}
-            ${bigTile('Всего штук · Total QTY', String(totalQty))}
+            ${bigTile('Всего · Total QTY', packingTotal())}
           </div>
           <div style="display:flex;gap:12px;">
             ${smallTile('Дата доставки · Delivery date', deliveryDate)}
@@ -1894,7 +1913,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
         <div style="margin-top:18px;display:flex;justify-content:space-between;align-items:flex-end;">
           <div style="font-size:9px;color:#888;">
             <span style="font-weight:700;text-transform:uppercase;letter-spacing:.05em;">Total QTY:</span>
-            <span style="font-weight:800;color:#111;margin-left:6px;">${totalQty}</span>
+            <span style="font-weight:800;color:#111;margin-left:6px;">${packingTotal()}</span>
           </div>
           ${(selected.deposit_amount ?? 0) > 0 ? `<table style="min-width:220px;border-top:1px solid #ddd;margin-top:8px;">
             <tr><td style="font-size:12px;font-weight:800;color:#666;padding-right:20px;padding-top:4px;">Amount</td><td style="font-size:12px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums;padding-top:4px;">${fmt(total)} ${selected.currency}</td></tr>
