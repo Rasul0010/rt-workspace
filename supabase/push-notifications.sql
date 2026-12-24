@@ -140,7 +140,7 @@ $$;
 revoke all on function public.push_set_seen(text[], boolean), public.push_seen_list() from public, anon;
 grant execute on function public.push_set_seen(text[], boolean), public.push_seen_list() to authenticated;
 
--- What the hourly job sends now: due today or overdue, from 9:00 Dubai, once a day.
+-- What the hourly job sends now: due today or overdue, from 9:00 Dubai. A request once, «Кто даст» once a day.
 create or replace function public.push_due_items()
 returns table (k text, kind text, target text, owner text, title text, body text)
 language sql stable security definer set search_path = '' as $$
@@ -148,7 +148,7 @@ language sql stable security definer set search_path = '' as $$
     from public.push_items() i
    where extract(hour from now() at time zone 'Asia/Dubai') >= 9
      and i.due <= (now() at time zone 'Asia/Dubai')::date
-     and not exists (select 1 from public.push_sent s where s.k = i.k and s.day >= (now() at time zone 'Asia/Dubai')::date)
+     and not exists (select 1 from public.push_sent s where s.k = i.k and (i.kind = 'request' or s.day >= (now() at time zone 'Asia/Dubai')::date))
      and not exists (select 1 from public.push_seen v where v.owner = i.owner and v.k = i.k and v.seen_at is not null);
 $$;
 
