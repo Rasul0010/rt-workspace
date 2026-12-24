@@ -28,7 +28,7 @@ export async function askDog(text: string, history: ChatLine[], owner: string): 
   const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6) } });
   if (error) {
     const body = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
-    if (body?.error === 'no key') noAiUntil = Date.now() + 5 * 60000;
+    if (/^(no|bad) key/.test(body?.error ?? '')) noAiUntil = Date.now() + 5 * 60000;
     return askLocal(text, history, owner);
   }
   return data as DogReply;

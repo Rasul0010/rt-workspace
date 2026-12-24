@@ -22,6 +22,16 @@ const cors = {
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
+/** The key as pasted, without stray spaces and line breaks. problem: what is wrong with it, never the key itself. */
+function aiKey(): { key: string; problem: string | null } {
+  const key = (Deno.env.get('ANTHROPIC_API_KEY') ?? '').replace(/[\s"']+/g, '');
+  const problem = !key ? 'no key'
+    : /[^\x21-\x7e]/.test(key) ? 'bad key: has letters or signs that are not Latin'
+      : !key.startsWith('sk-ant-') ? 'bad key: does not begin with sk-ant-'
+        : key.length < 60 ? `bad key: too short, ${key.length} characters` : null;
+  return { key, problem };
+}
+
 /** Notification on all devices of the owner; dead ones are removed, like in «push». */
 async function notify(title: string, body: string) {
   const [{ data: key }, { data: users }, { data: subs }] = await Promise.all([
@@ -59,8 +69,8 @@ async function walk(day: string, notified: boolean) {
   try {
     const data = await loadWatchData(db, OWNER);
     findings = inspect(data);
-    const key = Deno.env.get('ANTHROPIC_API_KEY');
-    if (!key) error = 'no key';
+    const { key, problem } = aiKey();
+    if (problem) error = problem;
     else {
       try { daily = await askForAdvice(new Anthropic({ apiKey: key, timeout: 55_000, maxRetries: 1 }), data, findings); }
       catch (e) { error = e instanceof Anthropic.APIError ? `AI ${e.status ?? 'connection'}: ${e.message}`.slice(0, 300) : String(e).slice(0, 300); }
@@ -88,8 +98,8 @@ Deno.serve(async req => {
       if (me?.role !== OWNER) return json({ error: 'not allowed' }, 403);
       const text = String(body.text ?? '').trim().slice(0, 2000);
       if (!text) return json({ error: 'empty' }, 400);
-      const key = Deno.env.get('ANTHROPIC_API_KEY');
-      if (!key) return json({ error: 'no key' }, 503);
+      const { key, problem } = aiKey();
+      if (problem) return json({ error: problem }, 503);
       const history = (Array.isArray(body.history) ? body.history : []).slice(-6).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 2000) }));
       return json(await ask(new Anthropic({ apiKey: key, timeout: 60_000, maxRetries: 1 }), db, OWNER, text, history));
     }
