@@ -18,6 +18,7 @@ export interface WatchData {
   clients: Pick<Client, 'id' | 'code' | 'phones' | 'country' | 'created_at'>[];
   newProducts: ShortProduct[];
   sameArticle: ShortProduct[];
+  /** «запомни…» with a day to remind */ memory?: { id: number; text: string; client: string; remind_on: string }[];
 }
 
 const PRODUCTS = 'Товары';
@@ -173,6 +174,8 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
     const n = new Set([...d.sameArticle, ...d.newProducts].filter(x => key(x) === k).map(x => x.id)).size;
     if (n > 1) out.push({ id: `same-product:${k}`, level: 'note', client: PRODUCTS, text: `${p.article} ${p.brand}: добавлен ${plural(n, 'раз', 'раза', 'раз')}, есть дубль`, target: null });
   }
+  // What he was asked to remember for this day; two weeks are enough to be seen.
+  for (const m of d.memory ?? []) if (m.remind_on <= today && daysBetween(`${m.remind_on}T12:00:00`, now) <= 14) out.push({ id: `memory:${m.id}`, level: 'urgent', client: m.client || 'Память', text: `Вы просили напомнить: ${m.text}`, target: null });
   return out.map(f => ({ ...f, todo: TODO[f.id.split(':')[0]] })).sort((a, b) => Number(a.level === 'note') - Number(b.level === 'note'));
 }
 

@@ -4,7 +4,7 @@ import { findClient, toArticle } from './dogBrain';
 // «Открой раздел товары», «назад», «вниз», «найди артикул…»: driving the site by voice, at once and
 // without the AI.
 
-export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'close' } | { do: 'rest' } | { do: 'review' } | { do: 'chats' } | { do: 'chat'; fresh: boolean };
+export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'close' } | { do: 'rest' } | { do: 'review' } | { do: 'chats'; memory?: boolean } | { do: 'chat'; fresh: boolean };
 
 const SECTIONS: [RegExp, Exclude<Place['section'], 'order'>, string][] = [
   [/бухгалтери[яиюей]+(?![а-я])/, 'delivery', 'Введите пароль, и раздел «Бухгалтерия» откроется.'],

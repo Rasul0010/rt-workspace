@@ -35,6 +35,11 @@ export function dayReport(d: WatchData, now = new Date(), back = 0): DayReport {
     const when = left < 0 ? `срок прошёл ${ago(-left)}` : left === 0 ? 'сегодня' : left === 1 ? 'завтра' : `через ${left} ${left < 5 ? 'дня' : 'дней'}`;
     remind.push({ ...row('remind', `З${what}: ${when}`), id: `remind:${String(left + 1000).padStart(5, '0')}:${r.id}` });
   }
+  for (const m of d.memory ?? []) {
+    const left = m.remind_on < iso(now) ? -1 : daysBetween(now.toISOString(), new Date(`${m.remind_on}T12:00:00`));
+    if (left < 0 || left > 7) continue;
+    remind.push({ id: `remind:${String(left + 1000).padStart(5, '0')}:m${m.id}`, client: m.client || 'Память', text: `${m.text.slice(0, 120)}: ${left === 0 ? 'сегодня' : left === 1 ? 'завтра' : `через ${left} ${left < 5 ? 'дня' : 'дней'}`}`, target: null });
+  }
   for (const c of d.clients) if (on(c.created_at)) done.push({ id: `done:${c.id}`, client: name(c.code), text: 'Новый клиент', target: null });
   const made = d.newProducts.filter(p => on(p.created_at));
   if (made.length) done.push({ id: 'done:products', client: 'Товары', text: `Новых артикулов: ${made.length}${made.length === d.newProducts.length ? ' или больше' : ''}. ${made.slice(0, 4).map(p => p.article).join(', ')}`, target: null });

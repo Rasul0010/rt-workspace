@@ -134,6 +134,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
   const [story1, setStory1] = useState({ n: 0, text: '', said: '', quiet: false });
   const [heard, setHeard] = useState(false); // his name was caught, he answers in a moment
   const [chats, setChats] = useState(false); // the list of all chats
+  const [memory, setMemory] = useState(false); // … opened on «Память»
   const [folded, setFolded] = useState(false); // only the top line is seen, the talk goes on
   const [resting, setResting] = useState(false); // «отдыхай»: silent until he is called
   const [hello, setHello] = useState<string | null>(null); // the news, told when the site is opened
@@ -230,7 +231,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
     document.addEventListener('pointerup', go); document.addEventListener('keydown', go);
     helloOff.current = off;
   }
-  function showChats() { setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setTalkBusy(false); setChats(true); }
+  function showChats(memory = false) { setMemory(memory); setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setTalkBusy(false); setChats(true); }
   const alarm = failed || siteBad > 0 || shown.some(f => f.level === 'urgent');
 
   const story = (): Phrase[] => failed
@@ -420,7 +421,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
             <div className="min-w-0 flex-1">
               <p className="text-[12px] font-medium text-accent-600">{folded ? (talking ? 'Говорю…' : talkBusy ? 'Слушаю…' : 'Джорджик') : 'Джорджик'}</p>
               <p className={`font-semibold text-zinc-900 ${folded ? 'truncate text-[13px]' : 'text-[15px]'}`}>
-                {chats ? 'Чаты заказов' : order ? chatTitle(order) : failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Замечаний: ${count}` : 'Всё в порядке'}
+                {chats ? 'Чаты и память' : order ? chatTitle(order) : failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Замечаний: ${count}` : 'Всё в порядке'}
               </p>
               {!folded && (order || chats) && <button type="button" onClick={() => { hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); }} className="flex items-center gap-1 text-[12.5px] font-medium text-accent-600"><ArrowLeft size={12} />Общий разговор</button>}
               <p className={`text-[12px] text-zinc-400 ${folded ? 'hidden' : ''}`}>
@@ -491,8 +492,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
               </p>
             </div>
           )}
-          {!order && !chats && <button type="button" onClick={showChats} className="flex shrink-0 items-center gap-1.5 border-t border-zinc-100 px-4 py-2.5 text-left text-[13px] font-medium text-accent-600 hover:bg-zinc-50"><MessageCircle size={14} />Чаты заказов</button>}
-          {chats ? <DogChats owner={owner} onPick={o => { orderChat(o); onGo({ section: 'order', focus: o.id, confirmed: o.confirmed }); }} /> : <DogTalk folded={folded} onChats={showChats} story={story1} key={order?.id ?? 'all'} order={order} review={review} onReviewed={markTold} onReview={() => startReview()} onRest={rest} onClose={() => close()} onChat={() => { const o = openOrder(); if (o) orderChat(o); return !!o; }} owner={owner} onGo={onGo} onShow={onShow} onTalk={spoken => { setBrief(true); if (spoken) setByVoice(true); }} talking={talking} onBusy={setTalkBusy} onHush={hush} called={called} onSay={(t, done, whole) => { if (voice) say(aloud(t, whole), false, done); else done?.(); }} onRead={t => say(aloud(t))} onOpen={t => { close(); onOpen(t); }} />}
+          {!order && !chats && <button type="button" onClick={() => showChats()} className="flex shrink-0 items-center gap-1.5 border-t border-zinc-100 px-4 py-2.5 text-left text-[13px] font-medium text-accent-600 hover:bg-zinc-50"><MessageCircle size={14} />Чаты заказов и память</button>}
+          {chats ? <DogChats key={String(memory)} memory={memory} owner={owner} onPick={o => { orderChat(o); onGo({ section: 'order', focus: o.id, confirmed: o.confirmed }); }} /> : <DogTalk folded={folded} onChats={showChats} story={story1} key={order?.id ?? 'all'} order={order} review={review} onReviewed={markTold} onReview={() => startReview()} onRest={rest} onClose={() => close()} onChat={() => { const o = openOrder(); if (o) orderChat(o); return !!o; }} owner={owner} onGo={onGo} onShow={onShow} onTalk={spoken => { setBrief(true); if (spoken) setByVoice(true); }} talking={talking} onBusy={setTalkBusy} onHush={hush} called={called} onSay={(t, done, whole) => { if (voice) say(aloud(t, whole), false, done); else done?.(); }} onRead={t => say(aloud(t))} onOpen={t => { close(); onOpen(t); }} />}
           </div>
         </div>
       )}

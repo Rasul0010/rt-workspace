@@ -1,12 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
-import { askDog, describe, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
+import { askDog, describe, doesItself, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
 import { FILE_TYPES, MAX_FILES, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
 import { firstSentence } from '../lib/dogStream';
 import { pressButton, scrollPage, type Move } from '../lib/dogNav';
 import { openOrder, type OrderRef } from '../lib/openOrder';
 import { canEdit, EDITS, loadChats, PRESS_EDIT, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
 import { BLANK } from '../lib/dogBlank';
+import { loadMemory, type Memory } from '../lib/dogMemory';
 import { canHear, hearOnce } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
@@ -64,7 +65,7 @@ interface Props {
   onReview: () => void;
   onRest: () => void;
   /** the list of all chats */
-  onChats: () => void;
+  onChats: (memory?: boolean) => void;
   onClose: () => void;
   /** the window is folded: he goes on talking, nothing is seen */
   folded: boolean;
@@ -169,6 +170,15 @@ export default function DogTalk(props: Props) {
     if (chatNow.current === n) setLines(x => x.map((y, i) => (i === index ? { ...y, row: id } : y)));
   }
 
+  const done = useRef({ called: 0, review: 0, story: 0 });
+  const [known, setKnown] = useState<Memory[]>([]); // what he was asked to remember about this client
+  useEffect(() => {
+    if (!order?.client) return;
+    let on = true;
+    loadMemory(owner).then(l => { if (on) setKnown(l.filter(m => m.client.trim().toLowerCase() === order.client.trim().toLowerCase())); }, () => undefined);
+    return () => { on = false; };
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* Notifications one by one */
   const queue = useRef<ReviewItem[]>([]);
   const total = useRef(0);
@@ -197,7 +207,8 @@ export default function DogTalk(props: Props) {
     onSay(t, spoken ? () => listen(true) : undefined, true);
   }
   useEffect(() => {
-    if (!review.n) return;
+    if (!review.n || done.current.review === review.n) return;
+    done.current.review = review.n;
     queue.current = [...review.items]; total.current = review.items.length; setItem(null);
     next(!review.quiet && canHear);
   }, [review.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -210,7 +221,8 @@ export default function DogTalk(props: Props) {
   useEffect(() => { // The question goes to the top, so a long answer is read from its beginning.
     if (lines.length) (end.current?.parentElement?.querySelector('[data-last]') ?? end.current)?.scrollIntoView({ block: lines.some(l => l.role === 'user' || l.story) ? 'start' : 'nearest' }); }, [lines, busy, props.folded]);
   useEffect(() => {
-    if (!props.story.n) return;
+    if (!props.story.n || done.current.story === props.story.n) return;
+    done.current.story = props.story.n;
     setLines(l => [...l, { role: 'assistant', text: props.story.text, story: true }]);
     if (!props.story.quiet) onSay(props.story.said, undefined, true);
   }, [props.story.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -225,11 +237,12 @@ export default function DogTalk(props: Props) {
   const readLine = useMemo(() => (t: string) => { dropNow.current(); now.current.onRead(t); }, []);
   const cut = useRef<{ text: string } | null>(null); // «стоп» while he still writes the answer
   useEffect(() => {
-    if (!called.n) return;
+    if (!called.n || done.current.called === called.n) return; // React may run this twice on opening: «Я тут!» is said once
+    done.current.called = called.n;
     if (working.current) { cut.current = { text: called.text }; return; }
     if (called.text) void send(called.text, true);
     else if (called.stop) setTimeout(() => listen(true), 250);
-    else { setLines(l => [...l, { role: 'assistant', text: 'Я тут!' }]); onSay('Я тут!', () => listen(true)); }
+    else { if (all.current[all.current.length - 1]?.text !== 'Я тут!') setLines(l => [...l, { role: 'assistant', text: 'Я тут!' }]); onSay('Я тут!', () => listen(true)); }
   }, [called.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { now.current.onBusy(listening || busy); }, [listening, busy]);
@@ -296,9 +309,20 @@ export default function DogTalk(props: Props) {
     };
     try {
       const about = itemNow.current, open = openOrder();
-      const r = await askDog(task, history, owner, { files: sent, ...(order ? { order: order.id, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
+      const r = await askDog(task, history, owner, { files: sent, ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
       if (!alive.current) return;
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
+      if (!cut.current && doesItself(task, r, sent.length)) {
+        const base = r.reply.replace(/\s*[^.!?\n]*\?\s*$/, '').trim();
+        setLines(l => [...l, { role: 'assistant', text: base || 'Записываю.', cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
+        const li = all.current.length - 1, done: string[] = [];
+        keep(li);
+        for (let i = 0; i < r.actions.length; i++) done.push(await act(li, i, false));
+        const told = done.filter(Boolean).join('. ');
+        said = [early || base, told].filter(Boolean).join(' ');
+        if (!alive.current) return;
+        if (itemNow.current && !cut.current && all.current[li].cards?.every(c => c.state === 'done')) { working.current = false; setBusy(false); setPartial(''); next(spoken, told); return; }
+      } else {
       setLines(l => [...l, { role: 'assistant', text: r.actions.some(a => EDITS.includes(a.type) && !canEdit(a.id)) ? `${r.reply}\n${PRESS_EDIT}` : r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
       keep(all.current.length - 1);
       said = r.reply;
@@ -309,6 +333,7 @@ export default function DogTalk(props: Props) {
       } else {
         const place = r.actions.map(placeOf).find(Boolean);
         if (place && !(place.section === 'order' && openOrder()?.id === place.focus)) onGo(place);
+      }
       }
     } catch (e) {
       setLines(l => l.slice(0, -1));
@@ -330,7 +355,7 @@ export default function DogTalk(props: Props) {
     const tellIt = (t: string) => { reply(t); answer(t, spoken); };
     if (m.do === 'close') { now.current.onClose(); return; }
     if (m.do === 'rest') { now.current.onRest(); return; }
-    if (m.do === 'chats') { now.current.onChats(); return; }
+    if (m.do === 'chats') { now.current.onChats(m.memory); return; }
     if (m.do === 'review') { now.current.onReview(); return; }
     if (m.do === 'chat') {
       if (order) { if (m.fresh) newChat(); answer(m.fresh ? 'Новый чат открыт.' : 'Чат открыт.', spoken); } else if (!now.current.onChat()) tellIt('Сначала откройте заказ, чат есть в каждом заказе.');
@@ -422,6 +447,7 @@ export default function DogTalk(props: Props) {
           <button type="button" onClick={newChat} disabled={busy || loading} className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium text-accent-600 hover:bg-zinc-100"><Plus size={13} />Новый чат</button>
         </div>
       )}
+      {known.length > 0 && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-zinc-500"><span className="font-medium text-accent-600">Помню: </span>{known.slice(0, 3).map(m => m.text.replace(/[.\s]+$/, '')).join('. ')}</p>}
       {order && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">{loading ? 'Загружаю…' : 'Напишите цены поставщика или перетащите сюда фото и файлы. На каждого поставщика можно открыть свой чат.'}</p>}
       {(lines.length > 0 || busy) && (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-3">

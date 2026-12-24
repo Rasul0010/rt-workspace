@@ -5,6 +5,7 @@ import { asksForDay, clearQuestion } from './dogBrain';
 import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
 import type { DogFile } from './dogFiles';
+import { memoryWish, remember } from './dogMemory';
 import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
 import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
 
@@ -44,6 +45,12 @@ let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 export async function askDog(text: string, history: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
   const files = about.files ?? [];
   if (!files.length) {
+    const wish = memoryWish(text, history);
+    if (wish) {
+      const reply = await remember(wish, owner, wish.do === 'save' ? await clientCodes(owner) : [], about.client);
+      if (wish.do === 'save') forgetRows();
+      return { reply, actions: [], ...(wish.do === 'forget' ? { move: { do: 'chats' as const, memory: true } } : {}) };
+    }
     const codes = needsCodes(text) ? await clientCodes(owner) : [];
     const move = moveOf(text, codes);
     if (move) return { reply: move.do === 'go' ? move.said : '', actions: [], move };
@@ -72,7 +79,7 @@ export async function askDog(text: string, history: ChatLine[], owner: string, a
   return data as DogReply;
 }
 /** What the talk is about: the open order, its chat, the notification being discussed, files. */
-export interface About { order?: string; chat?: number; focus?: { client: string; text: string; id: string }; files?: DogFile[] }
+export interface About { order?: string; /** of the open order chat */ client?: string; chat?: number; focus?: { client: string; text: string; id: string }; files?: DogFile[] }
 
 /** What will be done, for the card with «Сделать». */
 export function describe(a: DogAction): { title: string; text: string; button: string } {
@@ -113,6 +120,15 @@ export function linesOf(a: DogAction): string[][] {
   return [row('Артикул', 'Кол-во', 'Поставщик', 'Закуп', 'Продажа'), ...a.lines.map(l => row([l.article || l.description, l.brand].filter(Boolean).join(' '), n(l.quantity), l.supplier, n(l.buy), n(l.sale)))];
 }
 export const targetOf = (a: DogAction): Target => a.type === 'open_order' ? { type: 'order', id: a.id, confirmed: a.confirmed } : a.type === 'open_request' ? { type: 'request', id: a.id } : null;
+
+/** Reminders and notes on a request he does by himself (the user allowed it): only when the user's own words
+ *  ask for it, never because of a file, and never when there is something to choose. */
+export function doesItself(asked: string, r: DogReply, files: number): boolean {
+  return !files && r.actions.length > 0 && r.actions.every(a => a.type === 'set_reminder' || a.type === 'add_note')
+    && new Set(r.actions.map(a => a.type + norm(a.client))).size === r.actions.length
+    && !/выберите|на какой|какой (?:из|нужен|запрос)/i.test(r.reply)
+    && r.actions.every(a => (a.type === 'set_reminder' ? /напом/i : /запи[шс]|допи[шс]|замет|отмет|добав|пометь|помет/i).test(asked)) && !/^\s*не\s|не (?:надо|нужно|напоминай|записывай|ставь)/i.test(asked);
+}
 
 /** Where the task will be done: Джорджик goes there before asking for «Сделать». */
 export function placeOf(a: DogAction): Place | null {
