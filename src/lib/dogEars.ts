@@ -57,6 +57,9 @@ export function afterName(t: string): string | null {
   return m ? t.slice(m.index + m[0].length).replace(/^[\s,.!?]+/, '').trim() : null;
 }
 
+/** Only «слушай»: the microphone opens for one task. More words mean that it was said to somebody else. */
+export const onlyListen = (t: string) => /^[\s,.!?]*(?:ну\s+|а\s+)?(?:по)?слушай(?:те)?(?:[\s,]+(?:меня|сюда|джордж[а-яё]*))?[\s,.!?]*$/i.test(t);
+
 const STOP = /(?:^|[^\p{L}])(стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи)(?![\p{L}])/iu;
 const words = (t: string): string[] => t.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [];
 /** While he speaks (saying): text after «стоп» or his name, or null. His own words from the loudspeaker are left out. */
@@ -72,9 +75,10 @@ let worked = false; // the microphone was allowed and opened at least once
 const FRESH = 50000; // Safari may go deaf without a word after about a minute: a new ear before that
 
 /** Waits for the name (or what match finds) until stopped. onHit: heard, the phrase may go on. onRefused: the microphone or the recognition does not work here. */
-export function waitForName(onName: (rest: string) => void, onRefused: () => void, match: (t: string) => string | null = afterName, onHit?: () => void): () => void {
+export function waitForName(onName: (rest: string) => void, onRefused: () => void, match: (t: string) => string | null = afterName, onHit?: () => void, /** «слушай» alone opens the microphone too */ listens = false): () => void {
   let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, started = 0, quick = 0, broken = 0;
   let settle: ReturnType<typeof setTimeout> | undefined; // the name was heard, the phrase may go on
+  let soft = false; // only «слушай» so far: more words cancel it
   let guard: ReturnType<typeof setTimeout> | undefined, waiting: string | null = null, last = 0;
   let r: Recognition | null = null;
   const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(settle); clearTimeout(guard); if (r) { micReleased(); r.abort(); } };
@@ -96,14 +100,15 @@ export function waitForName(onName: (rest: string) => void, onRefused: () => voi
       for (let i = e.resultIndex; i < e.results.length; i++) {
         broken = 0;
         // The name may be only in the second or third guess of the browser.
-        const said = Array.from(e.results[i], a => a.transcript), rest = said.reduce<string | null>((found, t) => found ?? match(t), null);
-        if (rest === null) continue;
-        onHit?.();
+        const said = Array.from(e.results[i], a => a.transcript), named = said.reduce<string | null>((found, t) => found ?? match(t), null), lone = named === null && listens && onlyListen(said[0]), rest = lone ? '' : named;
+        if (rest === null) { if (soft) { clearTimeout(settle); settle = undefined; soft = false; } continue; }
+        soft = lone;
+        if (!lone || e.results[i].isFinal) onHit?.();
         if (settle && rest === waiting && !e.results[i].isFinal) continue; // the same words again: the answer is not put off
         clearTimeout(settle); waiting = rest;
         const go = () => { stop(); onName(rest); };
         if (e.results[i].isFinal) { go(); return; }
-        settle = setTimeout(go, rest ? 800 : 350); // only the name: answer at once
+        settle = setTimeout(go, rest ? 800 : lone ? 900 : 350); // only the name: answer at once
       }
     };
     r.onerror = e => {

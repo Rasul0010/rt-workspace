@@ -24,10 +24,10 @@ export async function askWeb(ai: Anthropic, db: SupabaseClient, owner: string, t
   const talk = history.slice(-4).map(h => ({ role: h.role, text: clean(h.text.replace(/\n\[карточки:[\s\S]*$/, '')).slice(0, 1500) }));
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: JSON.stringify({ today: new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10), conversation: talk, ...(items.data?.length ? { articles_of_the_open_order: items.data } : {}), task: clean(text) }) }];
   const found = new Map<string, string>();
-  let said = '';
+  let said = '', cost = 0;
   for (let turn = 0; turn < 4; turn++) {
     const s = ai.beta.messages.stream({
-      model: 'claude-opus-5-6', max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' }, system: SYSTEM, messages,
+      model: SMART, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' }, system: SYSTEM, messages,
       tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6, allowed_callers: ['direct'] }],
     });
     // Only the text after the last search is the answer.
@@ -37,6 +37,7 @@ export async function askWeb(ai: Anthropic, db: SupabaseClient, owner: string, t
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') { live += e.delta.text; const t = fillMath(live).trim(); if (t) onText(t); }
     });
     const res = await s.finalMessage();
+    cost += costOf(SMART, res.usage);
     const last = res.content.reduce((n, b, i) => (b.type === 'server_tool_use' || b.type === 'web_search_tool_result' ? i : n), -1);
     for (const b of res.content) if (b.type === 'text') for (const c of b.citations ?? []) if (c.type === 'web_search_result_location') found.set(c.url, c.title ?? '');
     if (res.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: res.content as Anthropic.Beta.BetaContentBlockParam[] }); continue; }
@@ -47,5 +48,5 @@ export async function askWeb(ai: Anthropic, db: SupabaseClient, owner: string, t
   if (!said) throw new Error('AI: empty answer');
   const site = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
   const list = [...found].filter(([u]) => /^https?:\/\//.test(u)).slice(0, 6).map(([u, t]) => `- ${(t || site(u)).replace(/[|\n]+/g, ' ').slice(0, 90)} | | ${u.replace(/\|/g, '%7C')}`);
-  return { reply: [said, ...(list.length ? [`## ${SOURCES}`, ...list] : [])].join('\n'), actions: [] };
+  return { reply: [said, ...(list.length ? [`## ${SOURCES}`, ...list] : [])].join('\n'), actions: [], cost };
 }

@@ -8,7 +8,7 @@ import { openOrder, type OrderRef } from '../lib/openOrder';
 import { canEdit, EDITS, loadChats, PRESS_EDIT, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
 import { BLANK } from '../lib/dogBlank';
 import { loadMemory, type Memory } from '../lib/dogMemory';
-import { canHear, hearOnce } from '../lib/dogEars';
+import { canHear, hearOnce, onlyListen } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
 import DogLetter from './DogLetter';
@@ -312,6 +312,7 @@ export default function DogTalk(props: Props) {
     if (kept.length) tables.current = { order: here, files: kept };
     let task = value.trim().slice(0, 2000) || (sent.length ? (sent.length > 1 ? 'Разбери эти файлы' : 'Разбери этот файл') : '');
     if (!task || working.current || reading) return;
+    if (!sent.length && onlyListen(task)) { onHush(); setText(''); setTimeout(() => listen(spoken), 250); return; }
     if (STOP.test(task)) {
       onHush();
       task = task.replace(STOP, '').trim();

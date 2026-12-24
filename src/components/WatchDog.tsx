@@ -27,7 +27,7 @@ import { dayReport, type DayReport } from '../lib/dayReport';
 import type { Talk } from '../lib/dogTalks';
 import { sayCode, sayCodes } from '../lib/clientCodes';
 import { phrasesOf } from '../lib/dogText';
-import { afterName, afterStop, canHear, hearHold, waitForName } from '../lib/dogEars';
+import { afterName, afterStop, canHear, hearHold, onlyListen, waitForName } from '../lib/dogEars';
 
 // Джорджик, the watch dog: sits at the bottom of the site, checks orders, requests, clients, products and
 // the site itself, and on click shows a short report by client code and tells it aloud.
@@ -183,8 +183,10 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     helloOff.current?.();
     if (!openNow.current) { setFolded(false); const o = openOrder(); if (o) setOrder(o); setReview({ n: 0, items: [] }); }
     setResting(false); setHello(null); setChats(false); setOffers(false); setHistory(false); setMiss('');
+    const only = onlyListen(text); // «Джорджик, слушай»: he answers nothing, the microphone opens
+    if (only) { text = ''; stop = true; }
     setCalled({ n: ++calls.current, text, stop, pressed });
-    if (!stop || text) setBrief(true);
+    if (!stop || text || only) setBrief(true);
     setOpen(true);
   }, [setResting]);
 
@@ -224,18 +226,19 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     // Speaking: «стоп» makes him silent and he listens. A phone cannot listen and speak at once: there is the button.
     const stops = open && talking;
     if (held !== null || !visible || tapEar || (talking && !open) || (stops ? !(byName || byVoice) || !canHear || !matchMedia('(pointer: fine)').matches : !byName || (open && !!talkBusy))) return;
+    lone.current = true;
     ear.current = waitForName(text => {
       setHeard(false);
       if (stops) hush();
       // «Джорджик, проснись» and nothing more: he wakes up and gives the report.
       if (resting && !text.replace(WAKES, ' ').replace(/[\s,.!?]+/g, '')) { wakeUp.current(); return; }
-      callHim((afterName(text) ?? text).replace(WAKES, ' ').trim(), stops);
+      callHim((afterName(text) ?? text).replace(WAKES, ' ').trim() || (lone.current ? 'слушай' : ''), stops);
     }, () => {
       if (stops) return;
       // Safari may refuse the microphone until the first tap on the page: then he tries again after it.
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) { setTapEar(true); return; }
       setByName(false); setDeaf(true);
-    }, stops ? t => afterStop(t, saying.current) : resting ? t => { const m = WAKES.exec(t); return m && t.slice(m.index + m[0].length); } : afterName, stops ? stopSpeaking : () => setHeard(true));
+    }, stops ? t => afterStop(t, saying.current) : resting ? t => { const m = WAKES.exec(t); return m && t.slice(m.index + m[0].length); } : t => { const r = afterName(t); if (r !== null) lone.current = false; return r; }, stops ? stopSpeaking : () => setHeard(true), !resting);
     return () => { closeEar(); setHeard(false); };
   }, [byName, byVoice, open, visible, talking, talkBusy, tapEar, hush, closeEar, held !== null, resting, callHim]);
   useEffect(() => {
@@ -244,6 +247,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     document.addEventListener('pointerup', go); document.addEventListener('keydown', go);
     return () => { document.removeEventListener('pointerup', go); document.removeEventListener('keydown', go); };
   }, [tapEar]);
+  const lone = useRef(true); // the name was not said, only «слушай»
   const wakeUp = useRef(() => {});
   function toggleName() { const on = !byName; setByName(on); setDeaf(false); write(NAME_KEY, on); }
 

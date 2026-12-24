@@ -8,6 +8,7 @@ import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
 import type { DogFile } from './dogFiles';
 import { memoryWish, remember } from './dogMemory';
 import { wantsWeb } from './dogWeb';
+import { addSpend, asksSpend, spendReport } from './dogWork';
 import { fromLists, wantsLists } from './dogPrices';
 import { KINDS, keepSupplier, type SupplierDraft } from './suppliers';
 import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
@@ -36,7 +37,7 @@ export interface DogAction {
 export interface DogLine { article: string; brand: string; description: string; quantity: number; supplier: string; buy: number; sale: number }
 /** Section of the site to show, and what to show in it. */
 export type Place = { section: 'products' | 'requests' | 'clients' | 'suppliers' | 'orders' | 'accountant' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
-export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move }
+export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move; /** what the AI took for it, USD */ cost?: number }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
 const PRICE = { AED: 'price_aed', USD: 'price_usd', TJS: 'price_tjs' } as const;
@@ -50,7 +51,9 @@ let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 export async function askDog(text: string, talk: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
   const history = talk.map(h => ({ ...h, text: withoutProfit(h.text) })); // the profit never goes to the AI
   const files = about.files ?? [], web = !files.length && wantsWeb(text);
+  const paid = (r: DogReply) => { if (r.cost) addSpend(owner, files.length ? 'фото и файлы' : web ? 'проверка в интернете' : about.chat ? 'чаты заказов' : 'вопросы', r.cost); return r; };
   if (!files.length) {
+    if (asksSpend(text)) return { reply: spendReport(), actions: [] };
     const wish = memoryWish(text, history);
     if (wish) {
       const reply = await remember(wish, owner, wish.do === 'save' ? await clientCodes(owner) : [], about.client);
@@ -73,7 +76,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
   }
   const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-12), order: about.order, chat: about.chat, focus: about.focus, files, stream: !!onText } });
   if (!error && data instanceof Response) {
-    try { return await readStream<DogReply>(data, onText ?? (() => undefined)); }
+    try { return paid(await readStream<DogReply>(data, onText ?? (() => undefined))); }
     catch { throw new Error(files.length ? 'Не смог разобрать файл. Попробуйте ещё раз или пришлите меньше страниц' : 'Не получилось ответить. Попробуйте ещё раз'); }
   }
   if (error) {
@@ -84,7 +87,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
     if (files.length || about.chat) throw new Error(noAiUntil > Date.now() ? 'ИИ не подключён, без него не могу' : files.length ? 'Не смог разобрать файл. Попробуйте ещё раз или пришлите меньше страниц' : 'Не получилось ответить. Попробуйте ещё раз');
     return askLocal(text, history, owner);
   }
-  return data as DogReply;
+  return paid(data as DogReply);
 }
 /** What the talk is about: the open order, its chat, the notification being discussed, files. */
 export interface About { order?: string; /** of the open order chat */ client?: string; chat?: number; focus?: { client: string; text: string; id: string }; files?: DogFile[] }
