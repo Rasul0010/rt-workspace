@@ -7,11 +7,27 @@ export const canSpeak = () => typeof window !== 'undefined' && 'speechSynthesis'
 let turn = 0;
 let keep: SpeechSynthesisUtterance[] = []; // browsers may drop (and cut off) phrases nobody holds
 
-/** Best Russian voice of this device: the natural-sounding ones first. */
+/** What the user chose in Настройки → Голос Джорджика; kept on this device, each device has its own voices. */
+export interface VoiceChoice { /** voiceURI, '' = the best one by itself */ voice: string; tone: 'low' | 'usual' | 'high'; speed: 'slow' | 'usual' | 'fast' }
+const CHOICE_KEY = 'rt_dog_voice';
+const USUAL: VoiceChoice = { voice: '', tone: 'usual', speed: 'usual' };
+export function voiceChoice(): VoiceChoice {
+  try { return { ...USUAL, ...(JSON.parse(localStorage.getItem(CHOICE_KEY) ?? '{}') as Partial<VoiceChoice>) }; } catch { return USUAL; }
+}
+export function saveVoiceChoice(c: VoiceChoice) { try { localStorage.setItem(CHOICE_KEY, JSON.stringify(c)); } catch { /* private window */ } }
+export const isMale = (v: SpeechSynthesisVoice) => /yuri|юрий|dmitr|дмитр|pavel|павел|maxim|максим/i.test(v.name);
+const TONE = { low: 0.75, usual: 1, high: 1.15 }, SPEED = { slow: 0.9, usual: 1.05, fast: 1.2 };
+
+/** Russian voices of this device, the best first: a male one (the user's wish), then the natural-sounding. */
+export function russianVoices(): SpeechSynthesisVoice[] {
+  if (!canSpeak()) return [];
+  const score = (v: SpeechSynthesisVoice) => (isMale(v) ? 10 : 0) + (/premium|natural|neural/i.test(v.name) ? 4 : /enhanced|улучш/i.test(v.name) ? 3 : /siri/i.test(v.name) ? 2 : /milena|милена/i.test(v.name) ? 1 : 0);
+  return speechSynthesis.getVoices().filter(v => v.localService && /^ru/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+}
+/** The chosen voice; when it is not on this device any more, the best one. */
 export function russianVoice(): SpeechSynthesisVoice | null {
-  if (!canSpeak()) return null;
-  const score = (v: SpeechSynthesisVoice) => (/premium|natural|neural/i.test(v.name) ? 4 : /enhanced|улучш/i.test(v.name) ? 3 : /siri/i.test(v.name) ? 2 : /milena|милена/i.test(v.name) ? 1 : 0);
-  return speechSynthesis.getVoices().filter(v => v.localService && /^ru/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0] ?? null;
+  const list = russianVoices(), chosen = voiceChoice().voice;
+  return list.find(v => v.voiceURI === chosen) ?? list[0] ?? null;
 }
 
 export function stopSpeaking() {
@@ -33,7 +49,7 @@ export function speak(phrases: Phrase[], onPhrase: (p: Phrase) => void, onEnd: (
   let attempt = 0;
   const run = () => {
     if (turn !== mine) return;
-    const voice = russianVoice(), now = ++attempt;
+    const voice = russianVoice(), now = ++attempt, like = voiceChoice();
     if (!voice && speechSynthesis.getVoices().length) { onEnd(true); return; } // no Russian voice here
     let started = false;
     const live = () => turn === mine && now === attempt;
@@ -48,8 +64,8 @@ export function speak(phrases: Phrase[], onPhrase: (p: Phrase) => void, onEnd: (
       const u = new SpeechSynthesisUtterance(p.text);
       u.lang = 'ru-RU';
       if (voice) u.voice = voice;
-      u.pitch = 1.25;
-      u.rate = 1.05;
+      u.pitch = (voice && isMale(voice) ? 1.05 : 1.25) * TONE[like.tone];
+      u.rate = SPEED[like.speed];
       u.onstart = () => { if (live()) { started = true; onPhrase(p); } };
       u.onend = () => { if (live() && i === phrases.length - 1) onEnd(!started); }; // some windows end every phrase without a sound
       u.onerror = fail;

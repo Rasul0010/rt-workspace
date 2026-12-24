@@ -3,6 +3,7 @@ import { LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartp
 import { getCredentials, saveCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
 import type { DeviceMode } from '../App';
 import AppearanceCard from './AppearanceCard';
+import VoiceCard from './VoiceCard';
 import { pushState, enablePush, disablePush, testPush, myDevices, type PushState } from '../lib/push';
 
 interface Props {
@@ -155,6 +156,7 @@ export default function SettingsPage({ onLogout, onChangeDevice }: Props) {
           <p className="mt-1.5 text-[13px] text-zinc-500">Управление аккаунтом</p>
 
           <AppearanceCard />
+          <VoiceCard />
 
           <div className="mt-6 overflow-hidden rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]">
             <div className="flex items-center gap-3.5">
