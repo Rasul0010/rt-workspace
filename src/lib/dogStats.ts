@@ -1,4 +1,5 @@
 import type { WatchData } from './watchdog';
+import { KIND_NAME, kindOfOrder } from './requestFlow';
 
 // Exact figures for an analysis: counted here, so the AI only explains them. Sales only: purchase
 // and profit stay in the section with its own password.
@@ -10,10 +11,11 @@ const add = (m: Map<string, Sum>, k: string, v: number) => { const s = m.get(k) 
 
 export function statsOf(d: WatchData) {
   const sold = d.orders.filter(o => o.confirmed), byId = new Map(sold.map(o => [o.id, o]));
-  const months = new Map<string, Sum>(), clients = new Map<string, Sum>(), all = new Map<string, Sum>();
+  const months = new Map<string, Sum>(), clients = new Map<string, Sum>(), kinds = new Map<string, Sum>(), all = new Map<string, Sum>();
   for (const o of sold) {
     const v = o.total_amount ?? 0, month = day(o.confirmed_at ?? o.created_at).slice(0, 7);
     add(months, `${month}|${o.currency}`, v); add(clients, `${(o.client_code ?? '').trim()}|${o.currency}`, v); add(all, o.currency, v);
+    const kind = kindOfOrder(o, d.requests.find(r => r.proforma_id === o.id)); add(kinds, `${kind ? KIND_NAME[kind] : 'вид не указан'}|${o.currency}`, v);
   }
   const goods = new Map<string, { article: string; brand: string; currency: string; orders: Set<string>; quantity: number; total: number }>(), brands = new Map<string, { brand: string; currency: string; quantity: number; total: number }>();
   for (const i of d.items) {
@@ -28,6 +30,7 @@ export function statsOf(d: WatchData) {
   return {
     all: [...all].map(([currency, v]) => ({ currency, orders: v.orders, total: v.total, average: cents(v.total / v.orders) })),
     months: split(months, 'month').sort((a, b) => String(b.month).localeCompare(String(a.month))).slice(0, 24),
+    kinds: split(kinds, 'kind'),
     clients: split(clients, 'client').sort((a, b) => b.total - a.total).slice(0, 40),
     articles: [...goods.values()].sort((a, b) => b.orders.size - a.orders.size || b.total - a.total).slice(0, 30).map(g => ({ ...g, orders: g.orders.size })),
     brands: [...brands.values()].sort((a, b) => b.total - a.total).slice(0, 20),

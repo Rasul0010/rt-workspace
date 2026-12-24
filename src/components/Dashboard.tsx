@@ -167,8 +167,11 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
 
   // Notification tap / bell item → that section, opened on the exact item.
   const [dogCall, setDogCall] = useState({ n: 0, what: '' });
+  // «Бухгалтерия» is closed for Джорджик: there he is not on the page at all, so he neither sees nor hears.
+  const noDog = tab === 'delivery' && !showSettings;
+  useEffect(() => { if (noDog) setDogCall({ n: 0, what: '' }); }, [noDog]);
   function openTarget(kind: FocusKind, target: string) {
-    if (kind === 'dog') { setDogCall(c => ({ n: c.n + 1, what: target })); return; }
+    if (kind === 'dog') { if (noDog) navigate('requests'); setDogCall(c => ({ n: c.n + 1, what: target })); return; }
     requestFocus(kind, target);
     const t: Tab = kind === 'request' ? 'requests' : 'accountant';
     setShowSettings(false);
@@ -195,7 +198,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   function dogGo(p: Place, force = false): boolean {
     if ((typed.current || openOrder()?.dirty) && !force) return false;
     if (p.section === 'order') { openFinding({ type: 'order', id: p.focus, confirmed: p.confirmed }); return true; }
-    if (p.section === 'back') { if (showSettings) setShowSettings(false); else goBack(); return true; }
+    if (p.section === 'back') { if (showSettings) setShowSettings(false); else goBack(true); return true; }
     if (p.section === 'refresh') { refreshPage(); return true; }
     if (p.section === 'settings') { setShowSettings(true); return true; }
     if (p.section === 'archive') { requestOpenArchive(); setShowSettings(false); if (tab === 'invoice') setRefreshKey(k => k + 1); else navigate('invoice'); return true; }
@@ -207,7 +210,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     return true;
   }
   const dogShow = (t: NonNullable<Target>) => { if (typed.current || openOrder()?.dirty) return false; openFinding(t); return true; };
-  const dog = role === 'admin' && <Suspense fallback={null}><WatchDog owner={owner} onOpen={openFinding} onGo={dogGo} onShow={dogShow} call={dogCall} /></Suspense>;
+  const dog = role === 'admin' && !noDog && <Suspense fallback={null}><WatchDog owner={owner} onOpen={openFinding} onGo={dogGo} onShow={dogShow} call={dogCall} /></Suspense>;
   const openRef = useRef(openTarget);
   openRef.current = openTarget;
   useEffect(() => {
@@ -250,11 +253,12 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     setPendingTab(null);
   }
 
-  function goBack() {
-    if (history.length === 0) return;
-    const prev = history[history.length - 1];
-    setHistory(h => h.slice(0, -1));
-    setTab(prev);
+  /** byDog: past «Бухгалтерия», where he may not go. */
+  function goBack(byDog: unknown = false) { // also gets the click event of the button
+    const back = byDog === true ? history.filter(t => t !== 'delivery') : history;
+    if (back.length === 0) return;
+    setHistory(back.slice(0, -1));
+    setTab(back[back.length - 1]);
   }
 
   function renderPage() {

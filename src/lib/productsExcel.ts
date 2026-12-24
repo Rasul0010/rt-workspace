@@ -98,6 +98,12 @@ export type ColumnMap = (Field | '')[];
 const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 
 /** The file as a plain table of text cells (all rows, all columns). */
+/** Every sheet of a file that has something in it. */
+export async function readSheets(file: File): Promise<{ name: string; rows: string[][] }[]> {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', dense: true });
+  return wb.SheetNames.flatMap(name => { const rows = clean(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, defval: '', raw: true }).map(r => (r ?? []).map(c => String(c ?? '').trim()))); return rows.length ? [{ name, rows }] : []; });
+}
+
 export async function readTable(file: File): Promise<string[][]> {
   let rows: string[][];
   if (isPdf(file)) rows = await readPdfTable(file);
@@ -108,8 +114,12 @@ export async function readTable(file: File): Promise<string[][]> {
     rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', raw: true })
       .map(r => (r ?? []).map(c => String(c ?? '').trim()));
   }
+  return clean(rows);
+}
+
+function clean(rows: string[][]): string[][] {
   rows = rows.filter(r => r.some(c => c));
-  const width = Math.max(0, ...rows.map(r => r.length));
+  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
   // drop columns that are empty everywhere
   const used = Array.from({ length: width }, (_, i) => rows.some(r => (r[i] ?? '') !== ''));
   return rows.map(r => Array.from({ length: width }, (_, i) => r[i] ?? '').filter((_, i) => used[i]));

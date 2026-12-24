@@ -4,10 +4,12 @@ import { findClient, toArticle } from './dogBrain';
 // «Открой раздел товары», «назад», «вниз», «найди артикул…»: driving the site by voice, at once and
 // without the AI.
 
-export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'close' } | { do: 'rest' } | { do: 'review'; /** the rest, not urgent */ rest?: boolean } | { do: 'offers' } | { do: 'wide'; on: boolean } | { do: 'chats'; memory?: boolean } | { do: 'chat'; fresh: boolean };
+export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'no'; said: string } | { do: 'close' } | { do: 'rest' } | { do: 'review'; /** the rest, not urgent */ rest?: boolean } | { do: 'offers' } | { do: 'wide'; on: boolean } | { do: 'chats'; memory?: boolean } | { do: 'chat'; fresh: boolean } | { do: 'history' };
 
+/** «Бухгалтерия» is closed for him: he is not shown there and does not open it. «Бухгалтер» is another section. */
+const CLOSED = /бухгалтери[яиюей]+(?![а-я])/;
+export const NO_ENTRY = 'В «Бухгалтерию» у меня нет доступа. Откройте её сами.';
 const SECTIONS: [RegExp, Exclude<Place['section'], 'order'>, string][] = [
-  [/бухгалтери[яиюей]+(?![а-я])/, 'delivery', 'Введите пароль, и раздел «Бухгалтерия» откроется.'],
   [/бухгалтер[а-я]*/, 'accountant', 'Введите пароль, и раздел «Бухгалтер» откроется.'],
   [/настро[а-я]*/, 'settings', 'Открыл настройки.'],
   [/архив[а-я]*/, 'archive', 'Открыл архив.'],
@@ -37,7 +39,8 @@ export function moveOf(text: string, codes: string[] = []): Move | null {
   if (scroll) return { do: 'scroll', to: /начал|верх$|наверх/.test(scroll[1]) && scroll[1] !== 'вверх' ? 'top' : /конец|самый низ/.test(scroll[1]) ? 'bottom' : /вниз|ниже/.test(scroll[1]) ? 'down' : 'up' };
   if (/^(?:закройся|закрой (?:окно|отчет|чат|себя)|сверни(?:сь)?)$/.test(t)) return { do: 'close' };
   if (/^(?:открой |покажи |зайди в |перейди в )?(?:мне )?(?:все |список )?чат(?:ы|ов)(?: заказов)?$/.test(t)) return { do: 'chats' };
-  if (/^(?:открой |создай |начни |давай )?нов(?:ый|ого) чат[а-я]*$/.test(t)) return { do: 'chat', fresh: true };
+  if (/^(?:открой |покажи )?(?:мне )?(?:истори[а-я]* (?:чат[а-я]*|разговор[а-я]*)|прошлые (?:чат[а-я]*|разговор[а-я]*)|старые (?:чат[а-я]*|разговор[а-я]*))$/.test(t)) return { do: 'history' };
+  if (/^(?:открой |создай |начни |давай )?нов(?:ый|ого|ая|ую) (?:чат[а-я]*|разговор[а-я]*|тем[а-я]*)$/.test(t)) return { do: 'chat', fresh: true };
   if (/^(?:открой|покажи|зайди в|перейди в) чат(?: заказа| по заказу)?$/.test(t)) return { do: 'chat', fresh: false };
   if (/^(?:рассказывай|рассказывай по порядку|рассказывай по одному|докладывай|давай по порядку|по порядку|по одному|начинай|что происходит|что нового|какие новости|что у нас(?: нового)?|разбер[а-я]* уведомлени[а-я]*|давай (?:разбер[а-я]*|уведомлени[а-я]*)|продолжай)$/.test(t)) return { do: 'review' };
   if (/^(?:покажи |расскажи |давай |разбер[а-я]* )?(?:(?:все |про )?остальное|мелочи|не ?срочное|остальные замечания|замечания)$/.test(t)) return { do: 'review', rest: true };
@@ -45,12 +48,14 @@ export function moveOf(text: string, codes: string[] = []): Move | null {
   if (/^(?:(?:открой|откройся|покажи|разверни|развернись|сделай) )?(?:все )?на (?:весь|полный) экран$|^развернись$/.test(t)) return { do: 'wide', on: true };
   if (/^(?:обычн[а-я]* (?:размер|окно)|сверни экран|уменьши(?:сь)?(?: окно)?|выйди из полного экрана)$/.test(t)) return { do: 'wide', on: false };
   const press = t.match(/^(?:нажми|кликни|жми)(?:те)?(?: на)?(?: кнопк[уи])? (.+)$/);
+  if (CLOSED.test(press?.[1] ?? '')) return { do: 'no', said: NO_ENTRY };
   if (press) return { do: 'press', name: press[1] };
   if (/^(?:открой|покажи) (?:новый заказ|новую смету|форму (?:нового )?заказа)$/.test(t)) return { do: 'go', place: { section: 'new-order' }, said: 'Открыл новый заказ.' };
 
   const find = FIND.test(t), go = GO.test(t);
   if (!find && !go) return null;
   const said = t.replace(find ? FIND : GO, ' ');
+  if (go && CLOSED.test(said)) return { do: 'no', said: NO_ENTRY };
   const hit = SECTIONS.find(([r]) => r.test(said));
   const rest = (hit ? said.replace(hit[0], ' ') : said).replace(FILL, ' ').replace(FILL, ' ').replace(/\s+/g, ' ').trim();
   if (hit && !rest) return find ? null : { do: 'go', place: { section: hit[1] }, said: hit[2] };

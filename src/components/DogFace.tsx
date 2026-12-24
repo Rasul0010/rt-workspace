@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { BackThings, FrontThings, HeadThings, PLAYS, type Play } from './dogPlays';
 
 // Джорджик, drawn and moved like a puppet: every part (head, ears, tail, paws, mouth) is on its own
 // spring, so one movement flows into another and the ears come a little after the head.
@@ -25,7 +26,7 @@ const SPRING: Partial<Record<Part, [number, number]>> = {
 };
 const USUAL: [number, number] = [140, 16];
 
-type Act = { name: string; ms: number; /** p: 0…1, s: seconds since its start */ pose: (t: Pose, p: number, s: number) => void };
+type Act = Partial<Pick<Play, 'go' | 'things'>> & { name: string; ms: number; /** p: 0…1, s: seconds since its start */ pose: (t: Pose, p: number, s: number) => void };
 const hump = (p: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, p)));
 const hold = (p: number) => Math.min(1, p * 5, (1 - p) * 5);
 const blink: Act = { name: 'blink', ms: 170, pose: t => { t.lid = 0; } };
@@ -45,13 +46,14 @@ const ALERT: Act[] = [blink, breath, blink,
   { name: 'hop', ms: 620, pose: (t, p) => { t.y = -9 * hump(p); t.perk = 1; } },
 ];
 const LOVE: Act = { name: 'love', ms: 1700, pose: (t, p, s) => { t.lid = 0; t.smile = 1; t.hy -= 3; t.hr = Math.sin(s * 9) * 6; t.tail = Math.sin(s * 30) * 24; t.el = -18; t.er = 18; t.y = -5 * Math.abs(Math.sin(s * 9)) * hold(p); t.tongue = 0.8; } };
-const SLEEP_AFTER = 2 * 60 * 1000;
+const SLEEP_AFTER = 5 * 60 * 1000;
+const PLAY_EVERY = 14000; // the rest between two games
 
-export default function DogFace({ mood, state = 'idle', pet = 0, className = '' }: { mood: DogMood; state?: DogState; /** grows with every pat */ pet?: number; className?: string }) {
+export default function DogFace({ mood, state = 'idle', pet = 0, plays = false, walk = 0, className = '' }: { mood: DogMood; state?: DogState; /** grows with every pat */ pet?: number; /** plays by himself while nobody needs him */ plays?: boolean; /** he goes left (−1) or right (1) */ walk?: number; className?: string }) {
   const id = useId().replace(/:/g, '');
   const svg = useRef<SVGSVGElement>(null);
-  const want = useRef({ mood, state });
-  want.current = { mood, state };
+  const want = useRef({ mood, state, plays, walk });
+  want.current = { mood, state, plays, walk };
   const rig = useRef<{ wake: () => void; play: (a: Act) => void } | null>(null);
 
   useEffect(() => {
@@ -59,6 +61,8 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
     const part = Object.fromEntries([...el.querySelectorAll<SVGElement>('[data-p]')].map(e => [e.dataset.p!, e]));
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const now: Pose = { ...REST, pop: still ? 1 : 0.3 }, speed = Object.fromEntries(PARTS.map(p => [p, 0])) as Pose;
+    const things = [...el.querySelectorAll<SVGElement>('[data-s]')], go = [0, 0, 0, 1];
+    let shownFor = '', queue: Play[] = [], played = performance.now() - PLAY_EVERY + 6000;
     const look = { x: 0, y: 0 };
     let act: { a: Act; at: number } | null = null, frame = 0, last = 0, since = performance.now(), was: DogState = want.current.state;
     let asleep = false, swing = 0, sayAt = 0, open = 0, accent = 0, left = 7;
@@ -82,6 +86,7 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
       } else if (st === 'listen') { t.hr = 13 + Math.sin(s * 1.6) * 2; t.perk = 1; t.brow = 1; t.wide = 0.6; t.er = Math.sin(s * 5) * 3; t.hx = 2; t.tail = Math.sin(s * 5) * 6; if (s % 3 < 0.13) t.lid = 0; return true; }
       else if (st === 'think') { t.fx = 0.75 + Math.sin(s * 1.3) * 0.2; t.fy = -1; t.hr = -7; t.brow = 0.6; t.pl = 13; t.el = Math.sin(s * 3) * 4; t.tail = Math.sin(s * 2.5) * 8; if (s % 2.6 < 0.13) t.lid = 0; return true; }
       else if (st === 'check') { const x = Math.sin(s * 1.9); t.glass = 1; t.gx = x; t.fx = x * 0.9; t.fy = 0.35; t.hr = x * 6; t.pr = 14; t.perk = 0.5; t.tail = Math.sin(s * 8) * 9; return true; }
+      if (want.current.walk && st === 'idle') { const step = Math.sin(s * 11), d = want.current.walk; act = null; t.y = -5 * Math.abs(step); t.pl = Math.max(0, step) * 15; t.pr = Math.max(0, -step) * 15; t.lean = d * -3 + step * 3; t.fx = d * 0.95; t.fy = 0; t.hr = d * 4 + step * 3; t.el = step * 7; t.er = step * 7; t.tail = Math.sin(s * 14) * 15; t.smile = 1; if (s % 2.7 < 0.13) t.lid = 0; return true; }
       if (act) { const p = (ms - act.at) / act.a.ms; if (p >= 1) act = null; else act.a.pose(t, p, (ms - act.at) / 1000); }
       return !!act;
     };
@@ -89,9 +94,10 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
     const draw = () => {
       const n = now, set = (p: string, v: string) => part[p]?.setAttribute('transform', v), f = (v: number) => v.toFixed(2);
       const sx = n.pop * (1 + n.sq * 0.7), sy = n.pop * (1 - n.sq);
-      set('all', `rotate(${f(n.lean)} 60 14) translate(60 ${f(112 + n.y)}) scale(${f(sx)} ${f(sy)}) translate(-60 -112)`);
-      const air = Math.max(0.35, 1 + n.y / 28) * n.pop;
-      set('shade', `translate(60 113) scale(${f(air)}) translate(-60 -113)`);
+      const [gx, gy, spin, flip] = go, away = `translate(${f(gx)} ${f(gy)}) rotate(${f(spin)} 60 70) translate(60 0) scale(${f(Math.abs(flip) < 0.12 ? 0.12 : flip)} 1) translate(-60 0) `;
+      set('all', `${gx || gy || spin || flip !== 1 ? away : ''}rotate(${f(n.lean)} 60 14) translate(60 ${f(112 + n.y)}) scale(${f(sx)} ${f(sy)}) translate(-60 -112)`);
+      const air = Math.max(0.35, 1 + (n.y + gy) / 34) * n.pop;
+      set('shade', `translate(${f(60 + gx)} 113) scale(${f(air)}) translate(-60 -113)`);
       set('tail', `rotate(${f(n.tail)} 80 101)`);
       set('head', `translate(${f(n.hx + n.fx * 2)} ${f(n.hy + n.fy * 1.6)}) rotate(${f(n.hr)} 60 72)`);
       // The far ear hides behind the head, the face goes further than the head: it looks turned, not moved.
@@ -124,10 +130,16 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
       last = ms;
       const st = want.current.state;
       if (st !== was) { if (was === 'carry') speed.sq += 3.2; else if (st === 'listen') speed.hy -= 60; was = st; since = ms; act = null; sayAt = 0; }
-      const t: Pose = { ...REST }, busy = aim(t, ms);
+      const t: Pose = { ...REST }, busy = aim(t, ms), a = act as { a: Act; at: number } | null;
+      // The things of a game are seen only while it goes on.
+      const game = a?.a.things ? a.a.name : '';
+      if (game !== shownFor) { shownFor = game; if (!game) played = ms; el.dataset.play = game; for (const x of things) x.setAttribute('display', game && x.dataset.s!.split(' ').includes(game) ? 'inline' : 'none'); }
+      if (a?.a.go) { const g = a.a.go((ms - a.at) / a.a.ms, (ms - a.at) / 1000); for (let i = 0; i < 4; i++) go[i] = g[i]; }
+      else for (let i = 0; i < 4; i++) { const home = i === 3 ? 1 : 0; go[i] += (home - go[i]) * 0.16; if (Math.abs(home - go[i]) < 0.02) go[i] = home; }
+      a?.a.things?.((name, transform, opacity) => { const x = part[name]; if (!x) return; x.setAttribute('transform', transform); if (opacity !== undefined) x.setAttribute('opacity', Math.max(0, Math.min(1, opacity)).toFixed(2)); }, (ms - a.at) / a.a.ms, (ms - a.at) / 1000);
       t.el -= speed.hr * 0.05 + speed.fx * 1.2; t.er -= speed.hr * 0.05 + speed.fx * 1.2; // ears come after the head
       if (st !== 'carry') { t.el += speed.y * 0.03; t.er -= speed.y * 0.03; }
-      let moving = busy;
+      let moving = busy || go[0] !== 0 || go[1] !== 0 || go[2] !== 0 || go[3] !== 1;
       for (let i = 0; i < 2; i++) for (const p of PARTS) { const [k, c] = SPRING[p] ?? USUAL; speed[p] += ((t[p] - now[p]) * k - speed[p] * c) * dt; now[p] += speed[p] * dt; }
       if (still) for (const p of PARTS) { now[p] = p === 'mouth' || p === 'lean' ? 0 : t[p]; speed[p] = 0; }
       else for (const p of PARTS) if (Math.abs(speed[p]) > 0.15 || Math.abs(t[p] - now[p]) > 0.05) moving = true;
@@ -145,7 +157,7 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
     const move = (e: PointerEvent) => {
       if (want.current.state === 'carry') { swing = Math.max(-26, Math.min(26, swing * 0.6 + e.movementX)); wake(); return; }
       if (e.timeStamp - at < 90) return;
-      if (!box || e.timeStamp - at > 700) box = el.getBoundingClientRect();
+      if (!box || e.timeStamp - at > 700) box = el.parentElement!.getBoundingClientRect();
       at = e.timeStamp;
       const dx = e.clientX - (box.left + box.width / 2), dy = e.clientY - (box.top + box.height * 0.4), far = Math.hypot(dx, dy) || 1, k = Math.min(1, far / 200);
       look.x = (dx / far) * k; look.y = (dy / far) * k;
@@ -154,17 +166,24 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
       wake();
     };
     addEventListener('pointermove', move, { passive: true }); addEventListener('pointerdown', move, { passive: true });
+    /** Every game once, in a new order each time; those that need space only where there is some. */
+    const game = (): Play => {
+      if (!queue.length) queue = [...PLAYS].sort(() => Math.random() - 0.5);
+      const free = el.parentElement!.getBoundingClientRect().left > 112, i = queue.findIndex(x => free || !x.wide);
+      if (i < 0) { const alone = PLAYS.filter(x => !x.wide); return alone[Math.floor(Math.random() * alone.length)]; } // no room for the other dog here
+      return queue.splice(i, 1)[0];
+    };
     let idle = 0;
     const next = () => { idle = window.setTimeout(() => {
       const { mood: m, state: st } = want.current;
-      if (document.visibilityState === 'visible' && !still && !act) { if (st === 'sleep' || asleep) play(breath); else if (st === 'idle') { const l = m === 'alarm' ? ALERT : IDLE; play(l[Math.floor(Math.random() * l.length)]); } }
+      if (document.visibilityState === 'visible' && !still && !act) { if (st === 'sleep' || asleep) play(breath); else if (st === 'idle' && want.current.plays && performance.now() - played > PLAY_EVERY) play(game()); else if (st === 'idle') { const l = m === 'alarm' ? ALERT : IDLE; play(l[Math.floor(Math.random() * l.length)]); } }
       next();
     }, 4000 + Math.random() * 5000); };
     next();
     return () => { cancelAnimationFrame(frame); clearTimeout(sleep); clearTimeout(idle); removeEventListener('pointermove', move); removeEventListener('pointerdown', move); rig.current = null; };
   }, []);
 
-  useEffect(() => { rig.current?.wake(); }, [mood, state]);
+  useEffect(() => { rig.current?.wake(); }, [mood, state, walk]);
   useEffect(() => { if (pet) rig.current?.play(LOVE); }, [pet]);
 
   const f = (n: string) => `url(#${id}${n})`;
@@ -175,12 +194,16 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
     </g>
   );
   return (
-    <svg ref={svg} viewBox="0 0 120 120" data-state={state} className={`dog ${className}`} aria-hidden="true">
+    // The picture is larger than he is: the other dog, the car and the balloons fit inside it. What a browser draws
+    // outside of a picture may be cut off (Safari does it while the picture moves).
+    <span className={`relative block ${className}`}>
+    <svg ref={svg} viewBox="-150 -120 310 255" data-state={state} className="dog pointer-events-none absolute max-w-none" style={{ left: '-125%', top: '-100%', width: '258.3333%', height: '212.5%' }} aria-hidden="true">
       <defs>
         <radialGradient id={`${id}fur`} cx="0.4" cy="0.2" r="0.95"><stop offset="0" stopColor="#ffc983" /><stop offset="0.55" stopColor="#ee9e50" /><stop offset="1" stopColor="#cf7a33" /></radialGradient>
         <linearGradient id={`${id}ear`} x1="0.3" y1="0" x2="0.6" y2="1"><stop offset="0" stopColor="#9c5223" /><stop offset="1" stopColor="#d98740" /></linearGradient>
         <radialGradient id={`${id}cream`} cx="0.5" cy="0.2" r="0.95"><stop offset="0" stopColor="#fffefb" /><stop offset="1" stopColor="#f6e2c8" /></radialGradient>
       </defs>
+      <BackThings />
       <g data-p="shade"><ellipse cx="60" cy="113" rx="32" ry="4" fill="#000" opacity="0.13" /></g>
       <g data-p="all">
         <g data-p="tail"><path d="M79 101 C96 103 107 92 103 76" fill="none" stroke="#e08f44" strokeWidth="11.5" strokeLinecap="round" /><path d="M104 83 C104.6 80 104 77.5 103 75.5" fill="none" stroke="#fff4e4" strokeWidth="9.5" strokeLinecap="round" /></g>
@@ -208,16 +231,18 @@ export default function DogFace({ mood, state = 'idle', pet = 0, className = '' 
               <path d="M52 53.2 C52 48.8 68 48.8 68 53.2 C68 57 63.5 59.8 60 59.8 C56.5 59.8 52 57 52 53.2Z" fill="#231612" /><ellipse cx="57.2" cy="52.3" rx="2.8" ry="1.2" fill="#fff" opacity="0.55" />
             </g>
           </g>
+          <HeadThings />
         </g>
         <path d="M43 76.5 Q60 87 77 76.5" fill="none" stroke="rgb(var(--ac-600))" strokeWidth="5" strokeLinecap="round" />
         <circle cx="60" cy="85.5" r="4.4" fill="#ffd257" stroke="#dba022" strokeWidth="1" />
         <g data-p="pr"><path d="M75.5 88 C76.5 97 75.5 105 75.5 109 H63.5 C62.5 102 62.5 95 63.5 88Z" fill="#e59549" /><ellipse cx="69.5" cy="109.5" rx="8.2" ry="5" fill={f('cream')} /><path d="M67 109.5v3M72 109.5v3" stroke="#d3b28a" strokeWidth="1.1" strokeLinecap="round" /></g>
         <g data-p="glass" transform="scale(0)"><path d="M8.5 10 L17 21" stroke="#7a4a26" strokeWidth="5" strokeLinecap="round" /><circle r="12.5" fill="#dff1ff" fillOpacity="0.32" stroke="rgb(var(--ac-600))" strokeWidth="3" /><path d="M-7 -4 Q-4.5 -8 0 -8.4" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></g>
       </g>
+      <FrontThings />
       {state === 'listen' && <g className="dog-waves" fill="none" stroke="rgb(var(--ac-600))" strokeWidth="2.6" strokeLinecap="round"><path d="M109 40 Q114 47 109 54" /><path d="M114 35 Q121 47 114 59" /></g>}
       {state === 'think' && <g className="dog-dots" fill="rgb(var(--ac-600))"><circle cx="103" cy="14" r="2.2" /><circle cx="109" cy="8" r="2.8" /><circle cx="115.5" cy="3" r="3.4" /></g>}
       <g className="dog-zzz" fill="none" stroke="#8b8b95" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M100 30 h7 l-7 8 h7" /><path d="M110 19 h5 l-5 6 h5" /></g>
       {pet > 0 && <g key={pet} className="dog-hearts" fill="#ef5a6f">{[[96, 30, 1], [22, 26, 0.75], [106, 48, 0.6]].map(([x, y, k]) => <g key={x} transform={`translate(${x} ${y}) scale(${k})`}><path d="M0 0 C-4 -7 -13 -3 -10 4 C-8 8 -3 11 0 14 C3 11 8 8 10 4 C13 -3 4 -7 0 0Z" /></g>)}</g>}
-    </svg>
+    </svg></span>
   );
 }

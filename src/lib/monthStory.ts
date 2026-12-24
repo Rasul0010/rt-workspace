@@ -17,7 +17,7 @@ const daysAgo = (day: string, now: Date) => Math.round((Date.parse(iso(now)) - D
 
 /** month: any day of it. The month that still goes on is called «пока» and is not compared. */
 export function monthStory(d: WatchData, month: Date, now = new Date()): Story {
-  const y = month.getFullYear(), m = month.getMonth(), from = iso(new Date(y, m, 1)), to = iso(new Date(y, m + 1, 0)), going = to >= iso(now);
+  const y = month.getFullYear(), m = month.getMonth(), from = iso(new Date(y, m, 1)), to = iso(new Date(y, m + 1, 0)), going = to > iso(now) || (to === iso(now) && now.getHours() < 19); // its last evening is the end
   const dayOf = (v: string | null | undefined) => (v ? iso(new Date(v)) : ''), within = (v: string, a = from, b = to) => v >= a && v <= b;
   const soldOn = (o: WatchData['orders'][number]) => dayOf(o.confirmed_at ?? o.created_at);
   const money = (l: WatchData['orders']) => sums(l.map(o => ({ amount: o.total_amount ?? 0, currency: o.currency })));
@@ -69,15 +69,17 @@ export function monthStory(d: WatchData, month: Date, now = new Date()): Story {
   if (best[0]) said.push(`Больше всех купил ${sayCode(best[0].client)}, ${sum(best[0])}.`);
   if (owe.length) said.push(`Сейчас нам должны ${sums(owe.map(o => ({ amount: o.sum, currency: o.currency })))}. Больше всех ${sayCode(owe[0].client)}, ${sum(owe[0])}.`);
   if (quiet.length) said.push(`Не заказывали: ${quiet.slice(0, 3).map(([c]) => sayCode(c)).join(', ')}${quiet.length > 3 ? ` и ещё ${quiet.length - 3}` : ''}.`);
-  return { text: out.join('\n'), said: said.join('\n'), push: '' };
+  return { text: out.join('\n'), said: said.join('\n'), push: [sold.length ? `Продажи: ${money(sold)}` : 'Продаж не было', paid.length ? `Оплаты: ${sums(paid)}` : '', owe.length ? `Долги: ${sums(owe.map(o => ({ amount: o.sum, currency: o.currency })))}` : ''].filter(Boolean).join('. ') };
 }
 
-/** The month whose results he gives by himself: the last one, in the first week of a new month. */
-export const monthDue = (now = new Date()) => (now.getDate() <= 7 ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : null);
+/** The evening of the last day of a month, from 19:00. */
+export const monthEnds = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getDate() === 1 && now.getHours() >= 19;
+/** The month whose results he gives by himself: from its last evening until the 7th of the next one. */
+export const monthDue = (now = new Date()) => (monthEnds(now) ? new Date(now.getFullYear(), now.getMonth(), 1) : now.getDate() <= 7 ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : null);
 export const monthId = (m: Date) => iso(m).slice(0, 7);
 
 /** «Итоги месяца», «отчёт за ноябрь», «итоги прошлого месяца». null = something else was asked. */
-export function monthAnswer(text: string, d: WatchData, now = new Date()): string | null {
+export function monthAsked(text: string, now = new Date()): Date | null {
   const t = low(text), words = t.split(' ');
   if (words.length > 9 || !/(?:^| )(?:итог|отчет|сводк)|месячн\S* (?:итог|отчет)/.test(t) || /недел|сегодня|вчера|(?:^| )д(?:ень|ня|ней)(?: |$)|запомни|напомн|закуп|прибыл|поставщик|достав|склад|сравн/.test(t)) return null;
   const named = STEM.findIndex(s => words.some(w => s.test(w))), year = Number(t.match(/(?:^| )(20\d\d)(?: |$)/)?.[1] ?? 0);
@@ -86,6 +88,5 @@ export function monthAnswer(text: string, d: WatchData, now = new Date()): strin
   if (named < 0 && !/месяц|месячн/.test(t)) return null;
   const y = now.getFullYear(), m = now.getMonth();
   const at = named >= 0 ? new Date(year || (named > m ? y - 1 : y), named, 1) : /прошл|предыдущ/.test(t) ? new Date(y, m - 1, 1) : /эт(?:от|ого)|текущ/.test(t) ? new Date(y, m, 1) : monthDue(now) ?? new Date(y, m, 1);
-  if (at > now) return 'Этот месяц ещё не наступил.';
-  return monthStory(d, at, now).text;
+  return at;
 }

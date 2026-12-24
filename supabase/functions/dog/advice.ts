@@ -3,8 +3,11 @@
 // Never sent: names, phones, profit, «Кто даст».
 import type Anthropic from 'npm:@anthropic-ai/sdk';
 import { clientFacts, clientOf, weekOf, type Advice, type DailyAdvice, type Finding, type WatchData } from '../../../src/lib/watchdog.ts';
+import { FLOW } from '../../../src/lib/requestFlow.ts';
 
 const SYSTEM = `Ты Джорджик, пёс-помощник (о себе в мужском роде), в программе торговой компании в Дубае, которая продаёт запчасти, подшипники, фильтры и масла. Каждое утро ты обходишь заказы, запросы, клиентов и товары, а хозяин читает твои советы на телефоне или слушает их голосом.
+
+${FLOW}
 
 Тебе дают результаты проверки в JSON:
 - findings: что нашли правила; ref — номер находки, client — код клиента.

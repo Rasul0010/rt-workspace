@@ -1,3 +1,4 @@
+import { withoutProfit } from './monthFull';
 import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
 import { askLocal, clientCodes, forgetRows, openNow, tableNow } from './dogLocal';
@@ -31,7 +32,7 @@ export interface DogAction {
 /** One article of an order; 0 and '' = not said. */
 export interface DogLine { article: string; brand: string; description: string; quantity: number; supplier: string; buy: number; sale: number }
 /** Section of the site to show, and what to show in it. */
-export type Place = { section: 'products' | 'requests' | 'clients' | 'orders' | 'accountant' | 'delivery' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
+export type Place = { section: 'products' | 'requests' | 'clients' | 'orders' | 'accountant' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
 export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
@@ -43,7 +44,8 @@ const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 /** The AI answers; without it Джорджик answers with his own head (dogBrain). */
-export async function askDog(text: string, history: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
+export async function askDog(text: string, talk: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
+  const history = talk.map(h => ({ ...h, text: withoutProfit(h.text) })); // the profit never goes to the AI
   const files = about.files ?? [], web = !files.length && wantsWeb(text);
   if (!files.length) {
     const wish = memoryWish(text, history);
@@ -65,7 +67,7 @@ export async function askDog(text: string, history: ChatLine[], owner: string, a
       if (clearQuestion(text)) { const r = await askLocal(text, history, owner).catch(() => null); if (r && !/^(?:Не понял|Какой |Какая |Напишите)|не нашёл/.test(r.reply)) return r; }
     }
   }
-  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6), order: about.order, chat: about.chat, focus: about.focus, files, stream: !!onText } });
+  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-12), order: about.order, chat: about.chat, focus: about.focus, files, stream: !!onText } });
   if (!error && data instanceof Response) {
     try { return await readStream<DogReply>(data, onText ?? (() => undefined)); }
     catch { throw new Error(files.length ? 'Не смог разобрать файл. Попробуйте ещё раз или пришлите меньше страниц' : 'Не получилось ответить. Попробуйте ещё раз'); }

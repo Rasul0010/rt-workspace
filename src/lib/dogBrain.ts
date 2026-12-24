@@ -1,3 +1,4 @@
+import { stageOf } from './requestFlow';
 import type { Product } from './supabase';
 import type { ChatLine, DogAction, DogReply } from './dogActions';
 import { invoiceDue } from './expenseLabels';
@@ -143,7 +144,6 @@ const ASK = { brand: 'Какой бренд?', article: 'Какой артику
 const GLUE: Record<string, string> = { [ASK.brand]: ' бренд ', [ASK.article]: ' артикул ', [ASK.client]: ' клиент ', [ASK.date]: ' ', [ASK.price]: ' цена ' };
 const blank: DogAction = { ...BLANK, type: 'create_product' };
 const say = (reply: string, ...actions: Partial<DogAction>[]): DogReply => ({ reply, actions: actions.map(a => ({ ...blank, ...a })) });
-const STATUS: Record<string, string> = { recieved: 'ждёт вашего ответа', offered: 'предложено клиенту', cso: 'клиент должен заказать', responsed: 'клиент ответил', confirmed: 'подтверждён' };
 export const HELP = column('Можно спросить', [['Полный отчёт за сегодня'], ['Что надо сделать'], ['Кто должен'], ['Что с клиентом TJ-10'], ['Цена артикула R457A-STD'], ['Создай артикул, запрос или клиента'], ['Напомни клиенту завтра']]);
 
 type Sum = Map<string, number>;
@@ -292,14 +292,14 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
   if (/(открой|покажи|открыть|зайди)/.test(t) && code && /заказ|смет|запрос/.test(t)) {
     if (/запрос/.test(t)) {
       const list = open.filter(r => same(r.title, code));
-      return list.length ? say(list.length === 1 ? `Открываю запрос ${code}.` : `У клиента ${code} ${plural(list.length, 'запрос', 'запроса', 'запросов')}, выберите.`, ...list.slice(0, 5).map(r => ({ type: 'open_request' as const, id: r.id, client: r.title, text: note(r.comment) || STATUS[r.status] }))) : say(`Запросов клиента ${code} нет.`);
+      return list.length ? say(list.length === 1 ? `Открываю запрос ${code}.` : `У клиента ${code} ${plural(list.length, 'запрос', 'запроса', 'запросов')}, выберите.`, ...list.slice(0, 5).map(r => ({ type: 'open_request' as const, id: r.id, client: r.title, text: note(r.comment) || stageOf(r) }))) : say(`Запросов клиента ${code} нет.`);
     }
     const list = ofClient.filter(active).length ? ofClient.filter(active) : ofClient.slice(0, 1);
     return list.length ? say(list.length === 1 ? `Открываю заказ клиента ${code}.` : `У клиента ${code} ${orders(list.length)}, выберите.`, ...list.slice(0, 5).map(o => ({ type: 'open_order' as const, id: o.id, client: o.client_code, confirmed: o.confirmed, text: `${past(o.created_at)}, ${o.confirmed ? (o.paid ? 'оплачен' : 'не оплачен') : 'не подтверждён'}` }))) : say(`Заказов клиента ${code} нет.`);
   }
 
   /* Questions */
-  if (/прибыл|закуп|маржа|наценк|заработал/.test(t)) return say('Прибыль и закуп под паролем, вслух я их не говорю. Откройте раздел «Бухгалтерия».');
+  if (/прибыл|закуп|маржа|наценк|заработал/.test(t)) return say('Прибыль и закуп под паролем, вслух я их не говорю. Они в разделе «Бухгалтерия», у меня туда нет доступа. Откройте его сами.');
   if (/\d/.test(wordsToNumbers(t)) && /(сколько будет|посчита|умнож|раздел|плюс|минус|процент|%|[*+×÷])/.test(t)) { const r = calc(t); return say(r !== null ? `Получается ${num(r)}.` : 'Не понял пример. Скажите так: 120 умножить на 3,5 плюс 10.'); }
 
   const confirmed = data.orders.filter(o => o.confirmed);
@@ -357,9 +357,9 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
   }
   if (/запрос/.test(t)) {
     const list = open.filter(r => r.status !== 'confirmed' && (!code || same(r.title, code)));
-    if (code) return say(list.length ? column(`Запросы ${code}: ${list.length}`, list.map(r => [note(r.comment) || 'Без комментария', '', STATUS[r.status] ?? r.status])) : `Открытых запросов у клиента ${code} нет.`);
+    if (code) return say(list.length ? column(`Запросы ${code}: ${list.length}`, list.map(r => [note(r.comment) || 'Без комментария', '', stageOf(r)])) : `Открытых запросов у клиента ${code} нет.`);
     list.sort((x, y) => Number(y.status === 'recieved') - Number(x.status === 'recieved'));
-    return say(list.length ? column(`Открытых запросов: ${list.length}`, list.map(r => [r.title.trim(), '', [note(r.comment), STATUS[r.status] ?? r.status].filter(Boolean).join(', ')])) : 'Открытых запросов нет.');
+    return say(list.length ? column(`Открытых запросов: ${list.length}`, list.map(r => [r.title.trim(), '', [note(r.comment), stageOf(r)].filter(Boolean).join(', ')])) : 'Открытых запросов нет.');
   }
   if (code) {
     const live = ofClient.filter(active), owe = debts(ofClient), f = b.findings.filter(x => same(x.client, code) && x.level === 'urgent');

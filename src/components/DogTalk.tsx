@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { askDog, describe, doesItself, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
-import { FILE_TYPES, MAX_FILES, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
+import { FILE_TYPES, MAX_PARTS, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
 import { firstSentence } from '../lib/dogStream';
 import { pressButton, scrollPage, type Move } from '../lib/dogNav';
 import { openOrder, type OrderRef } from '../lib/openOrder';
@@ -17,6 +17,7 @@ import { findClient } from '../lib/dogBrain';
 import { forgetRows, watchRows } from '../lib/dogLocal';
 import { lastUndo, undo, UNDO, withUndo } from '../lib/dogUndo';
 import { countWork, topicOf } from '../lib/dogWork';
+import { saveTalk, type Talk, type TalkLine } from '../lib/dogTalks';
 import { wantsWeb } from '../lib/dogWeb';
 import { canSpeak } from '../lib/dogVoice';
 
@@ -26,6 +27,7 @@ import { canSpeak } from '../lib/dogVoice';
 // «review»: he tells the notifications one by one and waits what to do with each.
 
 type Card = DogAction & { state: 'new' | 'busy' | 'done' | 'error'; note: string; /** result not shown yet, to not lose an unfinished form */ place?: Place | null; /** can be put back */ undo?: string };
+const ABOUT_TABLE = /файл|прайс|таблиц|excel|эксел|(?:^|\s)лист|позици|строк|колонк|в н[её]м|(?:^|\s)(?:там|оттуда)(?:\s|$)|из него|сравни|дешевле|дороже/i;
 type Line = ChatLine & { /** the report he gave by himself: read from its beginning */ story?: boolean; cards?: Card[]; files?: string[]; /** ready message to a client */ letter?: Letter & { client: string }; /** row in the base (chat of an order) */ row?: number | null };
 /** One notification to talk about. */
 export interface ReviewItem { id: string; client: string; text: string; todo?: string; target: Target; /** what to write to the client */ letter?: Letter }
@@ -79,6 +81,12 @@ interface Props {
   /** the whole screen */
   onWide: (on: boolean) => void;
   onRest: () => void;
+  /** a talk from the history; null = a new one */
+  talk: Talk | null;
+  /** opened by «Новый чат» or from the history: on the whole window */
+  chatty: boolean;
+  onNewTalk: () => void;
+  onHistory: () => void;
   /** the list of all chats */
   onChats: (memory?: boolean) => void;
   onClose: () => void;
@@ -132,9 +140,20 @@ export default function DogTalk(props: Props) {
   const onGo: Props['onGo'] = (p, force) => now.current.onGo(p, force);
   const onShow: Props['onShow'] = t => now.current.onShow(t);
   const onTalk = (spoken: boolean) => now.current.onTalk(spoken);
-  const [lines, setLinesState] = useState<Line[]>([]);
-  const all = useRef<Line[]>([]);
+  // A common talk is kept in the history as soon as the user has said something in it.
+  const [first] = useState<Line[]>(() => (order ? [] : (props.talk?.lines ?? []) as Line[]).map(l => ({ ...l, cards: l.cards?.map(c => ({ ...BLANK, ...c, state: c.state === 'done' ? 'done' : 'new', note: c.state === 'done' ? c.note : '', place: null })) })));
+  const [talkId] = useState(() => props.talk?.id ?? crypto.randomUUID());
+  const [lines, setLinesState] = useState<Line[]>(first);
+  const all = useRef<Line[]>(first);
+  const unsaved = useRef<(() => void) | null>(null);
   const setLines = (f: (l: Line[]) => Line[]) => { all.current = f(all.current); setLinesState(all.current); };
+  useEffect(() => {
+    if (order || lines === first || !lines.some(l => l.role === 'user')) return;
+    unsaved.current = () => { unsaved.current = null; saveTalk(owner, talkId, all.current.map(({ role, text: t, story, files: names, letter, cards }): TalkLine => ({ role, text: t, story, files: names, letter, cards: cards?.map(({ place, undo: back, ...c }) => { void place; void back; return c; }) }))); };
+    const t = setTimeout(() => unsaved.current?.(), 900);
+    return () => clearTimeout(t);
+  }, [lines]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => unsaved.current?.(), []);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -285,8 +304,12 @@ export default function DogTalk(props: Props) {
     } catch { mic.current = null; setNote('Диктовка здесь не работает. Нажмите микрофон на клавиатуре'); }
   }
 
+  // The tables of this talk: the next questions about them need no new file.
+  const tables = useRef<{ order: string; files: DogFile[] }>({ order: '', files: [] });
   async function send(value: string, spoken = false) {
-    const sent = files;
+    const sent = files, here = order?.id ?? '';
+    const kept = sent.filter(f => f.kind === 'table');
+    if (kept.length) tables.current = { order: here, files: kept };
     let task = value.trim().slice(0, 2000) || (sent.length ? (sent.length > 1 ? 'Разбери эти файлы' : 'Разбери этот файл') : '');
     if (!task || working.current || reading) return;
     if (STOP.test(task)) {
@@ -340,7 +363,7 @@ export default function DogTalk(props: Props) {
     };
     try {
       const about = itemNow.current, open = openOrder();
-      const r = await askDog(task, history, owner, { files: sent, ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
+      const r = await askDog(task, history, owner, { files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
       if (!alive.current) return;
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
       if (!cut.current && doesItself(task, r, sent.length)) {
@@ -390,11 +413,14 @@ export default function DogTalk(props: Props) {
     if (m.do === 'review') { now.current.onReview(m.rest); return; }
     if (m.do === 'offers') { now.current.onOffers(); return; }
     if (m.do === 'wide') { now.current.onWide(m.on); if (spoken) setTimeout(() => listen(true), 250); return; }
+    if (m.do === 'history') { now.current.onHistory(); return; }
+    if (m.do === 'chat' && m.fresh && !order) { now.current.onNewTalk(); return; }
     if (m.do === 'chat') {
       if (order) { if (m.fresh) newChat(); answer(m.fresh ? 'Новый чат открыт.' : 'Чат открыт.', spoken); } else if (!now.current.onChat()) tellIt('Сначала откройте заказ, чат есть в каждом заказе.');
       return;
     }
     if (m.do === 'scroll') { if (!scrollPage(m.to)) tellIt('Здесь нечего листать.'); else if (spoken) setTimeout(() => listen(true), 250); return; }
+    if (m.do === 'no') { tellIt(m.said); return; }
     if (m.do === 'press') { tellIt(pressButton(m.name)); return; }
     const key = JSON.stringify(m.place), again = refused.current === key;
     if (onGo(m.place, again)) { refused.current = ''; tellIt(m.said); return; }
@@ -491,8 +517,7 @@ export default function DogTalk(props: Props) {
     setNote(''); setReading(true);
     const out = [...files], bad: string[] = [];
     for (const f of list) {
-      if (out.length >= MAX_FILES) { bad.push(`Не больше ${MAX_FILES} файлов за раз`); break; }
-      try { const x = await readFile(f); if (out.reduce((s, y) => s + sizeOf(y), sizeOf(x)) > MAX_TOTAL) bad.push(`${f.name}: вместе слишком много, отправьте отдельно`); else out.push(x); } catch (e) { bad.push((e as Error).message); }
+      try { const x = await readFile(f); if (out.length + x.length > MAX_PARTS) { bad.push(`Не больше ${MAX_PARTS} файлов и листов за раз`); break; } if ([...out, ...x].reduce((s, y) => s + sizeOf(y), 0) > MAX_TOTAL) bad.push(`${f.name}: вместе слишком много, отправьте отдельно`); else out.push(...x); } catch (e) { bad.push((e as Error).message); }
     }
     if (!alive.current) return;
     setFiles(out); setReading(false);
@@ -503,7 +528,7 @@ export default function DogTalk(props: Props) {
   const lastRow = lines.map(x => x.role === 'user' || !!x.story).lastIndexOf(true);
 
   return (
-    <div ref={root} className={`flex ${lines.length && !order ? 'min-h-[190px]' : 'min-h-0'} flex-col border-t border-zinc-100 ${order || props.wide ? 'flex-1 justify-end' : ''}`}>
+    <div ref={root} className={`flex ${lines.length && !order && !props.chatty ? 'min-h-[190px]' : 'min-h-0'} flex-col border-t border-zinc-100 ${order || props.wide || props.chatty ? 'flex-1 justify-end' : ''}`}>
       {over && <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-accent-500 bg-white/90 text-[15px] font-medium text-accent-600">Отпустите фото или файл здесь</div>}
       {order && (
         <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 pt-2.5">
@@ -513,6 +538,7 @@ export default function DogTalk(props: Props) {
       )}
       {known.length > 0 && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-zinc-500"><span className="font-medium text-accent-600">Помню: </span>{known.slice(0, 3).map(m => m.text.replace(/[.\s]+$/, '')).join('. ')}</p>}
       {order && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">{loading ? 'Загружаю…' : 'Напишите цены поставщика или перетащите сюда фото и файлы. На каждого поставщика можно открыть свой чат.'}</p>}
+      {props.chatty && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">О чём поговорим? Напишите или скажите. Можно прислать фото и файлы.</p>}
       {(lines.length > 0 || busy) && (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-3">
           {lines.map((l, li) => (
@@ -553,7 +579,7 @@ export default function DogTalk(props: Props) {
       )}
       {(files.length > 0 || reading) && (
         <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pt-2">
-          {files.map((f, i) => <span key={i} className="flex h-7 max-w-[200px] items-center gap-1 rounded-full bg-zinc-100 pl-3 pr-1 text-[12px] text-zinc-700"><span className="truncate">{f.name}</span><button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Убрать ${f.name}`} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-zinc-200"><X size={11} /></button></span>)}
+          {files.map((f, i) => <span key={i} className="flex h-7 max-w-[200px] items-center gap-1 rounded-full bg-zinc-100 pl-3 pr-1 text-[12px] text-zinc-700"><span className="truncate">{f.name}{f.kind === 'table' ? ` · ${f.rows.toLocaleString('ru-RU')} строк` : ''}</span><button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Убрать ${f.name}`} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-zinc-200"><X size={11} /></button></span>)}
           {reading && <span className="text-[12px] text-zinc-400">Готовлю файл…</span>}
         </div>
       )}

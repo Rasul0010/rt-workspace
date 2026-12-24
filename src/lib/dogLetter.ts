@@ -1,10 +1,11 @@
 import { invoiceDue } from './expenseLabels';
+import { nextStep } from './requestFlow';
 import type { Finding, WatchData } from './watchdog';
 
 // Ready messages to clients. Written here from the rows, without the AI; the user copies and sends them.
 
-export interface Letter { kind: 'pay' | 'delivery' | 'confirm' | 'answer' | 'decide' | 'quiet'; /** day of the order, dd.mm */ day?: string; sum?: string; /** several orders */ orders?: number }
-export const LETTER_NAME: Record<Letter['kind'], string> = { pay: 'про оплату', delivery: 'про доставку', confirm: 'про подтверждение заказа', answer: 'про запрос', decide: 'про решение', quiet: 'о новом заказе' };
+export interface Letter { kind: 'pay' | 'delivery' | 'confirm' | 'answer' | 'offer' | 'decide' | 'inform' | 'quiet'; /** day of the order, dd.mm */ day?: string; sum?: string; /** several orders */ orders?: number }
+export const LETTER_NAME: Record<Letter['kind'], string> = { pay: 'про оплату', delivery: 'про доставку', confirm: 'про подтверждение заказа', answer: 'про запрос', offer: 'о нашем предложении', decide: 'про решение', inform: 'о доставке', quiet: 'о новом заказе' };
 
 export function letterText(l: Letter, lang: 'ru' | 'en'): string {
   const ru = lang === 'ru', of = l.day ? (ru ? ` от ${l.day}` : ` of ${l.day}`) : '';
@@ -15,6 +16,8 @@ export function letterText(l: Letter, lang: 'ru' | 'en'): string {
     case 'delivery': return ru ? `Здравствуйте! По вашему заказу${of}: уточняем доставку и скоро сообщим вам срок. Спасибо за ожидание!` : `Hello! Regarding your order${of}: we are checking the delivery and will let you know the date soon. Thank you for waiting!`;
     case 'confirm': return ru ? `Здравствуйте! Мы подготовили для вас предложение${of}. Подскажите, пожалуйста, подтверждаете заказ или нужно что-то изменить?` : `Hello! We prepared an offer${of} for you. Could you please tell us if you confirm the order or would like to change something?`;
     case 'answer': return ru ? 'Здравствуйте! Ваш запрос получили, готовим ответ. Спасибо за ожидание!' : 'Hello! We have received your request and are preparing our answer. Thank you for waiting!';
+    case 'offer': return ru ? 'Здравствуйте! Напоминаем о нашем предложении. Подскажите, пожалуйста, интересно ли оно вам? Если готовы заказать, мы всё оформим.' : 'Hello! A kind reminder about our offer. Could you please tell us if you are interested? If you are ready to order, we will arrange everything.';
+    case 'inform': return ru ? 'Здравствуйте! Доставку по вашему заказу мы организовали. Если есть вопросы, напишите нам. Спасибо!' : 'Hello! We have arranged the delivery of your order. If you have any questions, please write to us. Thank you!';
     case 'decide': return ru ? 'Здравствуйте! Подскажите, пожалуйста, что вы решили по вашему запросу? Если нужно, уточним цены и сроки.' : 'Hello! Could you please tell us what you decided about your request? We can check the prices and delivery time again if needed.';
     case 'quiet': return ru ? 'Здравствуйте! Давно не было от вас заказов. Нужны ли сейчас запчасти? Пришлите артикулы, и мы подготовим цены.' : 'Hello! We have not had an order from you for a while. Do you need any spare parts now? Send us the part numbers and we will prepare the prices.';
   }
@@ -30,7 +33,12 @@ export function letterOf(f: Finding, d: WatchData): Letter | undefined {
     case 'undelivered': return { kind: 'delivery', day };
     case 'smeta-old': return { kind: 'confirm', day };
     case 'no-answer': return { kind: 'answer' };
-    case 'due': case 'idle': return { kind: 'decide' };
+    case 'inform': return { kind: 'inform' };
+    case 'due': case 'idle': {
+      const r = d.requests.find(x => x.id === f.target?.id);
+      if (r?.status === 'confirmed') return nextStep(r)?.id === 'inform' ? { kind: 'inform' } : undefined;
+      return { kind: r?.status === 'recieved' ? 'answer' : r?.status === 'responsed' ? 'decide' : 'offer' };
+    }
     case 'quiet': return { kind: 'quiet' };
   }
 }

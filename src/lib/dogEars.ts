@@ -15,13 +15,13 @@ const Speech = w.SpeechRecognition ?? w.webkitSpeechRecognition;
 export const canHear = !!Speech;
 
 /** One phrase. onEnd gets everything heard ('' = nothing) and the error, if any. */
-export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, error: string) => void): { stop: () => void; abort: () => void } {
+export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, error: string) => void, /** a long explanation: the silence that ends it, ms */ pause = 0): { stop: () => void; abort: () => void } {
   let heard = '', error = '', dropped = false, still: ReturnType<typeof setTimeout> | undefined;
   const r = new Speech!();
-  r.lang = 'ru-RU'; r.interimResults = true; r.continuous = false;
+  r.lang = 'ru-RU'; r.interimResults = true; r.continuous = pause > 0;
   r.onresult = e => { heard = Array.from(e.results, x => x[0].transcript).join(' ').trim(); onText(heard);
     // Said and silent: do not wait for the browser, which may listen for some seconds more. A long task has longer pauses.
-    clearTimeout(still); if (heard) still = setTimeout(() => r.stop(), heard.split(' ').length <= 4 ? 900 : 1500); };
+    clearTimeout(still); if (heard) still = setTimeout(() => r.stop(), pause || (heard.split(' ').length <= 4 ? 900 : 1500)); };
   r.onerror = e => { error = e.error; };
   r.onend = () => { clearTimeout(still); micReleased(); if (!dropped) onEnd(heard, error); };
   r.start();

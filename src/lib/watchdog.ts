@@ -1,6 +1,7 @@
 import type { Client, OrderRequest, Product, Proforma, ProformaItem } from './supabase';
 import { invoiceDue } from './expenseLabels';
 import { sayCode, sayCodes } from './clientCodes';
+import { KIND_NAME, STAGE_TODO, kindOfOrder, nextStep } from './requestFlow';
 
 // Checks of the watch dog: used by the site (WatchDog.tsx) and by the daily walk on the server
 // (supabase/functions/dog). Pure functions: rows in → findings out. Every finding is named by the
@@ -56,7 +57,7 @@ export function clientFacts(d: WatchData, now = new Date()): ClientFacts[] {
 
 // What to do about each kind of finding, by the beginning of its id.
 const TODO: Record<string, string> = {
-  'delivered-unpaid': 'Напомните клиенту об оплате', unpaid: 'Напомните клиенту об оплате', undelivered: 'Проверьте, где груз, и сообщите клиенту',
+  'delivered-unpaid': 'Напомните клиенту об оплате', unpaid: 'Напомните клиенту об оплате', undelivered: 'Организуйте доставку и сообщите клиенту',
   'supplier-unpaid': 'Заплатите поставщикам или отметьте оплату', 'smeta-old': 'Спросите клиента, подтверждает ли он заказ', missing: 'Дозаполните заказ',
   'unknown-client': 'Исправьте код или добавьте клиента', 'below-cost': 'Проверьте цены продажи', dearer: 'Проверьте цену закупа', cheaper: 'Проверьте цену для клиента',
   'same-number': 'Исправьте номер', due: 'Свяжитесь с клиентом и поставьте новую дату', 'no-answer': 'Ответьте клиенту', idle: 'Узнайте, что решил клиент, и поставьте напоминание',
@@ -70,6 +71,7 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
   const itemsOf = new Map<string, WatchItem[]>();
   for (const i of d.items) { const l = itemsOf.get(i.proforma_id); if (l) l.push(i); else itemsOf.set(i.proforma_id, [i]); }
   const codes = new Set(d.clients.map(c => norm(c.code)).filter(Boolean));
+  const requestOf = new Map(d.requests.filter(r => r.proforma_id).map(r => [r.proforma_id!, r]));
   const byDate = [...d.orders].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   // Orders
@@ -78,14 +80,19 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
     const target: Target = { type: 'order', id: p.id, confirmed: p.confirmed };
     const age = daysBetween(dateOf(p), now);
     const order = `Заказ был ${ago(age)}`;
-    const add = (rule: string, level: Finding['level'], text: string) => out.push({ id: `${rule}:${p.id}`, level, client, text, target });
+    const add = (rule: string, level: Finding['level'], text: string, todo?: string) => out.push({ id: `${rule}:${p.id}`, level, client, text, target, todo });
     const items = itemsOf.get(p.id) ?? [];
 
     if (p.confirmed) {
       const due = invoiceDue(p);
       if (due > 0.004 && p.delivered && daysBetween(p.delivered_at ?? dateOf(p), now) >= 3) add('delivered-unpaid', 'urgent', `${order}, доставлен, но не оплачен: ${money(due)} ${p.currency}`);
       else if (due > 0.004 && age >= 7) add('unpaid', 'urgent', `${order}, не оплачен: ${money(due)} ${p.currency}`);
-      if (!p.delivered && age >= 14) add('undelivered', 'urgent', `${order}, не доставлен`);
+      // Goods in stock should be on the way; a factory order or a new arrival is waited for.
+      const kind = kindOfOrder(p, requestOf.get(p.id));
+      if (!p.delivered && age >= 14) {
+        if (kind === 'b2b' || kind === 'na') add('undelivered', 'note', `${order}, ${KIND_NAME[kind]}, ждём ${kind === 'b2b' ? 'товар от завода' : 'новое поступление'}`, `Уточните срок у ${kind === 'b2b' ? 'завода' : 'поставщика'} и сообщите клиенту`);
+        else add('undelivered', 'urgent', `${order}, ${kind ? 'товар в наличии, ' : ''}не доставлен`);
+      }
       if (p.paid) {
         const left = [...new Set(items.filter(i => (i.supplier ?? '').trim() && !i.supplier_paid).map(i => i.supplier.trim()))];
         if (left.length) add('supplier-unpaid', 'note', `${order}, клиент оплатил, поставщикам не отмечено: ${left.join(', ')}`);
@@ -134,17 +141,20 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
   for (const r of d.requests) {
     const c = r.comment ?? '';
     if (/ ⟦lost:/.test(c)) continue; // «Отказ / потерян»
-    const due = (c.match(/⟦due:(\d{4}-\d{2}-\d{2})⟧/) ?? [])[1];
+    const due = r.status === 'confirmed' && r.check_paid ? undefined : (c.match(/⟦due:(\d{4}-\d{2}-\d{2})⟧/) ?? [])[1]; // as on the card
     // A smeta number at the start of the comment is left out, like the order number.
     const note = c.replace(/ ⟦[^⟧]*⟧/g, '').replace(/^\s*\d{3,}(?:\/\d+)?\s*[-–=:]?\s*/, '').trim();
     const what = `Запрос${note ? ` «${note.slice(0, 40)}»` : ''}`;
-    const add = (rule: string, level: Finding['level'], text: string) => out.push({ id: `${rule}:${r.id}${rule === 'due' ? `:${due}` : ''}`, level, client: r.title.trim() || 'Без кода клиента', text, target: { type: 'request', id: r.id } });
+    const add = (rule: string, level: Finding['level'], text: string, todo?: string) => out.push({ id: `${rule}:${r.id}${rule === 'due' ? `:${due}` : ''}`, level, client: r.title.trim() || 'Без кода клиента', text, target: { type: 'request', id: r.id }, todo });
+    const next = r.status === 'confirmed' ? nextStep(r) : null, todo = STAGE_TODO[r.status] ?? next?.todo;
     const idle = daysBetween(r.updated_at ?? r.created_at, now);
-    if (due && due < today) add('due', 'urgent', `${what}: срок напоминания прошёл ${ago(daysBetween(due + 'T12:00:00', now))}`);
+    if (due && due < today) add('due', 'urgent', `${what}: срок напоминания прошёл ${ago(daysBetween(due + 'T12:00:00', now))}`, todo && `${todo} и поставьте новую дату`);
     else if (!due && r.status === 'recieved' && idle >= 3) add('no-answer', 'urgent', `${what}: клиент ждёт ответа ${daysWord(idle)}`);
-    else if (!due && ['offered', 'cso', 'responsed'].includes(r.status) && idle >= 7) add('idle', 'note', `${what}: нет движения ${daysWord(idle)}, напоминание не стоит`);
+    else if (!due && ['offered', 'cso', 'responsed'].includes(r.status) && idle >= 7) add('idle', 'note', `${what}: ${r.status === 'responsed' ? 'вы дали ответ' : 'вы предложили'}, клиент молчит ${daysWord(idle)}, напоминание не стоит`, todo);
     // The marks on the request must match its order.
     const p = r.proforma_id ? orderById.get(r.proforma_id) : undefined;
+    // The four marks of a confirmed request. The first three of a linked order are checked by the order itself.
+    if (next && !due && idle >= 3 && (next.id === 'inform' || !p?.confirmed)) add(next.id === 'inform' ? 'inform' : 'step', 'note', next.id === 'inform' ? `${what}: оплата и доставка готовы, клиенту ещё не сообщили` : `${what}: клиент подтвердил, ${next.missing}`, next.todo);
     if (p?.confirmed && !!p.paid !== !!r.check_paid) add('paid-mismatch', 'note', `${what}: оплата в запросе и в заказе отмечена по-разному`);
     if (p?.confirmed && !!p.delivered !== !!r.check_delivered) add('delivered-mismatch', 'note', `${what}: доставка в запросе и в заказе отмечена по-разному`);
   }
@@ -176,7 +186,7 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
   }
   // What he was asked to remember for this day; two weeks are enough to be seen.
   for (const m of d.memory ?? []) if (m.remind_on <= today && daysBetween(`${m.remind_on}T12:00:00`, now) <= 14) out.push({ id: `memory:${m.id}`, level: 'urgent', client: m.client || 'Память', text: `Вы просили напомнить: ${m.text}`, target: null });
-  return out.map(f => ({ ...f, todo: TODO[f.id.split(':')[0]] })).sort((a, b) => Number(a.level === 'note') - Number(b.level === 'note'));
+  return out.map(f => ({ ...f, todo: f.todo ?? TODO[f.id.split(':')[0]] })).sort((a, b) => Number(a.level === 'note') - Number(b.level === 'note'));
 }
 
 /** One group per client code; clients with something urgent come first. */

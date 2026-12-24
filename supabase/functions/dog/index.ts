@@ -14,6 +14,7 @@ import { askForAdvice } from './advice.ts';
 import { ask, type AskFile } from './ask.ts';
 import { askWeb } from './web.ts';
 import { wantsWeb } from '../../../src/lib/dogWeb.ts';
+import { monthStory } from '../../../src/lib/monthStory.ts';
 import { weekStory } from '../../../src/lib/weekStory.ts';
 import { offerLists } from '../../../src/lib/offerLists.ts';
 import { workFacts } from '../../../src/lib/workFacts.ts';
@@ -114,10 +115,19 @@ async function walk(day: string, notified: boolean) {
   await db.from('dog_reports').update({ findings: findings.length, ai: daily, error, finished_at: new Date().toISOString() }).eq('day', day);
   if (notified) return; // a later try only adds the advice
   await keepSent(findings.filter(f => f.level === 'urgent'));
+  // Only important things are worth a notification; a quiet day is seen on the site.
   const { title, body } = pushText(findings, daily);
-  const devices = await notify(title, body);
-  await db.from('push_log').insert({ k: `dog|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
+  if (findings.some(f => f.level === 'urgent')) {
+    const devices = await notify(title, body);
+    await db.from('push_log').insert({ k: `dog|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
+  }
   await db.from('dog_reports').update({ notified_at: new Date().toISOString() }).eq('day', day);
+}
+
+/** «Идеи: 3»: made by the morning walk on Saturdays. */
+async function ideasToday(day: string) {
+  const { data } = await db.from('dog_reports').select('ai').eq('day', day).maybeSingle(), n = (data?.ai as DailyAdvice | null)?.ideas?.length ?? 0;
+  return n ? `Идей: ${n}` : '';
 }
 
 /** 19:00: the day in one notification. Counted here, nothing goes to the AI. */
@@ -130,11 +140,10 @@ async function evening(day: string) {
   const soon = remind.filter(r => /: завтра$/.test(r.text)).map(r => r.client);
   const title = '🐶 Джорджик: итог дня';
   const body = [dayStory(dubai, findings, now).push, soon.length ? `Завтра напомнить: ${soon.slice(0, 3).join(', ')}` : ''].filter(Boolean).join('. ');
-  const devices = await notify(title, body);
-  await db.from('push_log').insert({ k: `dog-evening|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
+  if (soon.length || findings.some(f => f.level === 'urgent')) await db.from('push_log').insert({ k: `dog-evening|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices: await notify(title, body) });
   const more = async (k: string, target: string, title: string, body: string) => { await db.from('push_log').insert({ k: `${k}|${day}`, kind: 'dog', target, owner: OWNER, title, body, devices: await notify(title, body, target) }); };
-  if (now.getUTCDay() === 6) await more('dog-week', 'week', '🐶 Джорджик: отчёт за неделю', weekStory(dubai, findings, now).push);
-  if (new Date(now.getTime() + 86400000).getUTCDate() === 1) { const n = offerLists(dubai, now).length; if (n) await more('dog-offers', 'offers', '🐶 Джорджик: списки для клиентов готовы', `Клиентов: ${n}. Только артикулы, для запроса поставщикам`); }
+  if (now.getUTCDay() === 6) await more('dog-week', 'week', '🐶 Джорджик: отчёт за неделю', [weekStory(dubai, findings, now).push, await ideasToday(day)].filter(Boolean).join('. '));
+  if (new Date(now.getTime() + 86400000).getUTCDate() === 1) { const n = offerLists(dubai, now).length; await more('dog-month', 'month', '🐶 Джорджик: отчёт за месяц', [monthStory(dubai, now, now).push, n ? `Предложения для клиентов готовы: ${n}` : ''].filter(Boolean).join('. ')); }
 }
 
 /** The user named in the login; only a hint, auth.getUser checks it. */
@@ -145,13 +154,13 @@ const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 /** Files as the site sends them: at most 5, of known kinds, not too big. null = something else came. */
 function filesOf(v: unknown): AskFile[] | null {
   if (v === undefined || v === null) return [];
-  if (!Array.isArray(v) || v.length > 5) return null;
+  if (!Array.isArray(v) || v.length > 12) return null;
   let size = 0;
   const out = v.map((f): AskFile | null => {
     const kind = f?.kind, body = kind === 'text' ? f.text : f?.data;
-    if (!['image', 'pdf', 'text'].includes(kind) || typeof body !== 'string' || !body || (kind !== 'text' && !/^[A-Za-z\d+/]+=*$/.test(body))) return null;
+    if (!['image', 'pdf', 'text', 'table'].includes(kind) || typeof body !== 'string' || !body || (kind !== 'text' && !/^[A-Za-z\d+/]+=*$/.test(body))) return null;
     size += body.length;
-    return { kind, name: String(f.name ?? '').slice(0, 120), ...(kind === 'text' ? { text: body } : { data: body }) };
+    return { kind, name: String(f.name ?? '').slice(0, 120), ...(kind === 'text' ? { text: body } : { data: body }), ...(kind === 'table' ? { brief: String(f.brief ?? '').slice(0, 30000) } : {}) };
   });
   return size > 9_500_000 || out.includes(null) ? null : out as AskFile[];
 }
@@ -183,8 +192,8 @@ Deno.serve(async req => {
       const f = body.focus, focus = f && typeof f === 'object' ? { client: String(f.client ?? '').slice(0, 60), text: String(f.text ?? '').slice(0, 500), id: String(f.id ?? '').slice(0, 60) } : null;
       const about = { order: UUID.test(String(body.order ?? '')) ? String(body.order) : null, chat: Number.isInteger(body.chat) ? body.chat as number : null, focus, files };
       const history = (Array.isArray(body.history) ? body.history : []).slice(-12).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 6000) }));
-      const go = (onText?: (t: string) => void) => ask(new Anthropic({ apiKey: key, timeout: files.length ? 120_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about, onText);
-      const web = wantsWeb(text) && !files.length, goWeb = (onText?: (t: string) => void) => askWeb(new Anthropic({ apiKey: key, timeout: 120_000, maxRetries: 1 }), db, OWNER, text, history, about.order, onText);
+      const go = (onText?: (t: string) => void) => ask(new Anthropic({ apiKey: key, timeout: files.length ? 130_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about, onText);
+      const web = wantsWeb(text) && !files.length && body.teach !== true, goWeb = (onText?: (t: string) => void) => askWeb(new Anthropic({ apiKey: key, timeout: 120_000, maxRetries: 1 }), db, OWNER, text, history, about.order, onText);
       if (body.stream !== true) return json(await (web ? goWeb() : go()));
       // The site shows and says the answer while it is being written (src/lib/dogStream.ts).
       const enc = new TextEncoder();

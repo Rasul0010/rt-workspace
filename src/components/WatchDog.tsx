@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, ChevronUp, Ear, FileSpreadsheet, Lightbulb, Maximize2, MessageCircle, Minimize2, Minus, EarOff, RefreshCw, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ChevronUp, Ear, FileSpreadsheet, Brain, Lightbulb, Maximize2, MessageCircle, Minimize2, Minus, EarOff, Plus, RefreshCw, Volume2, VolumeX, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import DogFace, { type DogState } from './DogFace';
 import DogOffers from './DogOffers';
 import OrderBoard from './OrderBoard';
 import DogTalk, { type ReviewItem } from './DogTalk';
 import DogChats from './DogChats';
+import DogHistory from './DogHistory';
 import { chatTitle, onOrderChat, openOrder, type OrderRef } from '../lib/openOrder';
 import { warmRows } from '../lib/dogLocal';
 import { dayStory, type Story } from '../lib/dayStory';
@@ -16,12 +17,14 @@ import { letterOf, type Letter } from '../lib/dogLetter';
 import { inStep, pullState, pushState } from '../lib/dogSync';
 import { joinWork, readWork, saveWork, type Work } from '../lib/dogWork';
 import { WAKES } from '../lib/dogNav';
-import { monthDue, monthId, monthStory } from '../lib/monthStory';
+import { monthDue, monthId } from '../lib/monthStory';
+import { fullMonth, loadMonth } from '../lib/monthFull';
 import type { Place } from '../lib/dogActions';
 import { canSpeak, russianVoice, speak, stopSpeaking, type Phrase } from '../lib/dogVoice';
 import { byClient, inspect, speechOf, weekOf, type DailyAdvice, type Finding, type Target, type Week } from '../lib/watchdog';
 import { loadWatchData } from '../lib/watchdata';
 import { dayReport, type DayReport } from '../lib/dayReport';
+import type { Talk } from '../lib/dogTalks';
 import { sayCode, sayCodes } from '../lib/clientCodes';
 import { phrasesOf } from '../lib/dogText';
 import { afterName, afterStop, canHear, hearHold, waitForName } from '../lib/dogEars';
@@ -31,7 +34,7 @@ import { afterName, afterStop, canHear, hearHold, waitForName } from '../lib/dog
 // The advice comes from the daily walk on the server. Reads only, never changes anything.
 
 type SiteCheck = { label: string; ok: boolean | null; text: string };
-interface Report { at: Date; findings: Finding[]; day: DayReport; week: Week; site: SiteCheck[]; daily: DailyAdvice | null; dailyDay: string; /** the report he gives by himself */ story: Story; /** results of the week; id: only on Saturday evening and Sunday */ weekly: { id: string; story: Story }; /** ready messages to clients by the id of a remark */ letters: Record<string, Letter>; /** results of the last month, in the first week of a new one */ month: { id: string; story: Story } | null }
+interface Report { at: Date; findings: Finding[]; day: DayReport; week: Week; site: SiteCheck[]; daily: DailyAdvice | null; dailyDay: string; /** given once a week, on Saturday */ ideas: string[]; /** the report he gives by himself */ story: Story; /** results of the week; id: only on Saturday evening and Sunday */ weekly: { id: string; story: Story }; /** ready messages to clients by the id of a remark */ letters: Record<string, Letter>; /** results of a month: from its last evening until the 7th */ month: { id: string; story: Story } | null }
 
 const POS_KEY = 'rt_dog_pos';
 const BOX_KEY = 'rt_dog_box'; // how far his window was moved from the corner
@@ -40,7 +43,8 @@ const NAME_KEY = 'rt_dog_name'; // answers to his name (microphone on while the 
 const SEEN_KEY = 'rt_dog_told'; // notifications already discussed, with the day
 const NOTE_REST = 7; // days a discussed note stays quiet; an urgent one comes back the next day
 const HELLO_KEY = 'rt_dog_hello'; // when he last told the news by himself
-const HELLO_EVERY = 3 * 60 * 60 * 1000;
+const HELLO_EVERY = 30 * 60 * 1000; // what is important he repeats this often
+const QUIET_KEY = 'rt_dog_quiet', QUIET_EVERY = 60 * 60 * 1000, QUIET_AFTER = 10 * 60 * 1000; // the rest: a note without the voice, not right after the important
 const MONTH_KEY = 'rt_dog_month'; // the last month whose results he gave by himself
 const WEEK_KEY = 'rt_dog_week'; // the last week whose report he gave by himself
 const OFFERS_KEY = 'rt_dog_offers'; // the last month whose lists for clients he told about
@@ -56,6 +60,8 @@ const RUNS_URL = 'https://api.github.com/repos/Rasul0010/rt-workspace/actions/ru
 const read = <T,>(key: string, fallback: T): T => { try { return (JSON.parse(localStorage.getItem(key) ?? 'null') as T) ?? fallback; } catch { return fallback; } };
 const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage unavailable */ } };
 
+const BACK_AFTER = 30 * 60 * 1000;
+let greeted = false; // in this visit; kept here because he is not drawn in «Бухгалтерия»
 const dubaiDay = (shift = 0) => new Date(Date.now() + 4 * 3600000 + shift * 86400000).toISOString().slice(0, 10);
 interface DailyRow { day: string; ai: DailyAdvice | null; error: string | null; finished_at: string | null }
 /** The last walk of the server (supabase/functions/dog). */
@@ -160,6 +166,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const [heard, setHeard] = useState(false); // his name was caught, he answers in a moment
   const [chats, setChats] = useState(false); // the list of all chats
   const [memory, setMemory] = useState(false); // … opened on «Память»
+  const [history, setHistory] = useState(false); // the list of the talks
+  const [talk, setTalk] = useState<{ n: number; on: boolean; talk: Talk | null }>({ n: 0, on: false, talk: null }); // on: «Новый чат» or one from the history
   const [folded, setFolded] = useState(false); // only the top line is seen, the talk goes on
   const [resting, setRestingState] = useState(() => read(SLEEP_KEY, false)); // he sleeps
   const setResting = useCallback((on: boolean) => { setRestingState(on); write(SLEEP_KEY, on); }, []);
@@ -176,7 +184,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const callHim = useCallback((text: string, stop = false, pressed = false) => {
     helloOff.current?.();
     if (!openNow.current) { setFolded(false); const o = openOrder(); if (o) setOrder(o); setReview({ n: 0, items: [] }); }
-    setResting(false); setHello(null); setChats(false); setOffers(false); setMiss('');
+    setResting(false); setHello(null); setChats(false); setOffers(false); setHistory(false); setMiss('');
     setCalled({ n: ++calls.current, text, stop, pressed });
     if (!stop || text) setBrief(true);
     setOpen(true);
@@ -221,6 +229,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     ear.current = waitForName(text => {
       setHeard(false);
       if (stops) hush();
+      // «Джорджик, проснись» and nothing more: he wakes up and gives the report.
+      if (resting && !text.replace(WAKES, ' ').replace(/[\s,.!?]+/g, '')) { wakeUp.current(); return; }
       callHim((afterName(text) ?? text).replace(WAKES, ' ').trim(), stops);
     }, () => {
       if (stops) return;
@@ -236,6 +246,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     document.addEventListener('pointerup', go); document.addEventListener('keydown', go);
     return () => { document.removeEventListener('pointerup', go); document.removeEventListener('keydown', go); };
   }, [tapEar]);
+  const wakeUp = useRef(() => {});
   function toggleName() { const on = !byName; setByName(on); setDeaf(false); write(NAME_KEY, on); }
 
   /** What was discussed, hidden and learned on another device. */
@@ -271,11 +282,13 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     setBusy(true);
     const walk = new Promise(r => setTimeout(r, 2500)); // he is seen with his magnifier
     try {
-      const [data, site, last] = await Promise.all([loadWatchData(supabase, owner), checkSite(), loadDaily(), sync()]);
+      const [data, site, last, weekAdvice] = await Promise.all([loadWatchData(supabase, owner), checkSite(), loadDaily(), supabase.from('dog_reports').select('day, ai').gte('day', dubaiDay(-6)).order('day', { ascending: false }).limit(7), sync()]);
+      const ideas = ((weekAdvice.data ?? []) as { ai: DailyAdvice | null }[]).find(r => r.ai?.ideas?.length)?.ai?.ideas ?? [];
       const fresh = last.row?.ai && last.row.day >= dubaiDay(-1) ? last.row : null;
       const found = inspect(data), told = found.filter(speaksHere()), week = weekDue(), tips = fresh?.ai?.advice ?? [];
+      const monthAt = monthDue(), monthMore = monthAt && await loadMonth(owner, monthAt);
       const letters = Object.fromEntries(found.flatMap(f => { const l = letterOf(f, data); return l ? [[f.id, l]] : []; }));
-      setReport({ at: new Date(), findings: byClient(found).flatMap(([, l]) => l), letters, weekly: { id: week ? weekId(week) : '', story: weekStory(data, told, week ?? new Date(), tips) }, day: dayReport(data), week: weekOf(data), site: [...site, dailyCheck(last)], daily: fresh?.ai ?? null, dailyDay: fresh?.day ?? '', story: dayStory(data, told, new Date(), storySlot().back, tips), month: (at => at && { id: monthId(at), story: monthStory(data, at) })(monthDue()) });
+      setReport({ at: new Date(), findings: byClient(found).flatMap(([, l]) => l), letters, weekly: { id: week ? weekId(week) : '', story: weekStory(data, told, week ?? new Date(), tips) }, day: dayReport(data), week: weekOf(data), site: [...site, dailyCheck(last)], daily: fresh?.ai ?? null, dailyDay: fresh?.day ?? '', ideas, story: dayStory(data, told, new Date(), storySlot().back, tips), month: monthAt && monthMore ? { id: monthId(monthAt), story: fullMonth(data, monthAt, monthMore, told, tips) } : null });
       setFailed(false);
     } catch { setFailed(true); }
     last.current = Date.now();
@@ -287,7 +300,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   // First check a little after the start (the page itself loads first), then every hour while the site is open.
   useEffect(() => {
     const first = setTimeout(() => { if (!last.current) void check(); }, 4000);
-    const again = () => { if (document.visibilityState === 'visible' && last.current && (Date.now() - last.current > EVERY || (storySlot().id.endsWith('evening') && new Date(last.current).getHours() < 19))) void check(); else if (document.visibilityState === 'visible' && last.current && Date.now() - synced.current > 5 * 60 * 1000) void sync(); };
+    let left = 0;
+    const again = () => { if (document.visibilityState !== 'visible') { left ||= Date.now(); return; } if (left) { const away = Date.now() - left; left = 0; if (away > BACK_AFTER && last.current) { greeted = false; void check(); return; } } if (document.visibilityState === 'visible' && last.current && (Date.now() - last.current > EVERY || (storySlot().id.endsWith('evening') && new Date(last.current).getHours() < 19))) void check(); else if (document.visibilityState === 'visible' && last.current && Date.now() - synced.current > 5 * 60 * 1000) void sync(); };
     const t = setInterval(again, 60 * 1000);
     document.addEventListener('visibilitychange', again);
     return () => { clearTimeout(first); clearInterval(t); document.removeEventListener('visibilitychange', again); };
@@ -339,7 +353,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   /** One by one, waiting for an answer to each. Nothing new: the usual report. */
   function startReview(quiet = false, rest = false) {
     const items = rest ? others : news();
-    setChats(false); setOffers(false);
+    setChats(false); setOffers(false); setHistory(false);
     setHello(null); setOrder(null); setCalled(c => ({ ...c, n: 0 }));
     if (!items.length) { setReview({ n: 0, items: [] }); setBrief(false); if (voice) say(report || failed ? (failed ? story() : [{ text: `Гав! Важного нет, всё обсудили.${others.length ? ` Не срочного: ${others.length}. Скажите: остальное.` : ''}` }]) : [{ text: 'Гав!' }], quiet); return; }
     setBrief(true);
@@ -348,20 +362,22 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const dueWeek = () => (report?.weekly.id && read(WEEK_KEY, '') !== report.weekly.id ? report.weekly : null);
   const storyWaits = () => read(STORY_KEY, '') !== storySlot().id || !!dueWeek();
   /** The report of the day with tables, without being asked; on Saturday evening the week, at the start of a month its results. */
-  function giveStory(onlyWeek = false) {
+  function giveStory(only: '' | 'week' | 'month' = '', woke = false) {
     if (!report) return;
-    const week = onlyWeek ? report.weekly : dueWeek();
+    if (only === 'month' && !report.month) only = '';
+    const onlyWeek = only === 'week', onlyMonth = only === 'month', withDay = !only;
+    const week = onlyMonth ? null : onlyWeek ? report.weekly : dueWeek();
     if (week?.id) given('week', WEEK_KEY, week.id);
-    if (!onlyWeek) given('story', STORY_KEY, storySlot().id);
-    write(HELLO_KEY, Date.now());
-    const now = !!navigator.userActivation?.hasBeenActive, month = !onlyWeek && report.month && read(MONTH_KEY, '') !== report.month.id ? report.month : null;
+    if (withDay) given('story', STORY_KEY, storySlot().id);
+    greeted = true; write(HELLO_KEY, Date.now());
+    const now = !!navigator.userActivation?.hasBeenActive, month = !onlyWeek && report.month && (onlyMonth || read(MONTH_KEY, '') !== report.month.id) ? report.month : null;
     if (month) given('month', MONTH_KEY, month.id);
-    const today = new Date(), lists = offersDue(today) ? monthId(new Date(today.getFullYear(), today.getMonth() - (today.getDate() <= 7 ? 1 : 0), 1)) : '', tellLists = !!lists && !onlyWeek && read(OFFERS_KEY, '') !== lists;
+    const today = new Date(), lists = offersDue(today) ? monthId(new Date(today.getFullYear(), today.getMonth() - (today.getDate() <= 7 ? 1 : 0), 1)) : '', tellLists = !!lists && !onlyWeek && (onlyMonth || read(OFFERS_KEY, '') !== lists);
     if (tellLists) write(OFFERS_KEY, lists);
-    const ideas = week && report.daily?.ideas?.length ? `\n## Идеи\n${report.daily.ideas.map(x => `- ${x.replace(/[|\n]+/g, ' ')}`).join('\n')}` : '';
-    const texts = [week && week.story.text + ideas, month?.story.text, !onlyWeek && report.story.text, tellLists && 'Списки артикулов для клиентов готовы. Скажите «списки для клиентов».'].filter(Boolean).join('\n');
-    const said = `Гав! ${week ? `${week.story.said}\n` : ''}${month ? `${month.story.said}\n` : ''}${onlyWeek ? '' : `${week || month ? 'Теперь про день. ' : ''}${report.story.said}\n`}${tellLists ? 'Списки артикулов для клиентов готовы.\n' : ''}${byName ? 'Скажите: рассказывай, и разберём по порядку.' : ''}`;
-    setHello(null); setOrder(null); setChats(false); setOffers(false); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 }));
+    const ideas = week && report.ideas.length ? `\n## Идеи недели\n${report.ideas.map(x => `- ${x.replace(/[|\n]+/g, ' ')}`).join('\n')}` : '';
+    const texts = [week && week.story.text + ideas, month?.story.text, withDay && report.story.text, tellLists && 'Предложения для клиентов готовы. Скажите «предложения для клиентов».'].filter(Boolean).join('\n');
+    const said = `Гав! ${woke ? 'Я проснулся. ' : ''}${week ? `${week.story.said}\n` : ''}${month ? `${month.story.said}\n` : ''}${!withDay ? '' : `${week || month ? 'Теперь про день. ' : ''}${report.story.said}\n`}${tellLists ? 'Предложения для клиентов готовы.\n' : ''}${byName ? 'Скажите: рассказывай, и разберём по порядку.' : ''}`;
+    setHello(null); setOrder(null); setChats(false); setOffers(false); setHistory(false); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 }));
     setBrief(true); setOpen(true);
     setStory1(s => ({ n: s.n + 1, text: texts, said, quiet: !voice || !now }));
     if (!voice || now || !canSpeak()) return;
@@ -371,8 +387,17 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     document.addEventListener('pointerup', go); document.addEventListener('keydown', go);
     helloOff.current = off;
   }
+  wakeUp.current = () => {
+    helloOff.current?.(); setResting(false); setFolded(false); setMiss(''); setOpen(true);
+    if (report && !busy) { giveStory('', true); return; }
+    wants.current = 'woke'; tellAfter.current = true;
+    if (!busy) void check();
+  };
+  /** «Новый чат» or a talk from the history. */
+  function showTalk(t: Talk | null = null) { showChats(); setChats(false); setBrief(true); setTalk(x => ({ n: x.n + 1, on: true, talk: t })); }
+  function showHistory() { showChats(); setChats(false); setHistory(true); }
   function showOffers() { showChats(); setChats(false); setOffers(true); }
-  function showChats(memory = false) { setMemory(memory); setOffers(false); setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setTalkBusy(''); setChats(true); }
+  function showChats(memory = false) { setMemory(memory); setOffers(false); setHistory(false); setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setTalkBusy(''); setChats(true); }
   const alarm = failed || siteBad > 0 || shown.some(f => f.level === 'urgent');
 
   const story = (): Phrase[] => failed
@@ -382,36 +407,65 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   useEffect(() => {
     if (busy || !tellAfter.current) return;
     tellAfter.current = false;
-    if (open) { if (wants.current === 'week') { wants.current = ''; giveStory(true); } else if (storyWaits()) giveStory(); else startReview(!navigator.userActivation?.hasBeenActive); }
+    if (open) { if (wants.current === 'week' || wants.current === 'month') { const w = wants.current; wants.current = ''; giveStory(w); } else if (wants.current === 'woke') { wants.current = ''; giveStory('', true); } else if (storyWaits()) giveStory(); else startReview(!navigator.userActivation?.hasBeenActive); }
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The site was opened: he tells the most important by himself, once in a few hours. Browsers allow
+  // The site was opened (or seen again after half an hour): he greets and tells the most important of today. Browsers allow
   // the voice only after the first tap or key, so without one he waits for it.
   useEffect(() => {
     if (busy || !report || open || resting) return;
     // The report of the day comes first, once in the morning and once in the evening. Not over the work: then the bubble.
     const typing = /^(?:INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '') || !!openOrder() || !!document.querySelector('.fixed.inset-0');
     if (storyWaits() && !typing) { giveStory(); return; }
-    if (Date.now() - read(HELLO_KEY, 0) < HELLO_EVERY) return;
-    const items = news();
-    if (!items.length) return;
-    write(HELLO_KEY, Date.now());
-    const urgent = shown.filter(f => f.level === 'urgent').length, first = items[0];
-    setHello(`${urgent ? `Важных дел: ${items.length}` : `Новостей: ${items.length}`}. ${first.client}: ${first.text}`);
+    const came = !greeted;
+    if (!came && Date.now() - read(HELLO_KEY, 0) < HELLO_EVERY) return;
+    const items = news().filter(i => !i.id.startsWith('advice:')); // by himself only about what is important
+    if (!came && !items.length) return;
+    greeted = true; write(HELLO_KEY, Date.now());
+    const hour = new Date().getHours(), hi = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
+    if (items.length) { tellTop(items, came ? `${hi}! Самое важное на сегодня` : 'Напоминаю важное'); return; }
+    const calm = report.day.remind.length ? `Важного на сегодня нет. Ближайшее напоминание. ${report.day.remind[0].client}: ${report.day.remind[0].text}` : 'Важного на сегодня нет, всё под контролем';
+    setHello(`${hi}! ${calm}`);
+    helloAloud([{ text: `Гав! ${hi}!` }, { text: sayCodes(phrasesOf(calm).join(' ')) }]);
+  }, [report, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While the user works: what is important he repeats aloud every half an hour until it is discussed; of the rest
+  // he only reminds with a quiet note that leaves by itself.
+  const remindNow = useRef(() => {});
+  remindNow.current = () => {
+    if (busy || !report || open || resting || hello || talking || !greeted || document.visibilityState !== 'visible') return;
+    if (/^(?:INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '') || openOrder() || document.querySelector('.fixed.inset-0')) return;
+    const since = Date.now() - read(HELLO_KEY, 0), items = news();
+    if (items.length && since > HELLO_EVERY) {
+      write(HELLO_KEY, Date.now()); tellTop(items, 'Напоминаю важное');
+    } else if (since > QUIET_AFTER && Date.now() - read(QUIET_KEY, 0) > QUIET_EVERY && others.length) {
+      const n = read<number>('rt_dog_quiet_n', 0), x = others[n % others.length];
+      write(QUIET_KEY, Date.now()); write('rt_dog_quiet_n', n + 1);
+      setHello(`Кстати, ${x.client}: ${x.text}`); clearTimeout(quietOff.current); quietOff.current = setTimeout(() => setHello(null), 25000);
+    }
+  };
+  const quietOff = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => { const t = setInterval(() => remindNow.current(), 30000); return () => { clearInterval(t); clearTimeout(quietOff.current); }; }, []);
+  function tellTop(items: ReviewItem[], start: string) {
+    clearTimeout(quietOff.current);
+    const top = items.slice(0, 3), more = items.length - top.length;
+    setHello(`${start}:\n${top.map(i => `• ${i.client}: ${i.text}`).join('\n')}${more ? `\nИ ещё ${more}` : ''}`);
+    helloAloud([{ text: `Гав! ${start}.` }, ...top.map(i => ({ text: `${sayCode(i.client)}. ${sayCodes(phrasesOf(i.text).join(' '))}` })), ...(more ? [{ text: `И ещё ${more}.` }] : []), { text: byName ? 'Скажите: Джорджик, рассказывай. И разберём по порядку.' : 'Нажмите на меня, и разберём по порядку.' }]);
+  }
+  /** Aloud at once, or after the first tap when the browser does not allow it earlier. */
+  function helloAloud(words: Phrase[]) {
     if (!voice || !canSpeak()) return;
-    const words: Phrase[] = [{ text: `Гав! ${urgent ? `Важных дел: ${items.length}.` : `Есть новости: ${items.length}.`}` }, { text: `Самое важное. ${sayCode(first.client)}. ${sayCodes(phrasesOf(first.text).join(' '))}` }, { text: byName ? 'Скажите: Джорджик, рассказывай. И разберём по порядку.' : 'Нажмите на меня, и разберём по порядку.' }];
     if (navigator.userActivation?.hasBeenActive) { say(words, true); return; }
     const go = () => { off(); if (!openNow.current) say(words, true); };
     const off = () => { document.removeEventListener('pointerup', go); document.removeEventListener('keydown', go); };
     document.addEventListener('pointerup', go); document.addEventListener('keydown', go);
     helloOff.current = off;
-  }, [report, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
   const openNow = useRef(false);
   openNow.current = open;
   const helloOff = useRef<(() => void) | null>(null);
   useEffect(() => () => helloOff.current?.(), []);
   useEffect(() => { if (open) { warmRows(owner); setHello(null); } }, [open, owner]);
   // «Чат» in an order.
-  const orderChat = useCallback((o: OrderRef) => { setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setHello(null); setResting(false); setCalled(c => ({ ...c, n: 0 })); setReview({ n: 0, items: [] }); setChats(false); setOffers(false); setOrder({ id: o.id, client: o.client, number: o.number, confirmed: o.confirmed, archived: o.archived }); setBrief(true); setOpen(true); }, [hush, setResting]);
+  const orderChat = useCallback((o: OrderRef) => { setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setHello(null); setResting(false); setCalled(c => ({ ...c, n: 0 })); setReview({ n: 0, items: [] }); setChats(false); setOffers(false); setHistory(false); setOrder({ id: o.id, client: o.client, number: o.number, confirmed: o.confirmed, archived: o.archived }); setBrief(true); setOpen(true); }, [hush, setResting]);
   useEffect(() => onOrderChat(orderChat), [orderChat]);
   // Notification tapped: the browser may forbid the voice until a tap in the app; then the button
   // «Рассказать» is there instead of an error.
@@ -420,7 +474,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     if (!call.n) return;
     setResting(false); setFolded(false); setOpen(true);
     if (call.what === 'offers') { showOffers(); return; }
-    if (call.what === 'week') { if (!busy && report) { giveStory(true); return; } wants.current = 'week'; }
+    if (call.what === 'week' || call.what === 'month') { if (!busy && report && (call.what === 'week' || report.month)) { giveStory(call.what); return; } wants.current = call.what; }
     if (busy || !last.current) { tellAfter.current = true; if (!busy) void check(); } else if (storyWaits() && call.what !== 'now') giveStory(); else startReview(!navigator.userActivation?.hasBeenActive);
   }, [call.n]); // eslint-disable-line react-hooks/exhaustive-deps
   function openReport() {
@@ -443,19 +497,56 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     if (voice) { setOpen(false); hush(); say([{ text: byName ? 'Иду спать. Скажите: Джорджик, проснись.' : 'Иду спать. Нажмите на меня, когда буду нужен.' }], true); }
     close(true);
   }
-  function close(speaking = false) { helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); tellAfter.current = false; setOpen(false); setBrief(false); setCalled(c => ({ ...c, n: 0 })); setTalkBusy(''); setByVoice(false); setChats(false); setOffers(false); setWide(false); setOrder(null); setReview({ n: 0, items: [] }); if (!speaking) hush(); }
+  function close(speaking = false) { helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); tellAfter.current = false; setOpen(false); setBrief(false); setCalled(c => ({ ...c, n: 0 })); setTalkBusy(''); setByVoice(false); setChats(false); setOffers(false); setHistory(false); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); setWide(false); setOrder(null); setReview({ n: 0, items: [] }); if (!speaking) hush(); }
   function toggleVoice() {
     const on = !voice;
     setVoice(on); write(VOICE_KEY, on);
     if (!on) hush(); else if (busy) { tellAfter.current = true; say([{ text: 'Гав!' }]); } else say(story());
   }
 
+  const bubbleOn = held !== null || !!miss || deaf || heard;
   // The dog can be dragged anywhere, so it never covers a needed button.
   const clamp = (p: { right: number; bottom: number }) => ({
     right: Math.min(Math.max(4, p.right), Math.max(4, window.innerWidth - 92)),
     bottom: Math.min(Math.max(4, p.bottom), Math.max(4, window.innerHeight - 92)),
   });
-  const at = clamp(pos);
+  const home = clamp(pos);
+
+  // He walks along the bottom of the screen while nobody needs him. Never when the user types, works in a window
+  // or is near him, and he stops only where there is nothing to press under him.
+  const [stroll, setStroll] = useState({ x: 0, dir: 0, ms: 0 });
+  const dog = useRef<HTMLButtonElement>(null);
+  const at = clamp({ right: home.right - stroll.x, bottom: home.bottom }); // where he goes to or stands
+  const canStroll = !open && !hello && !bubbleOn && !resting && !busy && !talking && !carried && visible;
+  useEffect(() => {
+    if (!canStroll || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let end: ReturnType<typeof setTimeout> | undefined, next = Date.now() + 9000, mouse = { x: -999, y: -999 };
+    const move = (e: PointerEvent) => { mouse = { x: e.clientX, y: e.clientY }; };
+    const free = (left: number, top: number) => [[12, 14], [44, 14], [76, 14], [12, 48], [44, 48], [76, 48], [12, 80], [44, 80], [76, 80]].every(([x, y]) => {
+      const under = document.elementsFromPoint(left + x, top + y).find(e => !dog.current?.contains(e));
+      return !under || (!under.closest('button, a, input, select, textarea, label, [role=button]') && getComputedStyle(under).cursor !== 'pointer');
+    });
+    const t = setInterval(() => {
+      const el = dog.current, face = el?.querySelector('svg')?.dataset;
+      if (!el || Date.now() < next || face?.play || face?.asleep !== undefined || drag.current || hold.current) return;
+      const r = el.getBoundingClientRect(), wide = window.innerWidth;
+      if (Math.hypot(mouse.x - r.left - 44, mouse.y - r.top - 44) < 130 || /^(?:INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '') || openOrder() || document.querySelector('.fixed.inset-0')) return;
+      const to = Array.from({ length: 12 }, () => 8 + Math.random() * (wide - 104)).find(left => Math.abs(left - r.left) > Math.min(180, wide / 3) && free(left, r.top));
+      if (to === undefined) { next = Date.now() + 9000; return; }
+      const by = Math.round(to - r.left), ms = Math.round(Math.abs(by) / 0.075);
+      next = Date.now() + ms + 18000 + Math.random() * 14000;
+      setStroll(s => ({ x: s.x + by, dir: Math.sign(by), ms }));
+      clearTimeout(end); end = setTimeout(() => setStroll(s => ({ ...s, dir: 0, ms: 0 })), ms);
+    }, 1500);
+    addEventListener('pointermove', move, { passive: true });
+    return () => {
+      clearInterval(t); clearTimeout(end); removeEventListener('pointermove', move);
+      const r = dog.current?.getBoundingClientRect(); // called on his way: he stops right there
+      setStroll(s => (s.dir ? { x: r ? Math.round(r.right - (window.innerWidth - homeNow.current.right)) : s.x, dir: 0, ms: 0 } : s));
+    };
+  }, [canStroll]);
+  const homeNow = useRef(home);
+  homeNow.current = home;
 
   // His window is dragged by its top line and always stays on the screen.
   const box = useRef<HTMLDivElement>(null);
@@ -516,6 +607,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
               );
   const aloud = (t: string, whole = false): Phrase[] => phrasesOf(t, whole ? 60 : 5).map(x => ({ text: sayCodes(x) }));
 
+  const chatty = talk.on && !order && !chats && !offers && !history;
   const doing: DogState = held !== null ? 'listen' : carried ? 'carry' : talking ? 'talk' : talkBusy || (busy ? 'check' : resting ? 'sleep' : 'idle');
   const bubble = held !== null ? held || 'Слушаю…' : miss;
   const mood = resting ? 'calm' : alarm && (failed || count) ? 'alarm' : report && !count ? 'happy' : 'calm';
@@ -527,7 +619,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
       {!open && heard && <div style={{ right: at.right, bottom: at.bottom + 94 }} className="fixed z-[150] rounded-2xl bg-accent-600 px-3 py-2 text-[13px] font-medium text-white shadow-[0_8px_24px_rgb(0_0_0_/_0.12)]">Я тут!</div>}
       {!open && !deaf && !bubble && hello && !resting && !heard && (
         <div style={{ right: at.right, bottom: at.bottom + 94 }} className="fixed z-[35] w-[240px] rounded-2xl border border-black/[0.08] bg-white px-3 py-2.5 text-[12.5px] text-zinc-700 shadow-[0_8px_24px_rgb(0_0_0_/_0.12)]">
-          <p>{hello}</p>
+          <p className="max-h-[40vh] overflow-y-auto whitespace-pre-line">{hello}</p>
           <div className="mt-2 flex gap-1.5">
             <button type="button" onClick={openReport} className="h-7 rounded-full bg-accent-600 px-3 text-[12px] font-medium text-white hover:bg-accent-700">Разобрать</button>
             <button type="button" onClick={() => { helloOff.current?.(); setHello(null); hush(); }} className="h-7 rounded-full bg-zinc-100 px-3 text-[12px] font-medium text-zinc-600 hover:bg-zinc-200">Позже</button>
@@ -535,33 +627,34 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
         </div>
       )}
       {!open && <button
+        ref={dog}
         type="button"
         aria-label={`Джорджик: отчёт${count ? `, осталось обсудить ${count}` : ''}`}
         title={resting ? 'Джорджик спит. Нажмите, чтобы разбудить' : canHear ? 'Джорджик. Зажмите его или клавишу Option (Alt) и говорите. Можно перетащить' : 'Джорджик. Его можно перетащить'}
         onContextMenu={e => e.preventDefault()}
-        style={{ right: at.right, bottom: at.bottom, touchAction: 'none', WebkitTouchCallout: 'none' }}
-        onPointerDown={e => { drag.current = { x: e.clientX, y: e.clientY, ...at, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); if (!e.button) pressDown(); }}
+        style={{ right: home.right, bottom: home.bottom, transform: `translateX(${home.right - at.right}px)`, transition: stroll.dir ? `transform ${stroll.ms}ms linear` : undefined, touchAction: 'none', WebkitTouchCallout: 'none' }}
+        onPointerDown={e => { drag.current = { x: e.clientX, y: e.clientY, right: window.innerWidth - e.currentTarget.getBoundingClientRect().right, bottom: home.bottom, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); if (!e.button) pressDown(); }}
         onPointerMove={e => {
           const s = drag.current;
           if (!s || press.current.held) return;
           if (!s.moved && Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6) return;
-          if (!s.moved) { clearTimeout(press.current.timer); setCarried(true); }
+          if (!s.moved) { clearTimeout(press.current.timer); setCarried(true); setStroll({ x: 0, dir: 0, ms: 0 }); }
           s.moved = true;
           setPos(clamp({ right: s.right - (e.clientX - s.x), bottom: s.bottom - (e.clientY - s.y) }));
         }}
-        onPointerUp={() => { pressUp(); setCarried(false); if (drag.current?.moved) write(POS_KEY, at); }}
+        onPointerUp={() => { pressUp(); setCarried(false); if (drag.current?.moved) write(POS_KEY, home); }}
         onPointerCancel={() => { pressUp(); setCarried(false); drag.current = null; }}
         onClick={() => { const skip = drag.current?.moved || press.current.held; drag.current = null; press.current.held = false; if (!skip) openReport(); }}
         className="fixed z-[35] h-[88px] w-[88px] cursor-pointer select-none outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500"
       >
         <span className="relative block h-full w-full">
-          <DogFace mood={mood} state={doing} className="h-full w-full" />
+          <DogFace mood={mood} state={doing} walk={stroll.dir} plays={!hello && !bubble && !deaf && !stroll.dir} className="h-full w-full" />
           {count > 0 && !busy && !resting && held === null && <span className={`absolute -right-0.5 top-0 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white ring-2 ring-white ${alarm ? 'bg-red-500' : 'bg-amber-500'}`}>{count > 99 ? '99+' : count}</span>}
         </span>
       </button>}
 
       {open && (
-        <div ref={box} data-wide={wide && !folded ? '1' : undefined} role="dialog" aria-label="Джорджик" className={`fixed z-[150] flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.16)] ${wide && !folded ? 'inset-1.5 sm:inset-3' : 'bottom-3 left-2 right-2 max-h-[85vh] sm:left-auto sm:right-5'} ${wide && !folded ? '' : folded ? 'sm:w-[340px]' : order ? 'h-[85vh] sm:h-[75vh] sm:w-[560px]' : 'sm:w-[400px]'}`}>
+        <div ref={box} data-wide={wide && !folded ? '1' : undefined} role="dialog" aria-label="Джорджик" className={`fixed z-[150] flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.16)] ${wide && !folded ? 'inset-1.5 sm:inset-3' : 'bottom-3 left-2 right-2 max-h-[85vh] sm:left-auto sm:right-5'} ${wide && !folded ? '' : folded ? 'sm:w-[340px]' : order || chatty ? 'h-[85vh] sm:h-[75vh] sm:w-[560px]' : 'sm:w-[400px]'}`}>
           <div {...dragBox} title="Перетащите, чтобы переместить" style={{ touchAction: 'none' }} className={`relative flex shrink-0 cursor-move select-none items-center gap-1 bg-gradient-to-b from-accent-50 to-white pl-2 pr-3 ${folded ? 'py-1' : 'border-b border-zinc-100 py-2'}`}>
             <button type="button" onPointerDown={e => { if (!e.button) { e.currentTarget.setPointerCapture(e.pointerId); pressDown(); } }} onPointerUp={pressUp} onPointerCancel={pressUp} onContextMenu={e => e.preventDefault()} onClick={() => { const skip = press.current.held; press.current.held = false; if (!skip) setPet(n => n + 1); }} title={canHear ? 'Погладить. Зажмите и говорите' : 'Погладить'} aria-label="Погладить собачку" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }} className={`select-none ${folded ? 'h-12 w-12' : 'h-[84px] w-[84px]'} shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500`}>
               <DogFace mood={mood} state={doing} pet={pet} className="h-full w-full" />
@@ -569,14 +662,14 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
             <div className="min-w-0 flex-1">
               <p className={`font-medium text-accent-600 ${folded ? 'text-[12px]' : 'pb-1.5 text-[13px] leading-6'}`}>{folded ? (talking ? 'Говорю…' : held !== null || talkBusy === 'listen' ? 'Слушаю…' : talkBusy ? 'Думаю…' : 'Джорджик') : 'Джорджик'}</p>
               <p className={`font-semibold text-zinc-900 ${folded ? 'truncate text-[13px]' : 'text-[15px]'}`}>
-                {chats ? 'Чаты и память' : offers ? 'Списки для клиентов' : order ? chatTitle(order) : failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Важных дел: ${count}` : shown.length ? 'Важного нет' : 'Всё в порядке'}
+                {chats ? (memory ? 'Память' : 'Чаты заказов') : offers ? 'Предложения для клиентов' : history ? 'История чатов' : chatty ? talk.talk?.title ?? 'Новый чат' : order ? chatTitle(order) : failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Важных дел: ${count}` : shown.length ? 'Важного нет' : 'Всё в порядке'}
               </p>
-              {!folded && (order || chats || offers) && <button type="button" onClick={() => { hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); }} className="flex items-center gap-1 text-[12.5px] font-medium text-accent-600"><ArrowLeft size={12} />Общий разговор</button>}
+              {!folded && (order || chats || offers || history || chatty) && <button type="button" onClick={() => { hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); setHistory(false); setStory1(s => ({ ...s, n: 0 })); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); }} className="flex items-center gap-1 text-[12.5px] font-medium text-accent-600"><ArrowLeft size={12} />Общий разговор</button>}
               {!folded && order && !wide && <button type="button" onClick={() => { setPane('board'); setWide(true); }} className="mt-1 flex items-center gap-1 text-[12.5px] font-medium text-accent-600"><Maximize2 size={12} />Расчёты на весь экран</button>}
               <p className={`text-[12px] text-zinc-400 ${folded ? 'hidden' : ''}`}>
-                {chats || offers ? '' : order ? (order.archived ? 'Заказ в архиве' : '') : failed ? 'База не ответила. Проверьте интернет и повторите' : busy ? 'Обхожу сайт…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                {chats || offers || history || chatty ? '' : order ? (order.archived ? 'Заказ в архиве' : '') : failed ? 'База не ответила. Проверьте интернет и повторите' : busy ? 'Обхожу сайт…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
               </p>
-              {!folded && !order && !chats && !offers && !voiceNote && voice && !talking && !busy && (report || failed) && canSpeak() && <button onClick={() => say(story())} className="mt-1 text-left text-[12.5px] font-medium text-accent-600">Рассказать голосом</button>}
+              {!folded && !order && !chats && !offers && !history && !chatty && !voiceNote && voice && !talking && !busy && (report || failed) && canSpeak() && <button onClick={() => say(story())} className="mt-1 text-left text-[12.5px] font-medium text-accent-600">Рассказать голосом</button>}
             </div>
             <div className={folded ? 'contents' : 'absolute right-1.5 top-1.5 flex'}>
             {folded && talking && <button onClick={() => hush()} className="h-8 rounded-full bg-zinc-100 px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-200">Стоп</button>}
@@ -591,8 +684,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
 
           <div className={folded ? 'hidden' : 'contents'}>
           {(voiceNote || miss) && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-red-500">{voiceNote || miss}</p>}
-          {!order && !chats && !offers && brief && report && !failed && <button onClick={() => setBrief(false)} className="shrink-0 px-4 py-2 text-left text-[12.5px] font-medium text-accent-600">Показать отчёт</button>}
-          {!order && !chats && !offers && !brief && report && !failed && (
+          {!order && !chats && !offers && !history && !chatty && brief && report && !failed && <button onClick={() => setBrief(false)} className="shrink-0 px-4 py-2 text-left text-[12.5px] font-medium text-accent-600">Показать отчёт</button>}
+          {!order && !chats && !offers && !history && !chatty && !brief && report && !failed && (
             <div ref={list} className="min-h-[140px] flex-1 overflow-y-auto pb-2">
               {report.daily && (
                 <section>
@@ -619,9 +712,9 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
                   </div>
                 </div>
               )}
-              {report.daily?.ideas && report.daily.ideas.length > 0 && <>
-                <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Идеи</h3>
-                {report.daily.ideas.map(x => <p key={x} className="px-4 py-1 text-[12.5px] text-zinc-600">{x}</p>)}
+              {report.ideas.length > 0 && <>
+                <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Идеи недели</h3>
+                {report.ideas.map(x => <p key={x} className="px-4 py-1 text-[12.5px] text-zinc-600">{x}</p>)}
               </>}
               {count > 0 && <button type="button" onClick={() => markAll(news().flatMap(i => i.id.split('\n')))} className="px-4 pt-2 text-left text-[12.5px] font-medium text-accent-600">Важное обсудили, убрать число {count}</button>}
               {group(groups[0])}
@@ -658,21 +751,26 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
               </p>
             </div>
           )}
-          {!order && !chats && !offers && (
+          {!order && !chats && !offers && !history && (
             <div className="flex shrink-0 flex-wrap gap-x-4 border-t border-zinc-100 px-4 py-1 text-[13px] font-medium text-accent-600">
-              <button type="button" onClick={() => showChats()} className="flex items-center gap-1.5 py-1.5 hover:underline"><MessageCircle size={14} />Чаты заказов и память</button>
-              <button type="button" onClick={showOffers} className="flex items-center gap-1.5 py-1.5 hover:underline"><FileSpreadsheet size={14} />Списки для клиентов</button>
+              <button type="button" onClick={() => showTalk()} className="flex items-center gap-1.5 py-1.5 hover:underline"><Plus size={14} />Новый чат</button>
+              {!chatty && <>
+              <button type="button" onClick={() => showChats()} className="flex items-center gap-1.5 py-1.5 hover:underline"><MessageCircle size={14} />Чаты заказов</button>
+              <button type="button" onClick={() => showChats(true)} className="flex items-center gap-1.5 py-1.5 hover:underline"><Brain size={14} />Память</button>
+              <button type="button" onClick={showOffers} className="flex items-center gap-1.5 py-1.5 hover:underline"><FileSpreadsheet size={14} />Предложения для клиентов</button>
               <button type="button" onClick={() => callHim('Дай идеи, как упростить работу', false, true)} className="flex items-center gap-1.5 py-1.5 hover:underline"><Lightbulb size={14} />Идеи</button>
+              </>}
+              <button type="button" onClick={showHistory} className="py-1.5 text-[11.5px] font-normal text-zinc-400 hover:underline">История чатов</button>
             </div>
           )}
           {wide && order && (
             <div className="flex shrink-0 gap-1.5 px-3 pt-2 lg:hidden">{(['board', 'chat'] as const).map(p => <button key={p} type="button" onClick={() => setPane(p)} aria-pressed={pane === p} className={`h-8 flex-1 rounded-full text-[13px] font-medium ${pane === p ? 'bg-accent-600 text-white' : 'bg-zinc-100 text-zinc-600'}`}>{p === 'board' ? 'Расчёты' : 'Чат'}</button>)}</div>
           )}
-          {chats ? <DogChats key={String(memory)} memory={memory} owner={owner} onPick={o => { orderChat(o); onGo({ section: 'order', focus: o.id, confirmed: o.confirmed }); }} /> : offers ? <DogOffers owner={owner} /> : (
+          {chats ? <DogChats key={String(memory)} memory={memory} voice={{ talking, onHush: hush, onBusy: setTalkBusy, onSay: (t, done) => { if (voice) say(aloud(t, true), false, done); else done?.(); } }} owner={owner} onPick={o => { orderChat(o); onGo({ section: 'order', focus: o.id, confirmed: o.confirmed }); }} /> : offers ? <DogOffers owner={owner} /> : history ? <DogHistory owner={owner} onPick={showTalk} /> : (
           <div className={wide ? 'flex min-h-0 flex-1' : 'contents'}>
           {wide && order && <div className={`min-w-0 flex-1 overflow-auto lg:block ${pane === 'board' ? '' : 'hidden'}`}><OrderBoard key={order.id} id={order.id} owner={owner} tick={`${talkBusy}|${called.n}`} onAsk={t => { setPane('chat'); hush(); callHim(t, false, true); }} /></div>}
           <div className={!wide ? 'contents' : order ? `min-h-0 w-full flex-col border-zinc-100 lg:flex lg:w-[420px] lg:shrink-0 lg:border-l ${pane === 'chat' ? 'flex' : 'hidden'}` : 'mx-auto flex min-h-0 w-full max-w-[900px] flex-col'}>
-          <DogTalk wide={wide} held={held} others={others.length} onOffers={showOffers} onWide={on => { setPane('board'); setFolded(false); setWide(on); }} folded={folded} onChats={showChats} story={story1} key={order?.id ?? 'all'} order={order} review={review} onReviewed={markTold} onReview={rest => startReview(false, rest)} onRest={rest} onClose={() => close()} onChat={() => { const o = openOrder(); if (o) orderChat(o); return !!o; }} owner={owner} onGo={onGo} onShow={onShow} onTalk={spoken => { setBrief(true); if (spoken) setByVoice(true); }} talking={talking} onBusy={setTalkBusy} onHush={hush} called={called} onSay={(t, done, whole) => { if (voice) say(aloud(t, whole), false, done); else done?.(); }} onRead={t => say(aloud(t))} onOpen={t => { close(); onOpen(t); }} />
+          <DogTalk wide={wide} held={held} others={others.length} onOffers={showOffers} onWide={on => { setPane('board'); setFolded(false); setWide(on); }} folded={folded} onChats={showChats} story={story1} talk={talk.talk} chatty={chatty} onNewTalk={() => showTalk()} onHistory={showHistory} key={order?.id ?? `all${talk.n}`} order={order} review={review} onReviewed={markTold} onReview={rest => startReview(false, rest)} onRest={rest} onClose={() => close()} onChat={() => { const o = openOrder(); if (o) orderChat(o); return !!o; }} owner={owner} onGo={onGo} onShow={onShow} onTalk={spoken => { setBrief(true); if (spoken) setByVoice(true); }} talking={talking} onBusy={setTalkBusy} onHush={hush} called={called} onSay={(t, done, whole) => { if (voice) say(aloud(t, whole), false, done); else done?.(); }} onRead={t => say(aloud(t))} onOpen={t => { close(); onOpen(t); }} />
           </div>
           </div>
           )}

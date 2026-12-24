@@ -8,7 +8,7 @@ export interface Learned { /** kind → how many times hidden */ n: Record<strin
 export const NOTHING: Learned = { n: {}, no: {}, muted: [] };
 const KIND: Record<string, string> = {
   'delivered-unpaid': 'доставлен, но не оплачен', unpaid: 'заказ не оплачен', undelivered: 'заказ не доставлен', 'supplier-unpaid': 'не отмечена оплата поставщикам', 'smeta-old': 'смета долго не подтверждена', missing: 'в заказе не всё заполнено',
-  'unknown-client': 'кода нет в списке клиентов', 'below-cost': 'продажа дешевле закупа', dearer: 'закуп дороже прошлого раза', cheaper: 'продаём дешевле, чем раньше', 'same-number': 'одинаковые номера заказов', 'no-answer': 'клиент ждёт ответа', idle: 'запрос без движения',
+  'unknown-client': 'кода нет в списке клиентов', 'below-cost': 'продажа дешевле закупа', dearer: 'закуп дороже прошлого раза', cheaper: 'продаём дешевле, чем раньше', 'same-number': 'одинаковые номера заказов', 'no-answer': 'клиент ждёт ответа', idle: 'запрос без движения', step: 'у подтверждённого запроса не хватает отметки', inform: 'клиенту не сообщили о доставке',
   'paid-mismatch': 'оплата отмечена по-разному', 'delivered-mismatch': 'доставка отмечена по-разному', 'client-empty': 'карточка клиента не заполнена', 'same-code': 'один код у двух клиентов', quiet: 'клиент давно не заказывал', 'same-product': 'дубль товара',
 }; // reminders the user set himself are never muted, so they are not here
 export const kindOf = (id: string) => id.split(':')[0];
