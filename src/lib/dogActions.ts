@@ -1,7 +1,10 @@
 import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
-import { askLocal, forgetRows } from './dogLocal';
-import { asksForDay } from './dogBrain';
+import { askLocal, clientCodes, forgetRows } from './dogLocal';
+import { asksForDay, clearQuestion } from './dogBrain';
+import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
+import type { DogFile } from './dogFiles';
+import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
 import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
 
 // Tasks given to the dog by voice or text. The AI (supabase/functions/dog, action «ask») only
@@ -10,16 +13,23 @@ import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expens
 
 export interface DogAction {
   type: 'create_product' | 'update_price' | 'update_product' | 'create_request' | 'set_reminder' | 'clear_reminder' | 'add_note' | 'set_status' | 'close_request' | 'create_client' | 'update_client'
+    | 'create_order' | 'order_prices' | 'choose_supplier' | 'markup'
     | 'confirm_order' | 'mark_paid' | 'mark_delivered' | 'add_payment' | 'open_order' | 'open_request';
   id: string; article: string; brand: string; description: string; origin: string; uom: 'PCS' | 'CTN' | 'SET';
   price: number; currency: 'AED' | 'USD' | 'TJS';
   client: string; text: string; date: string; name: string; phones: string; country: string; confirmed: boolean;
   /** set_status */ status: '' | 'recieved' | 'offered' | 'cso' | 'responsed' | 'confirmed';
   /** mark_paid, mark_delivered: false takes the mark off */ on: boolean;
+  /** order_prices: whose prices; choose_supplier: whom to take, '' = the cheapest */ supplier: string;
+  /** markup: sale = purchase + percent */ percent: number;
+  /** create_order */ zone: string; order_type: '' | 'cash' | 'b2b' | 'na';
+  lines: DogLine[];
 }
+/** One article of an order; 0 and '' = not said. */
+export interface DogLine { article: string; brand: string; description: string; quantity: number; supplier: string; buy: number; sale: number }
 /** Section of the site to show, and what to show in it. */
-export type Place = { section: 'products' | 'requests' | 'clients'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
-export interface DogReply { reply: string; actions: DogAction[] }
+export type Place = { section: 'products' | 'requests' | 'clients' | 'orders' | 'accountant' | 'delivery' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
+export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
 const PRICE = { AED: 'price_aed', USD: 'price_usd', TJS: 'price_tjs' } as const;
@@ -30,16 +40,31 @@ const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 /** The AI answers; without it Джорджик answers with his own head (dogBrain). */
-export async function askDog(text: string, history: ChatLine[], owner: string): Promise<DogReply> {
-  if (Date.now() < noAiUntil || asksForDay(text)) return askLocal(text, history, owner);
-  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6) } });
+export async function askDog(text: string, history: ChatLine[], owner: string, about: About = {}): Promise<DogReply> {
+  const files = about.files ?? [];
+  if (!files.length) {
+    const codes = needsCodes(text) ? await clientCodes(owner) : [];
+    const move = moveOf(text, codes);
+    if (move) return { reply: move.do === 'go' ? move.said : '', actions: [], move };
+    if (codes.length && opensOne(text, codes)) return askLocal(text, history, owner); // «открой заказ хеликс»
+    if (!about.focus) {
+      if (!about.chat && (Date.now() < noAiUntil || asksForDay(text))) return askLocal(text, history, owner);
+      // Clear questions are counted here at once; what his own head did not get goes to the AI.
+      if (clearQuestion(text)) { const r = await askLocal(text, history, owner).catch(() => null); if (r && !/^(?:Не понял|Какой |Какая |Напишите)|не нашёл/.test(r.reply)) return r; }
+    }
+  }
+  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6), order: about.order, chat: about.chat, focus: about.focus, files } });
   if (error) {
     const body = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
     if (/^(no|bad) key/.test(body?.error ?? '')) noAiUntil = Date.now() + 5 * 60000;
+    // His own head knows neither files nor the prices of suppliers: better to say so than to answer wrong.
+    if (files.length || about.chat) throw new Error(noAiUntil > Date.now() ? 'ИИ не подключён, без него не могу' : files.length ? 'Не смог разобрать файл. Попробуйте ещё раз или пришлите меньше страниц' : 'Не получилось ответить. Попробуйте ещё раз');
     return askLocal(text, history, owner);
   }
   return data as DogReply;
 }
+/** What the talk is about: the open order, its chat, the notification being discussed, files. */
+export interface About { order?: string; chat?: number; focus?: { client: string; text: string; id: string }; files?: DogFile[] }
 
 /** What will be done, for the card with «Сделать». */
 export function describe(a: DogAction): { title: string; text: string; button: string } {
@@ -56,6 +81,10 @@ export function describe(a: DogAction): { title: string; text: string; button: s
     case 'set_status': return { title: `Запрос ${a.client}`, text: a.status ? `перенести в «${STATUS[a.status]}»` : '', button: 'Сделать' };
     case 'close_request': return { title: `Отказ по запросу ${a.client}`, text: a.text || 'без причины', button: 'Сделать' };
     case 'update_client': return { title: `Изменить клиента ${a.client}`, text: list(a.name && `имя: ${a.name}`, a.phones && `телефон: ${a.phones}`, a.country && `страна: ${a.country}`), button: 'Сделать' };
+    case 'create_order': return { title: `Создать заказ ${a.client}`, text: list(a.zone, a.order_type.toUpperCase(), a.currency, a.supplier && `поставщик ${a.supplier}`, a.lines.length ? '' : 'пока без товаров'), button: 'Сделать' };
+    case 'order_prices': return { title: `Записать в заказ ${a.client}`, text: list(a.supplier && `поставщик ${a.supplier}`, a.currency), button: 'Сделать' };
+    case 'choose_supplier': return { title: `Заказ ${a.client}: ${a.supplier ? `взять поставщика ${a.supplier}` : 'взять самые низкие цены'}`, text: a.lines.length ? a.lines.map(l => l.article).join(', ') : 'во всех строках, где он есть', button: 'Сделать' };
+    case 'markup': return { title: `Заказ ${a.client}: продажа = закуп + ${a.percent}%`, text: a.lines.length ? a.lines.map(l => l.article).join(', ') : 'во всех строках', button: 'Сделать' };
     case 'confirm_order': return { title: `Подтвердить заказ ${a.client}`, text: a.text, button: 'Сделать' };
     case 'mark_paid': case 'mark_delivered': {
       const what = a.type === 'mark_paid' ? 'оплачен' : 'доставлен';
@@ -67,6 +96,14 @@ export function describe(a: DogAction): { title: string; text: string; button: s
     case 'open_request': return { title: `Запрос ${a.client}`, text: a.text, button: 'Открыть' };
   }
 }
+/** Lines of an order for the card: what exactly will be written. */
+export function linesOf(a: DogAction): string[][] {
+  if ((a.type !== 'create_order' && a.type !== 'order_prices') || !a.lines.length) return [];
+  const has = { q: a.lines.some(l => l.quantity > 0), s: a.lines.some(l => l.supplier && l.supplier !== a.supplier), b: a.lines.some(l => l.buy > 0), v: a.lines.some(l => l.sale > 0) };
+  const row = (n: string, q: string, s: string, b: string, v: string) => [n, ...(has.q ? [q] : []), ...(has.s ? [s] : []), ...(has.b ? [b] : []), ...(has.v ? [v] : [])];
+  const n = (x: number) => (x > 0 ? x.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : '');
+  return [row('Артикул', 'Кол-во', 'Поставщик', 'Закуп', 'Продажа'), ...a.lines.map(l => row([l.article || l.description, l.brand].filter(Boolean).join(' '), n(l.quantity), l.supplier, n(l.buy), n(l.sale)))];
+}
 export const targetOf = (a: DogAction): Target => a.type === 'open_order' ? { type: 'order', id: a.id, confirmed: a.confirmed } : a.type === 'open_request' ? { type: 'request', id: a.id } : null;
 
 /** Where the task will be done: Джорджик goes there before asking for «Сделать». */
@@ -76,7 +113,8 @@ export function placeOf(a: DogAction): Place | null {
     case 'update_price': case 'update_product': return { section: 'products', focus: a.article };
     case 'clear_reminder': case 'add_note': case 'set_status': case 'close_request': return { section: 'requests', focus: a.id };
     case 'update_client': return { section: 'clients' };
-    case 'confirm_order': return { section: 'order', focus: a.id, confirmed: false };
+    case 'create_order': return { section: 'orders' };
+    case 'confirm_order': case 'order_prices': case 'choose_supplier': case 'markup': return { section: 'order', focus: a.id, confirmed: false };
     case 'mark_paid': case 'mark_delivered': case 'add_payment': return { section: 'order', focus: a.id, confirmed: true };
     case 'create_request': return { section: 'requests' };
     case 'set_reminder': return { section: 'requests', focus: a.id };
@@ -103,6 +141,7 @@ async function changeRequest(id: string, owner: string, edit: (note: string, mar
 
 /** Payment, delivery and confirmation of an order, with everything the order page changes together with them. */
 async function changeOrder(a: DogAction, owner: string): Promise<{ said: string; place: Place | null }> {
+  guardOpen(a.id);
   const got = await supabase.from('proformas').select('*').eq('id', a.id).eq('owner', owner).eq('trashed', false).is('merged_into', null).maybeSingle();
   check(got.error);
   const o = got.data as Proforma | null;
@@ -126,9 +165,7 @@ async function changeOrder(a: DogAction, owner: string): Promise<{ said: string;
     const items = (lines.data ?? []) as { quantity: number; unit_price: number }[];
     if (!items.length) throw new Error('В заказе нет товаров, подтверждать нечего');
     if (items.some(i => !(i.unit_price > 0))) throw new Error('Не у всех товаров есть цена продажи. Сначала заполните их');
-    const sub = items.reduce((s, i) => s + i.quantity * i.unit_price, 0);
-    const after = sub - (o.discount_mode === 'fixed' ? o.discount_fixed ?? 0 : sub * (o.discount_percent ?? 0) / 100);
-    const total = after + after * (o.tax_percent ?? 0) / 100 + (o.extra_expenses ?? 0);
+    const total = totalOf(o, items);
     await save({ confirmed: true, confirmed_at: now, total_amount: total, extra_cost_on_invoice: true });
     if (o.client_code) {
       const c = await supabase.from('clients').select('id').eq('code', o.client_code).eq('owner', owner).maybeSingle();
@@ -247,6 +284,8 @@ export async function perform(a: DogAction, owner: string): Promise<{ said: stri
     if (!data?.length) throw new Error('Товар не найден');
     return { said: 'Готово, товар изменён', place: placeOf(a) };
   }
+  if (a.type === 'create_order') return createOrder(a, owner);
+  if (a.type === 'order_prices' || a.type === 'choose_supplier' || a.type === 'markup') return fillOrder(a, owner);
   if (a.type === 'confirm_order' || a.type === 'mark_paid' || a.type === 'mark_delivered' || a.type === 'add_payment') return changeOrder(a, owner);
   return { said: '', place: null };
 }

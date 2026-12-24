@@ -1,8 +1,8 @@
 // Opening the exact item a notification is about (request card / «Кто даст» row).
 // The section reads it once when it loads. Same pattern as openProforma.ts.
 // 'dog' opens the report of the watch dog (see Dashboard).
-// 'product' (an article) is used only inside the site, by the dog.
-export type FocusKind = 'request' | 'debt' | 'dog' | 'product';
+// 'product' (an article), 'client' and 'orders' (a client code to search) are used only inside the site, by the dog.
+export type FocusKind = 'request' | 'debt' | 'dog' | 'product' | 'client' | 'orders';
 const KINDS: FocusKind[] = ['request', 'debt', 'dog'];
 const KEY = 'rt_focus';
 

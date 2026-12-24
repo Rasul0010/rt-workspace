@@ -18,6 +18,10 @@ function rows(owner: string): Promise<WatchData> {
   return kept.data;
 }
 
+/** Read ahead, so the first question is answered at once. */
+export const warmRows = (owner: string) => { void rows(owner).catch(() => undefined); };
+export const clientCodes = (owner: string) => rows(owner).then(d => d.clients.map(c => c.code), () => [] as string[]);
+
 /** «R457A-050» → %R%457%A%0%50%: finds the article however its dashes and dots are written. */
 const pattern = (article: string) => `%${(article.replace(/0(\d\d)$/, '0 $1').match(/[A-Z]+|\d+/gi) ?? []).join('%')}%`;
 async function findProducts(article: string): Promise<FoundProduct[]> {

@@ -15,6 +15,8 @@ import { setOrderGroup } from '../lib/orderGroup';
 import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
 import { supabase, type Proforma, type ProformaItem, type Client } from '../lib/supabase';
 import { takeOpenProforma, takeOpenArchive } from '../lib/openProforma';
+import { openOrderChat, setOpenOrder } from '../lib/openOrder';
+import { MessageCircle } from 'lucide-react';
 import ProformaForm from './ProformaForm';
 
 interface InvoicePhoto {
@@ -187,6 +189,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view, lightboxPhoto, lightboxVideo, selected, unlocked]);
+  useEffect(() => (view === 'detail' && selected ? setOpenOrder({ id: selected.id, client: selected.client_code ?? '', confirmed: true, dirty: unlocked }) : undefined), [view, selected, unlocked]);
 
   async function fetchAll() {
     setLoading(true);
@@ -2466,6 +2469,12 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
           INVOICE <span className="font-pro font-extrabold text-lg text-zinc-900">{selected?.number}</span>
         </span>
         <div className="flex items-center gap-1.5">
+          {selected && role === 'admin' && (
+            <button type="button" onClick={() => openOrderChat({ id: selected.id, client: selected.client_code ?? '', confirmed: selected.confirmed })} title="Чат с Джорджиком по этому заказу"
+              className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
+              <MessageCircle size={13} />Чат
+            </button>
+          )}
           <button onClick={exportExcel} title="Excel"
             className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-emerald-600 transition-colors">
             <FileSpreadsheet size={16} />

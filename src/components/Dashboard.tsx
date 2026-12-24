@@ -194,7 +194,12 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   function dogGo(p: Place, force = false): boolean {
     if (typed.current && !force) return false;
     if (p.section === 'order') { openFinding({ type: 'order', id: p.focus, confirmed: p.confirmed }); return true; }
-    if (p.focus && p.section !== 'clients') requestFocus(p.section === 'products' ? 'product' : 'request', p.focus);
+    if (p.section === 'back') { if (showSettings) setShowSettings(false); else goBack(); return true; }
+    if (p.section === 'refresh') { refreshPage(); return true; }
+    if (p.section === 'settings') { setShowSettings(true); return true; }
+    if (p.section === 'archive') { requestOpenArchive(); setShowSettings(false); if (tab === 'invoice') setRefreshKey(k => k + 1); else navigate('invoice'); return true; }
+    if (p.section === 'new-order') { requestNewSmeta({ number: '', clientHint: p.focus ?? '' }); setShowSettings(false); if (tab === 'smeta') setRefreshKey(k => k + 1); else navigate('smeta'); return true; }
+    if (p.focus) requestFocus(p.section === 'products' ? 'product' : p.section === 'clients' ? 'client' : p.section === 'orders' ? 'orders' : 'request', p.focus);
     setShowSettings(false);
     if (p.section === tab) setRefreshKey(k => k + 1);
     else navigate(p.section);

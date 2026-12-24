@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { takeFocus } from '../lib/focus';
 import { createPortal } from 'react-dom';
 import {
   Users, Plus, ChevronRight, X, Pencil, Trash2, ScrollText,
@@ -140,7 +141,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
   const [invoices, setInvoices] = useState<Proforma[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [searchQ, setSearchQ] = useState('');
+  const [searchQ, setSearchQ] = useState(() => takeFocus('client') ?? '');
   const [countryFilter, setCountryFilter] = useState('');
   // Per-client numbers from confirmed invoices (same basis as the Statement of Account)
   const [invoiceRows, setInvoiceRows] = useState<InvoiceLite[]>([]);

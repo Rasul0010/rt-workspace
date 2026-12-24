@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Mic, Square, Volume2 } from 'lucide-react';
-import { askDog, describe, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
+import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
+import { askDog, describe, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
+import { FILE_TYPES, MAX_FILES, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
+import { pressButton, scrollPage, type Move } from '../lib/dogNav';
+import { openOrder, type OpenOrder } from '../lib/openOrder';
+import { loadChats, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
+import { BLANK } from '../lib/dogBlank';
 import { canHear, hearOnce } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
@@ -8,11 +13,21 @@ import { canSpeak } from '../lib/dogVoice';
 
 // Talk with Джорджик, by voice or text. What he understood is shown as cards, done after «Сделать»
 // or a spoken «да». After a spoken question he answers aloud and listens again.
+// With «order» it is a chat of that order: kept in the base, several chats in one order.
+// «review»: he tells the notifications one by one and waits what to do with each.
 
 type Card = DogAction & { state: 'new' | 'busy' | 'done' | 'error'; note: string; /** result not shown yet, to not lose an unfinished form */ place?: Place | null };
-type Line = ChatLine & { cards?: Card[] };
-const YES = /^(?:ну\s+)?(?:да|ага|сделай|делай|давай|хорошо|ок|окей|подтверждаю|верно|правильно)(?:[\s,.!]+(?:да|сделай|делай|давай|хорошо|верно|вс[её]|пожалуйста|джордж\S*))*[\s.!]*$/i;
-const NO = /^(?:нет|не надо|не нужно|отмена|отмени)(?:[\s,.!]+(?:не надо|не нужно|спасибо|джордж\S*))*[\s.!]*$/i;
+type Line = ChatLine & { cards?: Card[]; files?: string[]; /** row in the base (chat of an order) */ row?: number | null };
+/** One notification to talk about. */
+export interface ReviewItem { id: string; client: string; text: string; todo?: string; target: Target }
+const AGREE = 'да|ага|угу|конечно|сделай|делай|давай|хорошо|ок|окей|подтвержда(?:ю|й|ем)|подтверди|верно|правильно|точно|именно|согласен|выполняй|выполни|записывай|запиши|сохраняй|сохрани|создавай|создай|добавляй|добавь|отмечай|отметь|открывай|открой|поехали|можно|можешь';
+const YES = new RegExp(`^(?:(?:джордж\\S*|ну)[\\s,]+)*(?:${AGREE})(?:[\\s,.!]+(?:${AGREE}|вс[её]|это|его|их|так|пожалуйста|джордж\\S*))*[\\s.!]*$`, 'i');
+const NO = /^(?:нет|не надо|не нужно|не делай|отмена|отмени|отменяй)(?:[\s,.!]+(?:не надо|не нужно|не делай|спасибо|джордж\S*))*[\s.!]*$/i;
+// In a review: go on to the next one, or read all the rest without waiting.
+const NEXT = /^(?:(?:ну|ок|окей|хорошо|ладно|понял|понятно|ясно|дальше|далее|следующ\S*|пропус\S*|потом|позже|нет|не надо|ничего|ничего не надо|принял|ид[её]м|давай|спасибо)[\s,.!]*)+$/i;
+const ALL = /(?:информируй|сообщай|рассказ(?:ывай|ажи)|читай|прочитай|докладывай|говори)(?:[\s,.]+(?:мне|просто|обо|вс[её]м?|сам|дальше|остальн\S*|подряд|сразу|пожалуйста))*[\s.!]*$/i;
+const ORDINAL: [RegExp, number][] = [[/^(?:номер\s+)?(?:перв\S*|один|1)(?:[\s.,]|$)/i, 0], [/^(?:номер\s+)?(?:втор\S*|два|2)(?:[\s.,]|$)/i, 1], [/^(?:номер\s+)?(?:трет\S*|три|3)(?:[\s.,]|$)/i, 2], [/^(?:номер\s+)?(?:четверт\S*|четыре|4)(?:[\s.,]|$)/i, 3], [/^(?:номер\s+)?(?:пят\S*|5)(?:[\s.,]|$)/i, 4]];
+const EVERY = /^(?:(?:да|сделай|давай|подтверждаю|подтверди)[\s,]+)?(?:вс[её]|оба|обе)(?:[\s,]+(?:сразу|сделай|подтверждаю|да))*[\s.!]*$/i;
 // «Стоп» = be silent and listen; words after it are the next task.
 const STOP = /^(?:джордж\S*[\s,]+)?(?:(?:стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи)(?![а-яё])[\s,.!]*)+/i;
 const BYE = /^(?:вс[её][\s,]+)?(?:спасибо|пока|до свидания|свободен)(?:[\s,.!]+(?:спасибо|пока|джордж\S*|вс[её]))*[\s.!]*$/i;
@@ -20,7 +35,7 @@ const BYE = /^(?:вс[её][\s,]+)?(?:спасибо|пока|до свидан�
 interface Props {
   owner: string;
   /** say aloud, then call done (at once when the voice is off) */
-  onSay: (text: string, done?: () => void) => void;
+  onSay: (text: string, done?: () => void, /** every row, not only the first five */ whole?: boolean) => void;
   /** say aloud on a tap, also when the voice is off */
   onRead: (text: string) => void;
   /** silent; true: the microphone was just closed and needs a moment */
@@ -37,14 +52,34 @@ interface Props {
   onTalk: (spoken: boolean) => void;
   /** the name was said, or «стоп» while he spoke: n grows, text is what followed */
   called: { n: number; text: string; stop: boolean };
+  /** the chat of this order; null = the common talk */
+  order: Omit<OpenOrder, 'dirty'> | null;
+  /** n grows = tell these one by one; prev: said before the first */
+  review: { n: number; items: ReviewItem[]; quiet?: boolean };
+  onReviewed: (id: string) => void;
+  /** «рассказывай»: start the review */
+  onReview: () => void;
+  onRest: () => void;
+  onClose: () => void;
+  /** «открой чат»: the chat of the order on the page; false = no order is open */
+  onChat: () => boolean;
 }
+
+const Table = ({ rows }: { rows: string[][] }) => (
+  <div className="my-1.5 overflow-x-auto rounded-lg border border-zinc-200">
+    <table className="w-full border-collapse text-[12.5px] tabular-nums">
+      <thead><tr>{rows[0].map((c, i) => <th key={i} className={`whitespace-nowrap bg-zinc-50 px-2.5 py-1.5 font-medium text-zinc-500 ${i ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
+      <tbody>{rows.slice(1).map((r, n) => <tr key={n} className="border-t border-zinc-100">{rows[0].map((_, i) => <td key={i} className={`px-2.5 py-1.5 ${i ? 'text-right text-zinc-700' : 'text-left font-medium text-zinc-900'}`}>{r[i] ?? ''}</td>)}</tr>)}</tbody>
+    </table>
+  </div>
+);
 
 /** One thing under another: heading, then rows with the client on the left and the sum on the right. */
 function Answer({ text, onRead }: { text: string; onRead: () => void }) {
   return (
     <div className="text-[14px] text-zinc-800">
       {blocks(text).map((b, i) => b.kind === 'title' ? <p key={i} className={`pb-1 text-[14px] font-semibold text-zinc-900 ${i ? 'pt-3' : ''}`}>{b.text}</p>
-        : b.kind === 'text' ? <p key={i} className="py-0.5">{b.text}</p>
+        : b.kind === 'table' ? <Table key={i} rows={b.rows} /> : b.kind === 'text' ? <p key={i} className="py-0.5">{b.text}</p>
           : (
             <div key={i} className="border-t border-zinc-100 py-1.5">
               <p className="flex items-baseline gap-3"><span className="min-w-0 flex-1 break-words font-medium text-zinc-900">{b.name}</span>{b.value && <span className="shrink-0 tabular-nums text-zinc-900">{b.value}</span>}</p>
@@ -58,11 +93,11 @@ function Answer({ text, onRead }: { text: string; onRead: () => void }) {
 }
 
 export default function DogTalk(props: Props) {
-  const { owner, called } = props;
+  const { owner, called, order, review } = props;
   // Answers come seconds later: always call the newest handlers (the section may have changed meanwhile).
   const now = useRef(props);
   now.current = props;
-  const onSay: Props['onSay'] = (t, done) => now.current.onSay(t, done);
+  const onSay: Props['onSay'] = (t, done, whole) => now.current.onSay(t, done, whole);
   const onHush = () => now.current.onHush();
   const onOpen: Props['onOpen'] = t => now.current.onOpen(t);
   const onGo: Props['onGo'] = (p, force) => now.current.onGo(p, force);
@@ -79,6 +114,81 @@ export default function DogTalk(props: Props) {
   const mic = useRef<ReturnType<typeof hearOnce> | null>(null);
   const alive = useRef(true);
   const end = useRef<HTMLDivElement>(null);
+  const [files, setFiles] = useState<DogFile[]>([]);
+  const [reading, setReading] = useState(false); // a file is being made ready
+  const picker = useRef<HTMLInputElement>(null);
+
+  /* Chats of the order */
+  const rows = useRef<ChatRow[]>([]);
+  const [chats, setChats] = useState<number[]>([1]);
+  const [chat, setChatState] = useState(1);
+  const chatNow = useRef(1);
+  const [loading, setLoading] = useState(!!order);
+  const ready = useRef<Promise<unknown>>(Promise.resolve());
+  const linesOfChat = (n: number): Line[] => rows.current.filter(r => r.chat === n).map(r => ({ role: r.role, text: r.text, files: r.data?.files, row: r.id, cards: (r.data?.cards as Card[] | undefined)?.map(c => ({ ...BLANK, ...c, state: c.state === 'done' ? 'done' : 'new', note: c.state === 'done' ? c.note : '', place: null })) }));
+  const chatName = (n: number) => (lines && rows.current.filter(r => r.chat === n).flatMap(r => (r.data?.cards ?? []) as Card[]).map(c => c.supplier || c.lines?.find(l => l.supplier)?.supplier || '').find(Boolean)) || `Чат ${n}`;
+  function showChat(n: number) { if (working.current) return; endReview(); chatNow.current = n; setChatState(n); setLines(() => linesOfChat(n)); }
+  function newChat() { const n = Math.max(0, ...rows.current.map(r => r.chat)) + 1; setChats(c => [...new Set([...c.filter(x => rows.current.some(r => r.chat === x)), n])]); showChat(n); }
+  useEffect(() => {
+    if (!order) return;
+    ready.current = loadChats(order.id).then(r => {
+      if (!alive.current) return;
+      rows.current = r;
+      const list = [...new Set(r.map(x => x.chat))].sort((a, b) => a - b), last = r[r.length - 1]?.chat ?? 1;
+      setChats(list.length ? list : [1]);
+      chatNow.current = last; setChatState(last);
+      setLines(l => [...linesOfChat(last), ...l]);
+    }, e => { if (alive.current) setNote((e as Error).message); }).finally(() => { if (alive.current) setLoading(false); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Keeps a line of the order's chat; the common talk is not kept. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve()); // one after another, so the order of lines is kept
+  function keep(index: number) {
+    if (!order || !all.current[index]) return;
+    const kept = all.current[index], n = chatNow.current;
+    saving.current = saving.current.then(() => store(chatNow.current === n ? all.current[index] ?? kept : kept, index, n)).catch(() => setNote('Чат не сохранился, проверьте интернет'));
+  }
+  async function store(l: Line, index: number, n: number) {
+    if (!order) return;
+    const data = l.cards?.length || l.files?.length ? { cards: l.cards?.map(({ place, ...c }) => { void place; return c; }), files: l.files } : null;
+    if (l.row) { rows.current = rows.current.map(r => (r.id === l.row ? { ...r, data } : r)); if ((await saveCards(l.row, data)).error) setNote('Чат не сохранился, проверьте интернет'); return; }
+    const id = await saveLine(order.id, n, l.role, l.text, data);
+    if (!id) { setNote('Чат не сохранился, проверьте интернет'); return; }
+    rows.current = [...rows.current, { id, chat: n, role: l.role, text: l.text, data, created_at: '' }];
+    if (chatNow.current === n) setLines(x => x.map((y, i) => (i === index ? { ...y, row: id } : y)));
+  }
+
+  /* Notifications one by one */
+  const queue = useRef<ReviewItem[]>([]);
+  const total = useRef(0);
+  const [item, setItemState] = useState<ReviewItem | null>(null);
+  const itemNow = useRef<ReviewItem | null>(null);
+  const setItem = (i: ReviewItem | null) => { itemNow.current = i; setItemState(i); };
+  function endReview() { queue.current = []; setItem(null); }
+  const tell = (i: ReviewItem) => `## ${i.client}\n${i.text}.${i.todo ? `\n${i.todo}.` : ''}`;
+  /** before: what to say first («Готово, …»). */
+  function next(spoken: boolean, before = '') {
+    if (itemNow.current) now.current.onReviewed(itemNow.current.id);
+    const i = queue.current.shift();
+    if (!i) { endReview(); const t = `${before ? `${before}.\n` : ''}Это всё. Больше ничего не ждёт.`; setLines(l => [...l, { role: 'assistant', text: t }]); answer(t, spoken); return; }
+    setItem(i);
+    const n = total.current - queue.current.length, t = `${before ? `${before}.\n` : ''}${n === 1 ? `Всего ${total.current}, начну с важного.\n` : ''}${tell(i)}\nЧто делаем?`;
+    setLines(l => [...l, { role: 'assistant', text: t }]);
+    if (i.target && matchMedia('(min-width: 640px)').matches) onShow(i.target); // a phone shows only the talk
+    answer(t, spoken);
+  }
+  function readRest(spoken: boolean) {
+    const rest = queue.current;
+    [...(itemNow.current ? [itemNow.current] : []), ...rest].forEach(i => now.current.onReviewed(i.id));
+    endReview();
+    const t = rest.length ? [`Осталось ${rest.length}.`, ...rest.map(i => `- ${i.client.replace(/\|/g, ' ')} | | ${i.text.replace(/\|/g, ' ')} | ${(i.todo ?? '').replace(/\|/g, ' ')}`)].join('\n') : 'Больше ничего нет.';
+    setLines(l => [...l, { role: 'assistant', text: t }]);
+    onSay(t, spoken ? () => listen(true) : undefined, true);
+  }
+  useEffect(() => {
+    if (!review.n) return;
+    queue.current = [...review.items]; total.current = review.items.length; setItem(null);
+    next(!review.quiet && canHear);
+  }, [review.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     alive.current = true;
     const quiet = () => { if (document.visibilityState === 'hidden') drop(); };
@@ -117,51 +227,91 @@ export default function DogTalk(props: Props) {
   }
 
   async function send(value: string, spoken = false) {
-    let task = value.trim().slice(0, 2000);
-    if (!task || working.current) return;
+    const sent = files;
+    let task = value.trim().slice(0, 2000) || (sent.length ? (sent.length > 1 ? 'Разбери эти файлы' : 'Разбери этот файл') : '');
+    if (!task || working.current || reading) return;
     if (STOP.test(task)) {
       onHush();
       task = task.replace(STOP, '').trim();
       if (!task) { setText(''); if (spoken) setTimeout(() => listen(true), 250); return; } // the cards stay: «да» still works
     }
-    const history = all.current.map(({ role, text }) => ({ role, text }));
+    if (order) { working.current = true; await ready.current; working.current = false; if (!alive.current) return; }
+    // Cards go along, so «поменяй количество на пять» is understood.
+    const history = all.current.map(({ role, text, cards }) => ({ role, text: cards?.length ? `${text}\n[карточки: ${JSON.stringify(cards.map(c => ({ type: c.type, client: c.client, article: c.article || undefined, supplier: c.supplier || undefined, lines: c.lines?.length ? c.lines : undefined, done: c.state === 'done' })))}]`.slice(0, 6000) : text }));
     const lastLine = all.current.length - 1;
     const waiting = (all.current[lastLine]?.cards ?? []).flatMap((c, i) => (c.state === 'new' ? [i] : []));
-    setLines(l => [...l, { role: 'user', text: task }]);
-    setText(''); setNote('');
+    setLines(l => [...l, { role: 'user', text: task, files: sent.length ? sent.map(f => f.name) : undefined }]);
+    keep(all.current.length - 1);
+    setText(''); setNote(''); setFiles([]);
     onTalk(spoken);
-    const reply = (t: string) => setLines(l => [...l, { role: 'assistant', text: t }]);
-    if (waiting.length > 1 && YES.test(task) && /выберите|на какой/i.test(all.current[lastLine].text)) { reply('Нажмите нужный.'); answer('Нажмите нужный.', spoken); return; }
-    if (waiting.length && YES.test(task)) {
-      const said: string[] = [];
-      for (const i of waiting) said.push(await act(lastLine, i, false));
-      const t = said.filter(Boolean).join('. ');
-      if (t) { reply(t); answer(t, spoken); }
-      return;
+    const reply = (t: string) => { setLines(l => [...l, { role: 'assistant', text: t }]); keep(all.current.length - 1); };
+    const choice = waiting.length > 1 && /выберите|на какой|какой (?:из|нужен|заказ|запрос)/i.test(all.current[lastLine].text);
+    const nth = waiting.length > 1 && !sent.length && task.split(/\s+/).length <= 3 ? ORDINAL.find(([r]) => r.test(task))?.[1] : undefined;
+    if (!sent.length && nth !== undefined && nth < waiting.length) { await doCards(lastLine, [waiting[nth]], spoken); return; }
+    if (!sent.length && choice && (YES.test(task) || EVERY.test(task))) { reply('Скажите, какой: первый, второй?'); answer('Скажите, какой: первый, второй?', spoken); return; }
+    if (!sent.length && waiting.length && (YES.test(task) || EVERY.test(task))) { await doCards(lastLine, waiting, spoken); return; }
+    if (waiting.length && NO.test(task)) { setLines(l => l.map((x, i) => (i === lastLine ? { ...x, cards: x.cards!.filter(c => c.state !== 'new') } : x))); if (itemNow.current) { next(spoken, 'Хорошо, не делаю'); return; } reply('Хорошо, не делаю.'); answer('Хорошо, не делаю.', spoken); return; }
+    if (itemNow.current && !sent.length) {
+      if (NEXT.test(task)) { next(spoken); return; }
+      if (ALL.test(task)) { readRest(spoken); return; }
     }
-    if (waiting.length && NO.test(task)) { setLines(l => l.map((x, i) => (i === lastLine ? { ...x, cards: x.cards!.filter(c => c.state !== 'new') } : x))); reply('Хорошо, не делаю.'); answer('Хорошо, не делаю.', spoken); return; }
-    if (BYE.test(task)) { reply('Хорошо. Позовите, если что.'); onSay('Хорошо. Позовите, если что.'); return; }
+    if (BYE.test(task)) { endReview(); reply('Хорошо. Позовите, если что.'); onSay('Хорошо. Позовите, если что.'); return; }
     working.current = true; setBusy(true);
     let said = '';
     try {
-      const r = await askDog(task, history, owner);
+      const about = itemNow.current, open = openOrder();
+      const r = await askDog(task, history, owner, { files: sent, ...(order ? { order: order.id, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) });
+      if (!alive.current) return;
+      if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
       setLines(l => [...l, { role: 'assistant', text: r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
+      keep(all.current.length - 1);
       said = r.reply;
       // He goes to the section by himself; changes wait for «Сделать».
       if (r.actions.length === 1 && targetOf(r.actions[0])) {
         if (onShow(targetOf(r.actions[0])!)) setLines(l => l.map((x, i) => (i === l.length - 1 ? { ...x, cards: [] } : x)));
       } else {
         const place = r.actions.map(placeOf).find(Boolean);
-        if (place) onGo(place);
+        if (place && !(place.section === 'order' && openOrder()?.id === place.focus)) onGo(place);
       }
     } catch (e) {
       setLines(l => l.slice(0, -1));
-      setText(task); // nothing typed or dictated is lost
+      setText(task); setFiles(sent); // nothing typed, dictated or attached is lost
       setNote((e as Error).message);
     }
     working.current = false;
     setBusy(false);
     if (said && alive.current) answer(said, spoken);
+  }
+
+  const refused = useRef(''); // where he did not go because something is typed on the page
+  /** Drives the site: no waiting and, when it is seen anyway, no words. */
+  function move(m: Move, spoken: boolean, reply: (t: string) => void) {
+    const tellIt = (t: string) => { reply(t); answer(t, spoken); };
+    if (m.do === 'close') { now.current.onClose(); return; }
+    if (m.do === 'rest') { now.current.onRest(); return; }
+    if (m.do === 'review') { now.current.onReview(); return; }
+    if (m.do === 'chat') {
+      if (order) { if (m.fresh) newChat(); answer(m.fresh ? 'Новый чат открыт.' : 'Чат открыт.', spoken); } else if (!now.current.onChat()) tellIt('Сначала откройте заказ, чат есть в каждом заказе.');
+      return;
+    }
+    if (m.do === 'scroll') { if (!scrollPage(m.to)) tellIt('Здесь нечего листать.'); else if (spoken) setTimeout(() => listen(true), 250); return; }
+    if (m.do === 'press') { tellIt(pressButton(m.name)); return; }
+    const key = JSON.stringify(m.place), again = refused.current === key;
+    if (onGo(m.place, again)) { refused.current = ''; tellIt(m.said); return; }
+    refused.current = key;
+    tellIt('На странице есть незаконченная запись. Повторите, и я всё равно перейду.');
+  }
+
+  /** Cards confirmed by voice. */
+  async function doCards(li: number, list: number[], spoken: boolean) {
+    if (working.current) return;
+    working.current = true;
+    const said: string[] = [];
+    for (const i of list) said.push(await act(li, i, false));
+    working.current = false;
+    const t = said.filter(Boolean).join('. '), failed = list.some(i => all.current[li]?.cards?.[i]?.state === 'error');
+    if (itemNow.current && !failed) { next(spoken, t); return; }
+    if (t) { setLines(l => [...l, { role: 'assistant', text: t }]); keep(all.current.length - 1); answer(t, spoken); }
   }
 
   /** Does one card; returns what to say. */
@@ -173,24 +323,46 @@ export default function DogTalk(props: Props) {
     const set = (p: Partial<Card>) => setLines(l => l.map((x, i) => (i === li ? { ...x, cards: x.cards!.map((c, j) => (j === ci ? { ...c, ...p } : c)) } : x)));
     set({ state: 'busy' });
     let said: string;
-    try { const r = await perform(card, owner); said = r.said; set({ state: 'done', note: said, place: r.place && !onGo(r.place) ? r.place : null }); } catch (e) { said = (e as Error).message; set({ state: 'error', note: said }); }
-    if (aloud) onSay(said);
+    try { const r = await perform(card, owner); said = r.said; const here = r.place?.section === 'order' && openOrder()?.id === r.place.focus; set({ state: 'done', note: said, place: r.place && !onGo(r.place, here) ? r.place : null }); } catch (e) { said = (e as Error).message; set({ state: 'error', note: said }); }
+    keep(li);
+    if (aloud) { if (itemNow.current && all.current[li]?.cards?.every(c => c.state === 'done')) next(false, said); else onSay(said); }
     return said;
   }
 
   const onOpenPlace = (li: number, ci: number) => setLines(l => l.map((x, i) => (i === li ? { ...x, cards: x.cards!.map((c, j) => (j === ci ? { ...c, place: null } : c)) } : x)));
 
+  async function attach(list: File[]) {
+    if (!list.length) return;
+    setNote(''); setReading(true);
+    const out = [...files], bad: string[] = [];
+    for (const f of list) {
+      if (out.length >= MAX_FILES) { bad.push(`Не больше ${MAX_FILES} файлов за раз`); break; }
+      try { const x = await readFile(f); if (out.reduce((s, y) => s + sizeOf(y), sizeOf(x)) > MAX_TOTAL) bad.push(`${f.name}: вместе слишком много, отправьте отдельно`); else out.push(x); } catch (e) { bad.push((e as Error).message); }
+    }
+    if (!alive.current) return;
+    setFiles(out); setReading(false);
+    if (bad.length) setNote(bad.join('. '));
+  }
+
   return (
-    <div className="flex min-h-0 flex-col border-t border-zinc-100">
+    <div className={`flex min-h-0 flex-col border-t border-zinc-100 ${order ? 'flex-1' : ''}`}>
+      {order && (
+        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 pt-2.5">
+          {chats.map(n => <button key={n} type="button" onClick={() => showChat(n)} disabled={busy} className={`h-7 shrink-0 rounded-full px-3 text-[12.5px] font-medium ${n === chat ? 'bg-accent-600 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>{chatName(n)}</button>)}
+          <button type="button" onClick={newChat} disabled={busy || loading} className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium text-accent-600 hover:bg-zinc-100"><Plus size={13} />Новый чат</button>
+        </div>
+      )}
+      {order && !lines.length && !busy && <p className="flex-1 px-4 py-4 text-[13px] text-zinc-500">{loading ? 'Загружаю…' : 'Пришлите цены поставщика текстом, фото или файлом. На каждого поставщика можно открыть свой чат.'}</p>}
       {(lines.length > 0 || busy) && (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-3">
           {lines.map((l, li) => (
             <div key={li} data-last={li === lines.map(x => x.role).lastIndexOf('user') ? '' : undefined}>
-              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-zinc-100 px-3 py-1.5 text-[13px] text-zinc-800">{l.text}</p> : <Answer text={l.text} onRead={() => { drop(); now.current.onRead(l.text); }} />}
+              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-2xl bg-zinc-100 px-3 py-1.5 text-[13px] text-zinc-800">{l.text}{l.files?.map((f, i) => <span key={i} className="flex items-center gap-1 text-[12px] text-zinc-500"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={() => { drop(); now.current.onRead(l.text); }} />}
               {l.cards?.map((c, ci) => {
-                const d = describe(c);
+                const d = describe(c), goods = linesOf(c);
                 return (
-                  <div key={ci} className="mt-1.5 flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2">
+                  <div key={ci} className="mt-1.5 rounded-xl border border-zinc-200 px-3 py-2">
+                    <div className="flex items-center gap-2">
                     <span className="min-w-0 flex-1">
                       <span className="block break-words text-[13px] font-medium text-zinc-900">{d.title}</span>
                       <span className="block break-words text-[12px] text-zinc-500">{d.text}</span>
@@ -198,6 +370,8 @@ export default function DogTalk(props: Props) {
                     </span>
                     {c.state === 'done' && c.place && <button onClick={() => { onGo(c.place!, true); onOpenPlace(li, ci); }} className="h-8 shrink-0 rounded-full bg-zinc-100 px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-200">Показать</button>}
                     {c.state !== 'done' && <button onClick={() => { drop(); void act(li, ci); }} disabled={c.state === 'busy'} className="h-8 shrink-0 rounded-full bg-accent-600 px-3 text-[12.5px] font-medium text-white hover:bg-accent-700 disabled:opacity-50">{c.state === 'busy' ? '…' : d.button}</button>}
+                    </div>
+                    {goods.length > 0 && <Table rows={goods} />}
                   </div>
                 );
               })}
@@ -207,13 +381,27 @@ export default function DogTalk(props: Props) {
           <div ref={end} />
         </div>
       )}
+      {item && !busy && (
+        <div className="flex shrink-0 gap-1.5 px-4 pt-2">
+          <button type="button" onClick={() => { drop(); onHush(); next(false); }} className="h-8 rounded-full bg-zinc-100 px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-200">Дальше</button>
+          <button type="button" onClick={() => { drop(); onHush(); readRest(false); }} className="h-8 rounded-full bg-zinc-100 px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-200">Рассказать всё</button>
+        </div>
+      )}
+      {(files.length > 0 || reading) && (
+        <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pt-2">
+          {files.map((f, i) => <span key={i} className="flex h-7 max-w-[200px] items-center gap-1 rounded-full bg-zinc-100 pl-3 pr-1 text-[12px] text-zinc-700"><span className="truncate">{f.name}</span><button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Убрать ${f.name}`} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-zinc-200"><X size={11} /></button></span>)}
+          {reading && <span className="text-[12px] text-zinc-400">Готовлю файл…</span>}
+        </div>
+      )}
       {note && <p className="px-4 pt-2 text-[12px] text-red-500">{note}</p>}
       <form onSubmit={e => { e.preventDefault(); void send(text); }} className="flex shrink-0 items-center gap-1.5 p-2.5">
-        <input value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); }} maxLength={2000} aria-label="Задание для Джорджика"
+        <input ref={picker} type="file" multiple accept={FILE_TYPES} className="hidden" aria-label="Файлы для Джорджика" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; void attach(l); }} />
+        <button type="button" onClick={() => picker.current?.click()} disabled={busy || reading} title="Фото или файл" aria-label="Фото или файл" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 disabled:opacity-50"><Paperclip size={17} /></button>
+        <input value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label="Задание для Джорджика"
           placeholder={listening ? 'Слушаю…' : 'Скажите или напишите'} className="h-10 min-w-0 flex-1 rounded-full bg-zinc-100 px-4 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[13.5px]" />
         {canHear && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'}`}>{listening ? <Square size={14} /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
-        <button type="submit" disabled={busy || listening || !text.trim()} title="Отправить" aria-label="Отправить" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} /></button>
+        <button type="submit" disabled={busy || listening || reading || (!text.trim() && !files.length)} title="Отправить" aria-label="Отправить" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} /></button>
       </form>
     </div>
   );

@@ -21,6 +21,8 @@ import {
   fetchProductsByIds,
 } from '../lib/supabase';
 import { takeNewSmeta } from '../lib/openProforma';
+import { MessageCircle } from 'lucide-react';
+import { openOrderChat, setOpenOrder } from '../lib/openOrder';
 import { setOrderGroup } from '../lib/orderGroup';
 import { splitOrder } from '../lib/mergeOrders';
 
@@ -571,6 +573,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
     if (itemsReady && baseline === null) setBaseline(snapshot);
   }, [itemsReady, baseline, snapshot]);
   const dirty = isNew ? items.length > 0 : baseline !== null && snapshot !== baseline;
+  useEffect(() => (proforma ? setOpenOrder({ id: proforma.id, client: proforma.client_code ?? '', confirmed, dirty }) : undefined), [proforma, confirmed, dirty]);
 
   const subtotal = items.reduce((s, i) => s + i.quantity * i.unit_price, 0);
   const totalQty = items.reduce((s, i) => s + i.quantity, 0);
@@ -1478,6 +1481,12 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
             <button onClick={() => setDeleteAsk(true)} title="Удалить заказ"
               className="flex items-center gap-1.5 text-xs font-semibold text-red-600 border border-red-200 px-3 py-1.5 rounded-lg hover:bg-red-50 transition-all">
               <Trash2 size={13} />Удалить
+            </button>
+          )}
+          {proforma && !isAssistant && (
+            <button type="button" onClick={() => openOrderChat({ id: proforma.id, client: proforma.client_code ?? '', confirmed: proforma.confirmed })} title="Чат с Джорджиком по этому заказу"
+              className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
+              <MessageCircle size={13} />Чат
             </button>
           )}
           <button onClick={exportExcel} title="Excel"

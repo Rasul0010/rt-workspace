@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { takeFocus } from '../lib/focus';
 import { Search, X, Plus, ChevronRight, Archive, Trash2, ShoppingBag, LayoutGrid, Banknote, Globe, Building2, CircleDashed, Wallet, Truck, Layers, Check } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { mergeOrders, mergeProblem, mergedNumber } from '../lib/mergeOrders';
@@ -67,7 +68,7 @@ export default function OrdersPage({ owner, onOpen, onCreate, onOpenList }: {
 }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => takeFocus('orders') ?? '');
   const [archivedCount, setArchivedCount] = useState(0);
   const [group, setGroup] = useState<Group>('all');
   // Click on a counter at the top → the table shows only those orders; click again → all.

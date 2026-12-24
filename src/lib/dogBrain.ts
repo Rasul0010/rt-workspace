@@ -5,6 +5,7 @@ import { sayCode } from './clientCodes';
 import { ago, clientFacts, daysBetween, type Finding, type WatchData } from './watchdog';
 import { dayReport, todoOf, type DayRow } from './dayReport';
 import { column, type Row } from './dogText';
+import { BLANK } from './dogBlank';
 
 // Джорджик's own head: understands ordinary questions and tasks without the AI, free and on the device.
 // Pure: the rows come from the caller. When the AI is connected it answers first (see dogActions.askDog).
@@ -139,7 +140,7 @@ function calc(text: string): number | null {
 /* ---------- Answers ---------- */
 const ASK = { brand: 'Какой бренд?', article: 'Какой артикул?', client: 'Какой клиент?', date: 'Когда напомнить?', price: 'Какая новая цена?' };
 const GLUE: Record<string, string> = { [ASK.brand]: ' бренд ', [ASK.article]: ' артикул ', [ASK.client]: ' клиент ', [ASK.date]: ' ', [ASK.price]: ' цена ' };
-const blank: DogAction = { type: 'create_product', id: '', article: '', brand: '', description: '', origin: '', uom: 'PCS', price: 0, currency: 'AED', client: '', text: '', date: '', name: '', phones: '', country: '', confirmed: false, status: '', on: true };
+const blank: DogAction = { ...BLANK, type: 'create_product' };
 const say = (reply: string, ...actions: Partial<DogAction>[]): DogReply => ({ reply, actions: actions.map(a => ({ ...blank, ...a })) });
 const STATUS: Record<string, string> = { recieved: 'ждёт вашего ответа', offered: 'предложено клиенту', cso: 'клиент должен заказать', responsed: 'клиент ответил', confirmed: 'подтверждён' };
 export const HELP = column('Можно спросить', [['Полный отчёт за сегодня'], ['Что надо сделать'], ['Кто должен'], ['Что с клиентом TJ-10'], ['Цена артикула R457A-STD'], ['Создай артикул, запрос или клиента'], ['Напомни клиенту завтра']]);
@@ -166,6 +167,18 @@ export const asksForDay = (text: string) => {
   const t = low(text).trim(), w = dayWish(t);
   return !/совет|рекоменд|подскаж|предлож/.test(t) && (w.wantsDone || w.wantsTodo || w.wantsRemind || w.wantsErrors);
 };
+
+/** Short questions that are only counted: answered at once, without waiting for the AI. */
+export function clearQuestion(text: string): boolean {
+  const t = low(text).replace(/[?!.,]+(?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:джордж\S*|скажи|покажи|а|ну|пожалуйста|мне|дай)\s+)+/, '');
+  if (!t || t.split(' ').length > 9 || /таблиц|анализ|сравн|почему|совет|рекоменд|если|кроме|больше|меньше|средн/.test(t)) return false;
+  return /^(?:кто (?:мне |нам )?(?:сколько )?должен|(?:все )?(?:долги|должники)|сколько (?:мне |нам )?(?:всего )?должны)$/.test(t)
+    || /^(?:что|какие заказы|сколько заказов) не ?(?:доставлен\S*|оплачен\S*|подтвержд\S*)$/.test(t)
+    || /^(?:какие (?:есть )?|открытые |сколько (?:открытых )?)?запрос(?:ы|ов)$/.test(t)
+    || /^(?:продажи|сколько продали|что продали|новые заказы|сколько заказов)(?: (?:за )?(?:сегодня|вчера|неделю|месяц|прошлый месяц|этот месяц))$/.test(t)
+    || /^(?:кто (?:давно не заказывал|пропал)|что (?:берут )?чаще всего(?: берут)?|который час|сколько времени|какое сегодня число|привет|как дела)$/.test(t)
+    || (/^(?:сколько будет|посчитай|посчитать)\s/.test(t) && calc(t) !== null);
+}
 
 export async function think(text: string, history: ChatLine[], b: BrainData, now = new Date()): Promise<DogReply> {
   // An answer to his question («Какой бренд?» → «тайхо») completes the task before it.

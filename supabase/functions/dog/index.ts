@@ -1,7 +1,8 @@
 // RT Workspace «dog» Edge Function: the watch dog's daily walk (see supabase/watch-dog.sql).
 //   {action:'run'} → called by pg_cron every morning: checks everything with the same rules as
 //                    the site, asks Claude for advice, saves the report, notifies the devices.
-//   {action:'ask', text, history} → a task from the signed-in owner → {reply, actions}; changes nothing.
+//   {action:'evening'} → called by pg_cron at 19:00 Dubai: what was done today and what waits, without the AI.
+//   {action:'ask', text, history, order, chat, focus, files} → a task from the signed-in owner → {reply, actions}; changes nothing.
 // Once a day (public.dog_claim guards it), reads only, the answer of the AI is only shown as text.
 // The key is the secret ANTHROPIC_API_KEY; without it the report goes out without advice.
 // To deploy from the dashboard, bundle it into one file first: node scripts/bundle-dog.cjs
@@ -10,7 +11,8 @@ import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { loadWatchData } from '../../../src/lib/watchdata.ts';
 import { askForAdvice } from './advice.ts';
-import { ask } from './ask.ts';
+import { ask, type AskFile } from './ask.ts';
+import { dayReport, todoOf } from '../../../src/lib/dayReport.ts';
 import { byClient, inspect, type DailyAdvice, type Finding } from '../../../src/lib/watchdog.ts';
 
 const OWNER = 'admin';
@@ -87,6 +89,36 @@ async function walk(day: string, notified: boolean) {
   await db.from('dog_reports').update({ notified_at: new Date().toISOString() }).eq('day', day);
 }
 
+/** 19:00: the day in one notification. Counted here, nothing goes to the AI. */
+async function evening(day: string) {
+  const data = await loadWatchData(db, OWNER);
+  const now = new Date(Date.now() + 4 * 3600000); // the server lives in UTC
+  const shift = (v: string | null | undefined) => (v ? new Date(Date.parse(v) + 4 * 3600000).toISOString() : v);
+  const dubai = { ...data, orders: data.orders.map(o => ({ ...o, created_at: shift(o.created_at)!, confirmed_at: shift(o.confirmed_at) ?? null, paid_at: shift(o.paid_at) ?? null, delivered_at: shift(o.delivered_at) ?? null })), requests: data.requests.map(r => ({ ...r, created_at: shift(r.created_at)!, updated_at: shift(r.updated_at)! })), clients: data.clients.map(c => ({ ...c, created_at: shift(c.created_at)! })) };
+  const { done, remind } = dayReport(dubai, now), wait = todoOf(inspect(data)).filter(f => f.level === 'urgent');
+  const codes = [...new Set(wait.map(f => f.client))];
+  const soon = remind.filter(r => /: завтра$/.test(r.text)).map(r => r.client);
+  const title = `🐶 Итог дня: сделано ${done.length}, ждёт ${wait.length}`;
+  const body = [codes.length ? `Срочно: ${codes.slice(0, 4).join(', ')}${codes.length > 4 ? ` и ещё ${codes.length - 4}` : ''}` : 'Срочного нет', soon.length ? `Завтра напомнить: ${soon.slice(0, 3).join(', ')}` : ''].filter(Boolean).join('. ');
+  const devices = await notify(title, body);
+  await db.from('push_log').insert({ k: `dog-evening|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
+}
+
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+/** Files as the site sends them: at most 5, of known kinds, not too big. null = something else came. */
+function filesOf(v: unknown): AskFile[] | null {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > 5) return null;
+  let size = 0;
+  const out = v.map((f): AskFile | null => {
+    const kind = f?.kind, body = kind === 'text' ? f.text : f?.data;
+    if (!['image', 'pdf', 'text'].includes(kind) || typeof body !== 'string' || !body || (kind !== 'text' && !/^[A-Za-z\d+/]+=*$/.test(body))) return null;
+    size += body.length;
+    return { kind, name: String(f.name ?? '').slice(0, 120), ...(kind === 'text' ? { text: body } : { data: body }) };
+  });
+  return size > 9_500_000 || out.includes(null) ? null : out as AskFile[];
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
@@ -100,8 +132,19 @@ Deno.serve(async req => {
       if (!text) return json({ error: 'empty' }, 400);
       const { key, problem } = aiKey();
       if (problem) return json({ error: problem }, 503);
-      const history = (Array.isArray(body.history) ? body.history : []).slice(-6).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 2000) }));
-      return json(await ask(new Anthropic({ apiKey: key, timeout: 60_000, maxRetries: 1 }), db, OWNER, text, history));
+      const files = filesOf(body.files);
+      if (!files) return json({ error: 'bad files' }, 400);
+      const f = body.focus, focus = f && typeof f === 'object' ? { client: String(f.client ?? '').slice(0, 60), text: String(f.text ?? '').slice(0, 500), id: String(f.id ?? '').slice(0, 60) } : null;
+      const about = { order: UUID.test(String(body.order ?? '')) ? String(body.order) : null, chat: Number.isInteger(body.chat) ? body.chat as number : null, focus, files };
+      const history = (Array.isArray(body.history) ? body.history : []).slice(-12).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 6000) }));
+      return json(await ask(new Anthropic({ apiKey: key, timeout: files.length ? 120_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about));
+    }
+    if (body.action === 'evening') {
+      const { data, error } = await db.rpc('dog_evening_claim');
+      if (error) return json({ error: error.message }, 500);
+      if (!data) return json({ skipped: 'not now' });
+      (globalThis as unknown as { EdgeRuntime: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime.waitUntil(evening(String(data)));
+      return json({ started: data });
     }
     if (body.action !== 'run') return json({ error: 'unknown action' }, 400);
     const { data, error } = await db.rpc('dog_claim');
