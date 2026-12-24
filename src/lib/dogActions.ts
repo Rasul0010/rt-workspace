@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import type { Target } from './watchdog';
 import { askLocal, forgetRows } from './dogLocal';
+import { asksForDay } from './dogBrain';
 
 // Tasks given to the dog by voice or text. The AI (supabase/functions/dog, action «ask») only
 // proposes them; the site does them here, under the user's own login, after «Сделать».
@@ -24,7 +25,7 @@ const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 /** The AI answers; without it Джорджик answers with his own head (dogBrain). */
 export async function askDog(text: string, history: ChatLine[], owner: string): Promise<DogReply> {
-  if (Date.now() < noAiUntil) return askLocal(text, history, owner);
+  if (Date.now() < noAiUntil || asksForDay(text)) return askLocal(text, history, owner);
   const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-6) } });
   if (error) {
     const body = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
