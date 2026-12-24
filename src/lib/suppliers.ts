@@ -39,6 +39,16 @@ export async function saveSupplier(owner: string, id: string, e: SupplierEdit): 
   if (error) throw say(error);
   return data as Supplier;
 }
+/** Adds brands to a saved supplier; the rest of the card is not touched. */
+export async function addBrands(owner: string, id: string, found: string[]): Promise<Supplier | null> {
+  const got = await supabase.from('suppliers').select(COLS).eq('id', id).eq('owner', owner).single();
+  if (got.error) throw say(got.error);
+  const had = (got.data as Supplier).brands, more = found.filter((b, i) => !had.some(x => sameName(x, b)) && found.findIndex(x => sameName(x, b)) === i);
+  if (!more.length) return null;
+  const { data, error } = await supabase.from('suppliers').update({ brands: [...had, ...more] }).eq('id', id).eq('owner', owner).select(COLS).single();
+  if (error) throw say(error);
+  return data as Supplier;
+}
 export async function deleteSupplier(owner: string, id: string): Promise<void> {
   const { data, error } = await supabase.from('suppliers').delete().eq('id', id).eq('owner', owner).select('id');
   if (error || !data?.length) throw say(error ?? {});

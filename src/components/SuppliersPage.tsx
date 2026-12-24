@@ -5,7 +5,7 @@ import { takeFocus } from '../lib/focus';
 import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
-import { KINDS, PLACES, addSupplier, deleteSupplier, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
+import { KINDS, PLACES, addBrands, addSupplier, deleteSupplier, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
 const INPUT = 'w-full rounded-[10px] border border-transparent bg-black/[0.05] px-3 py-2 text-[16px] outline-none transition-all placeholder:text-zinc-400 focus:border-accent-500 focus:bg-white focus:ring-4 focus:ring-accent-500/15 sm:text-[13px]';
 const COLS = 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.3fr)_110px_minmax(0,1.2fr)_16px]';
@@ -20,6 +20,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
   const [names, setNames] = useState<string[]>([]);
   const [q, setQ] = useState(() => takeFocus('supplier') ?? '');
   const [only, setOnly] = useState<string[]>([]); // chosen places and kinds
+  const [brandOnly, setBrandOnly] = useState(''); // «Все бренды»
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<Supplier | null>(null);
   useEffect(() => {
@@ -33,7 +34,9 @@ export default function SuppliersPage({ owner }: { owner: string }) {
   }, [owner]);
   const s = q.trim().toLowerCase();
   const shown = useMemo(() => (list ?? []).filter(x => (!s || [x.company, x.address, x.service, x.note, ...x.brands, ...x.places, ...x.sellers.flatMap(p => [p.name, p.phone, p.email])].join(' ').toLowerCase().includes(s))
-    && only.every(o => x.places.includes(o) || x.kinds.includes(o))), [list, s, only]);
+    && (!brandOnly || x.brands.some(b => sameName(b, brandOnly)))
+    && only.every(o => x.places.includes(o) || x.kinds.includes(o))), [list, s, only, brandOnly]);
+  const brands = useMemo(() => { const by = new Map<string, { name: string; n: number }>(); for (const x of list ?? []) for (const b of x.brands) { const k = b.trim().toLowerCase(), v = by.get(k); if (v) v.n++; else by.set(k, { name: b.trim(), n: 1 }); } return [...by.values()].sort((a, b) => a.name.localeCompare(b.name)); }, [list]);
   const put = (x: Supplier) => setList(l => [...(l ?? []).filter(y => y.id !== x.id), x].sort((a, b) => a.company.localeCompare(b.company, 'ru')));
   const missing = names.filter(n => !(list ?? []).some(x => sameName(x.company, n)));
   const toggle = (id: string) => setOnly(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id]));
@@ -52,6 +55,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Компания, продавец, бренд, телефон" aria-label="Найти поставщика" className={`${INPUT} pl-9 pr-8`} />
           {q && <button type="button" onClick={() => setQ('')} title="Очистить поиск" aria-label="Очистить поиск" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-400 hover:text-zinc-700"><X size={14} /></button>}
         </div>
+        {brands.length > 0 && <select value={brands.some(b => sameName(b.name, brandOnly)) ? brandOnly : ''} onChange={e => setBrandOnly(e.target.value)} aria-label="Бренд" className={`h-9 max-w-[200px] rounded-[10px] border px-2.5 text-[13px] outline-none focus:border-accent-500 ${brandOnly ? 'border-accent-500 bg-white font-medium text-zinc-900' : 'border-transparent bg-black/[0.05] text-zinc-600'}`}><option value="">Все бренды</option>{brands.map(b => <option key={b.name} value={b.name}>{b.name} ({b.n})</option>)}</select>}
         {[...PLACES.map(p => ({ id: p, label: p })), ...KINDS].map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={chip(only.includes(o.id))}>{o.label}</button>)}
       </div>
 
@@ -80,7 +84,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
         </div>
       )}
       {adding && <NewSupplier owner={owner} list={list ?? []} onClose={() => setAdding(false)} onOpen={x => { setAdding(false); setOpen(x); }} onSaved={x => { put(x); setAdding(false); setOpen(x); }} />}
-      {open && <Card key={open.id} owner={owner} supplier={open} onClose={() => setOpen(null)} onSaved={x => { put(x); setOpen(null); }} onDeleted={() => { setList(l => (l ?? []).filter(y => y.id !== open.id)); setOpen(null); }} />}
+      {open && <Card key={open.id} owner={owner} supplier={open} onClose={() => setOpen(null)} onChanged={put} onSaved={x => { put(x); setOpen(null); }} onDeleted={() => { setList(l => (l ?? []).filter(y => y.id !== open.id)); setOpen(null); }} />}
     </div>
   );
 }
@@ -132,8 +136,8 @@ function NewSupplier({ owner, list, onClose, onOpen, onSaved }: { owner: string;
 }
 
 const EMPTY: Seller = { name: '', phone: '', email: '' };
-function Card({ owner, supplier, onClose, onSaved, onDeleted }: { owner: string; supplier: Supplier; onClose: () => void; onSaved: (s: Supplier) => void; onDeleted: () => void }) {
-  const [first] = useState<SupplierEdit>(() => { const { id, updated_at, ...e } = supplier; void id; void updated_at; return { ...e, sellers: e.sellers.length ? e.sellers : [EMPTY] }; });
+function Card({ owner, supplier, onClose, onChanged, onSaved, onDeleted }: { owner: string; supplier: Supplier; onClose: () => void; onChanged: (s: Supplier) => void; onSaved: (s: Supplier) => void; onDeleted: () => void }) {
+  const [first, setFirst] = useState<SupplierEdit>(() => { const { id, updated_at, ...e } = supplier; void id; void updated_at; return { ...e, sellers: e.sellers.length ? e.sellers : [EMPTY] }; });
   const [v, setV] = useState(first);
   const [brand, setBrand] = useState('');
   const [busy, setBusy] = useState(false);
@@ -149,6 +153,8 @@ function Card({ owner, supplier, onClose, onSaved, onDeleted }: { owner: string;
   const close = () => { if (busy || loading) return; if (dirty) setAsk('close'); else onClose(); };
   async function run(f: () => Promise<void>) { setBusy(true); setError(''); try { await f(); } catch (e) { setError((e as Error).message); setAsk(''); setBusy(false); } }
   const save = () => { if (v.company.trim() && !busy) void run(async () => onSaved(await saveSupplier(owner, supplier.id, { ...v, brands: withBrand(brand) }))); };
+  // Brands of a loaded price list are kept at once, so the supplier is found by them.
+  const fromList = (found: string[]) => { addBrands(owner, supplier.id, found).then(s => { if (!s) return; onChanged(s); setFirst(f => ({ ...f, brands: s.brands })); setV(x => ({ ...x, brands: [...x.brands, ...s.brands.filter(b => !first.brands.some(y => sameName(y, b)) && !x.brands.some(y => sameName(y, b)))] })); }, e => setError((e as Error).message)); };
   const label = 'mb-1 block text-[12.5px] text-zinc-500';
   return (
     <Window title={v.company || 'Поставщик'} onClose={close}>
@@ -187,7 +193,7 @@ function Card({ owner, supplier, onClose, onSaved, onDeleted }: { owner: string;
             <span className={label}>Кто они</span>
             <div className="flex flex-wrap gap-1.5">{KINDS.map(k => <button key={k.id} type="button" aria-pressed={v.kinds.includes(k.id)} onClick={() => set({ kinds: flip(v.kinds, k.id) })} className={chip(v.kinds.includes(k.id))}>{k.label}</button>)}</div>
           </div>
-          <PriceLists owner={owner} supplier={supplier.id} onBusy={prices => setWriting(w => ({ ...w, prices }))} />
+          <PriceLists owner={owner} supplier={supplier.id} onBusy={prices => setWriting(w => ({ ...w, prices }))} onBrands={fromList} />
           <SupplierFiles owner={owner} supplier={supplier.id} onBusy={files => setWriting(w => ({ ...w, files }))} />
           <label className="block"><span className={label}>Какой сервис дают</span><textarea value={v.service} onChange={e => set({ service: e.target.value })} rows={2} placeholder="Доставка, отсрочка, возврат…" className={`${INPUT} resize-none`} /></label>
           <label className="block"><span className={label}>Заметка</span><textarea value={v.note} onChange={e => set({ note: e.target.value })} rows={2} className={`${INPUT} resize-none`} /></label>

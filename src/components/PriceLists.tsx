@@ -7,7 +7,7 @@ const many = (n: number) => n.toLocaleString('ru-RU');
 interface Draft { name: string; rows: string[][]; head: number; map: Columns; currency: string; brand: string }
 
 /** Price lists in the card of a saved supplier. Each is written at once, without «Сохранить» of the card. */
-export default function PriceLists({ owner, supplier, onBusy }: { owner: string; supplier: string; onBusy: (on: boolean) => void }) {
+export default function PriceLists({ owner, supplier, onBusy, onBrands }: { owner: string; supplier: string; onBusy: (on: boolean) => void; /** the brands found in a saved list */ onBrands: (brands: string[]) => void }) {
   const [lists, setLists] = useState<PriceListHead[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [note, setNote] = useState('');
@@ -34,7 +34,7 @@ export default function PriceLists({ owner, supplier, onBusy }: { owner: string;
     const { items } = itemsOf(draft.rows, draft.head, draft.map, draft.brand);
     if (!items.length) { setError('Не нашёл ни одного артикула. Проверьте колонку «Артикул»'); return; }
     setBusy(true); setError(''); setNote(`Сохраняю 0 из ${many(items.length)}`);
-    try { const l = await saveList(owner, supplier, draft.name, draft.currency, items, n => setNote(`Сохраняю ${many(n)} из ${many(items.length)}`)); setLists(x => [l, ...(x ?? [])]); setDraft(null); } catch (e) { setError((e as Error).message); }
+    try { const l = await saveList(owner, supplier, draft.name, draft.currency, items, n => setNote(`Сохраняю ${many(n)} из ${many(items.length)}`)); setLists(x => [l, ...(x ?? [])]); setDraft(null); const n = new Map<string, number>(); for (const i of items) if (i.brand) n.set(i.brand, (n.get(i.brand) ?? 0) + 1); onBrands([...n].sort((a, b) => b[1] - a[1]).slice(0, 40).map(x => x[0])); } catch (e) { setError((e as Error).message); }
     setNote(''); setBusy(false);
   }
   const choose = (i: number, f: PriceField | '') => setDraft(d => d && { ...d, map: d.map.map((x, j) => (j === i ? f : x === f ? '' : x)) });
