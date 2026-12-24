@@ -916,7 +916,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
         check_suppliers_paid: false,
         check_delivered: false,
         check_archived: false,
-        color: '#f4b942',
+        color: '#5b8def',
       }]);
     }
 

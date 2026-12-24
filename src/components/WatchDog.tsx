@@ -43,8 +43,6 @@ const NAME_KEY = 'rt_dog_name'; // answers to his name (microphone on while the 
 const SEEN_KEY = 'rt_dog_told'; // notifications already discussed, with the day
 const NOTE_REST = 7; // days a discussed note stays quiet; an urgent one comes back the next day
 const HELLO_KEY = 'rt_dog_hello'; // when he last told the news by himself
-const HELLO_EVERY = 30 * 60 * 1000; // what is important he repeats this often
-const QUIET_KEY = 'rt_dog_quiet', QUIET_EVERY = 60 * 60 * 1000, QUIET_AFTER = 10 * 60 * 1000; // the rest: a note without the voice, not right after the important
 const MONTH_KEY = 'rt_dog_month'; // the last month whose results he gave by himself
 const WEEK_KEY = 'rt_dog_week'; // the last week whose report he gave by himself
 const OFFERS_KEY = 'rt_dog_offers'; // the last month whose lists for clients he told about
@@ -409,43 +407,23 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     tellAfter.current = false;
     if (open) { if (wants.current === 'week' || wants.current === 'month') { const w = wants.current; wants.current = ''; giveStory(w); } else if (wants.current === 'woke') { wants.current = ''; giveStory('', true); } else if (storyWaits()) giveStory(); else startReview(!navigator.userActivation?.hasBeenActive); }
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The site was opened (or seen again after half an hour): he greets and tells the most important of today. Browsers allow
+  // The site was opened: he greets once and tells the most important of today. Browsers allow
   // the voice only after the first tap or key, so without one he waits for it.
   useEffect(() => {
     if (busy || !report || open || resting) return;
     // The report of the day comes first, once in the morning and once in the evening. Not over the work: then the bubble.
     const typing = /^(?:INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '') || !!openOrder() || !!document.querySelector('.fixed.inset-0');
     if (storyWaits() && !typing) { giveStory(); return; }
-    const came = !greeted;
-    if (!came && Date.now() - read(HELLO_KEY, 0) < HELLO_EVERY) return;
+    if (greeted) return; // the user asked: no repeated reminders
     const items = news().filter(i => !i.id.startsWith('advice:')); // by himself only about what is important
-    if (!came && !items.length) return;
     greeted = true; write(HELLO_KEY, Date.now());
     const hour = new Date().getHours(), hi = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
-    if (items.length) { tellTop(items, came ? `${hi}! Самое важное на сегодня` : 'Напоминаю важное'); return; }
+    if (items.length) { tellTop(items, `${hi}! Самое важное на сегодня`); return; }
     const calm = report.day.remind.length ? `Важного на сегодня нет. Ближайшее напоминание. ${report.day.remind[0].client}: ${report.day.remind[0].text}` : 'Важного на сегодня нет, всё под контролем';
     setHello(`${hi}! ${calm}`);
     helloAloud([{ text: `Гав! ${hi}!` }, { text: sayCodes(phrasesOf(calm).join(' ')) }]);
   }, [report, busy]); // eslint-disable-line react-hooks/exhaustive-deps
-  // While the user works: what is important he repeats aloud every half an hour until it is discussed; of the rest
-  // he only reminds with a quiet note that leaves by itself.
-  const remindNow = useRef(() => {});
-  remindNow.current = () => {
-    if (busy || !report || open || resting || hello || talking || !greeted || document.visibilityState !== 'visible') return;
-    if (/^(?:INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '') || openOrder() || document.querySelector('.fixed.inset-0')) return;
-    const since = Date.now() - read(HELLO_KEY, 0), items = news();
-    if (items.length && since > HELLO_EVERY) {
-      write(HELLO_KEY, Date.now()); tellTop(items, 'Напоминаю важное');
-    } else if (since > QUIET_AFTER && Date.now() - read(QUIET_KEY, 0) > QUIET_EVERY && others.length) {
-      const n = read<number>('rt_dog_quiet_n', 0), x = others[n % others.length];
-      write(QUIET_KEY, Date.now()); write('rt_dog_quiet_n', n + 1);
-      setHello(`Кстати, ${x.client}: ${x.text}`); clearTimeout(quietOff.current); quietOff.current = setTimeout(() => setHello(null), 25000);
-    }
-  };
-  const quietOff = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => { const t = setInterval(() => remindNow.current(), 30000); return () => { clearInterval(t); clearTimeout(quietOff.current); }; }, []);
   function tellTop(items: ReviewItem[], start: string) {
-    clearTimeout(quietOff.current);
     const top = items.slice(0, 3), more = items.length - top.length;
     setHello(`${start}:\n${top.map(i => `• ${i.client}: ${i.text}`).join('\n')}${more ? `\nИ ещё ${more}` : ''}`);
     helloAloud([{ text: `Гав! ${start}.` }, ...top.map(i => ({ text: `${sayCode(i.client)}. ${sayCodes(phrasesOf(i.text).join(' '))}` })), ...(more ? [{ text: `И ещё ${more}.` }] : []), { text: byName ? 'Скажите: Джорджик, рассказывай. И разберём по порядку.' : 'Нажмите на меня, и разберём по порядку.' }]);

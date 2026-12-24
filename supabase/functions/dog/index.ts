@@ -1,7 +1,7 @@
 // RT Workspace «dog» Edge Function: the watch dog's daily walk (see supabase/watch-dog.sql).
 //   {action:'run'} → called by pg_cron every morning: checks everything with the same rules as
-//                    the site, asks Claude for advice, saves the report, notifies the devices.
-//   {action:'evening'} → called by pg_cron at 19:00 Dubai: what was done today and what waits, without the AI.
+//                    the site, asks Claude for advice, saves the report for the site.
+//   {action:'evening'} → called by pg_cron at 19:00 Dubai: the report of the week and of the month, without the AI.
 //   {action:'ask', text, history, order, chat, focus, files} → a task from the signed-in owner → {reply, actions}; changes nothing.
 // Once a day (public.dog_claim guards it), reads only, the answer of the AI is only shown as text.
 // The key is the secret ANTHROPIC_API_KEY; without it the report goes out without advice.
@@ -19,9 +19,7 @@ import { weekStory } from '../../../src/lib/weekStory.ts';
 import { offerLists } from '../../../src/lib/offerLists.ts';
 import { workFacts } from '../../../src/lib/workFacts.ts';
 import { asLearned, speaks } from '../../../src/lib/dogLearn.ts';
-import { dayReport } from '../../../src/lib/dayReport.ts';
-import { dayStory } from '../../../src/lib/dayStory.ts';
-import { byClient, inspect, type DailyAdvice, type Finding } from '../../../src/lib/watchdog.ts';
+import { inspect, type DailyAdvice, type Finding } from '../../../src/lib/watchdog.ts';
 
 const OWNER = 'admin';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -73,28 +71,6 @@ async function speaking() {
   return { say: speaks(Array.isArray(hidden) ? hidden as string[] : [], asLearned(of('learned'))), asked: of('work') ?? null };
 }
 
-function pushText(findings: Finding[], daily: DailyAdvice | null) {
-  const urgent = findings.filter(f => f.level === 'urgent');
-  const title = urgent.length ? `🐶 Джорджик: срочных дел ${urgent.length}` : '🐶 Джорджик: срочного ничего нет';
-  const codes = byClient(urgent).map(([c]) => c);
-  const body = daily?.push || (codes.length ? `Клиенты: ${codes.slice(0, 5).join(', ')}${codes.length > 5 ? ` и ещё ${codes.length - 5}` : ''}` : findings.length ? `Есть замечания: ${findings.length}` : 'Я всё проверил, всё в порядке');
-  return { title, body };
-}
-
-/** What the user was already told about by a notification, so only new things come. */
-const keepSent = (urgent: Finding[]) => db.from('dog_state').upsert([{ owner: OWNER, key: 'sent', value: { ids: urgent.map(f => f.id).slice(0, 1000) } }], { onConflict: 'owner,key' });
-
-/** Twice an hour: something new and important → a notification at once. Nothing goes to the AI. */
-async function watch(before: { ids?: string[] }) {
-  const data = await loadWatchData(db, OWNER), { say } = await speaking();
-  const urgent = inspect(data).filter(say).filter(f => f.level === 'urgent'), known = before.ids, fresh = known ? urgent.filter(f => !known.includes(f.id)) : [];
-  await keepSent(urgent);
-  if (!fresh.length) return;
-  const title = fresh.length === 1 ? `🐶 Джорджик: важно, ${fresh[0].client}` : `🐶 Джорджик: новых важных дел ${fresh.length}`;
-  const body = fresh.length === 1 ? [fresh[0].text, fresh[0].todo].filter(Boolean).join('. ') : `${fresh.slice(0, 3).map(f => `${f.client}: ${f.text}`).join('. ')}${fresh.length > 3 ? `. И ещё ${fresh.length - 3}` : ''}`;
-  await db.from('push_log').insert({ k: `dog-now|${new Date().toISOString()}`, kind: 'dog', target: 'now', owner: OWNER, title, body, devices: await notify(title, body, 'now') });
-}
-
 async function walk(day: string, notified: boolean) {
   let findings: Finding[] = [], daily: DailyAdvice | null = null, error: string | null = null;
   try {
@@ -114,13 +90,7 @@ async function walk(day: string, notified: boolean) {
   }
   await db.from('dog_reports').update({ findings: findings.length, ai: daily, error, finished_at: new Date().toISOString() }).eq('day', day);
   if (notified) return; // a later try only adds the advice
-  await keepSent(findings.filter(f => f.level === 'urgent'));
-  // Only important things are worth a notification; a quiet day is seen on the site.
-  const { title, body } = pushText(findings, daily);
-  if (findings.some(f => f.level === 'urgent')) {
-    const devices = await notify(title, body);
-    await db.from('push_log').insert({ k: `dog|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
-  }
+  // The user asked for no regular reminders: what he found is seen on the site.
   await db.from('dog_reports').update({ notified_at: new Date().toISOString() }).eq('day', day);
 }
 
@@ -130,17 +100,13 @@ async function ideasToday(day: string) {
   return n ? `Идей: ${n}` : '';
 }
 
-/** 19:00: the day in one notification. Counted here, nothing goes to the AI. */
+/** 19:00: the week on Saturdays and the month on its last day. Counted here, nothing goes to the AI. */
 async function evening(day: string) {
   const data = await loadWatchData(db, OWNER);
   const now = new Date(Date.now() + 4 * 3600000); // the server lives in UTC
   const shift = (v: string | null | undefined) => (v ? new Date(Date.parse(v) + 4 * 3600000).toISOString() : v);
   const dubai = { ...data, orders: data.orders.map(o => ({ ...o, created_at: shift(o.created_at)!, confirmed_at: shift(o.confirmed_at) ?? null, paid_at: shift(o.paid_at) ?? null, delivered_at: shift(o.delivered_at) ?? null })), requests: data.requests.map(r => ({ ...r, created_at: shift(r.created_at)!, updated_at: shift(r.updated_at)! })), clients: data.clients.map(c => ({ ...c, created_at: shift(c.created_at)! })) };
-  const { remind } = dayReport(dubai, now), findings = inspect(data).filter((await speaking()).say);
-  const soon = remind.filter(r => /: завтра$/.test(r.text)).map(r => r.client);
-  const title = '🐶 Джорджик: итог дня';
-  const body = [dayStory(dubai, findings, now).push, soon.length ? `Завтра напомнить: ${soon.slice(0, 3).join(', ')}` : ''].filter(Boolean).join('. ');
-  if (soon.length || findings.some(f => f.level === 'urgent')) await db.from('push_log').insert({ k: `dog-evening|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices: await notify(title, body) });
+  const findings = inspect(data).filter((await speaking()).say);
   const more = async (k: string, target: string, title: string, body: string) => { await db.from('push_log').insert({ k: `${k}|${day}`, kind: 'dog', target, owner: OWNER, title, body, devices: await notify(title, body, target) }); };
   if (now.getUTCDay() === 6) await more('dog-week', 'week', '🐶 Джорджик: отчёт за неделю', [weekStory(dubai, findings, now).push, await ideasToday(day)].filter(Boolean).join('. '));
   if (new Date(now.getTime() + 86400000).getUTCDate() === 1) { const n = offerLists(dubai, now).length; await more('dog-month', 'month', '🐶 Джорджик: отчёт за месяц', [monthStory(dubai, now, now).push, n ? `Предложения для клиентов готовы: ${n}` : ''].filter(Boolean).join('. ')); }
@@ -170,11 +136,7 @@ Deno.serve(async req => {
   try {
     const body = await req.json().catch(() => ({}));
     if (body.action === 'watch') {
-      const { data, error } = await db.rpc('dog_watch_claim');
-      if (error) throw error;
-      if (!data) return json({ skipped: 'too soon' });
-      EdgeRuntime.waitUntil(watch(data as { ids?: string[] }).catch(e => console.error('watch', String(e).slice(0, 300))));
-      return json({ started: true });
+      return json({ skipped: 'off' }); // no reminders by himself; an old job may still call
     }
     if (body.action === 'ask') {
       // Both questions at once; the role counts only when the login itself is confirmed for the same user.

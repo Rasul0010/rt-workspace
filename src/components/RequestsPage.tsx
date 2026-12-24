@@ -144,7 +144,6 @@ const shortDate = (iso: string) => iso.slice(8, 10) + '.' + iso.slice(5, 7);
 const columnOf = (s: RequestStatus): RequestStatus => (s === 'cso' ? 'offered' : s);
 
 const colorOptions = [
-  { color: '#f4b942', name: 'Янтарный' },
   { color: '#5b8def', name: 'Синий' },
   { color: '#61b891', name: 'Зелёный' },
 ];

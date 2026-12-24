@@ -48,7 +48,7 @@ const ADVICE: [RegExp, string][] = [
 ];
 const WORK: Record<string, string> = {
   create_product: 'Создал артикулы', update_price: 'Поменял цены', update_product: 'Исправил товары', create_request: 'Создал запросы', set_reminder: 'Поставил напоминания', clear_reminder: 'Снял напоминания', add_note: 'Дописал заметки',
-  set_status: 'Перенёс запросы', close_request: 'Отметил отказы', create_client: 'Добавил клиентов', update_client: 'Исправил клиентов', create_order: 'Создал заказы', confirm_order: 'Подтвердил заказы', order_prices: 'Записал цены поставщиков',
+  set_status: 'Перенёс запросы', close_request: 'Отметил отказы', create_client: 'Добавил клиентов', create_supplier: 'Добавил поставщиков', update_client: 'Исправил клиентов', create_order: 'Создал заказы', confirm_order: 'Подтвердил заказы', order_prices: 'Записал цены поставщиков',
   choose_supplier: 'Выбрал поставщика', markup: 'Поставил наценку', mark_paid: 'Отметил оплаты', mark_delivered: 'Отметил доставки', add_payment: 'Записал частичные оплаты', 'проверка в интернете': 'Проверил в интернете',
 };
 const OPENS = ['open_order', 'open_request', 'open_client'];

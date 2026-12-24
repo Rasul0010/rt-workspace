@@ -1,6 +1,8 @@
 import type { Client, OrderRequest, Product, Proforma, ProformaItem } from './supabase';
 import { invoiceDue } from './expenseLabels';
 import { sayCode, sayCodes } from './clientCodes';
+import { articlesIn, variantsOf, type Offers } from './priceLists';
+import { keyOf } from './bigTable';
 import { KIND_NAME, STAGE_TODO, kindOfOrder, nextStep } from './requestFlow';
 
 // Checks of the watch dog: used by the site (WatchDog.tsx) and by the daily walk on the server
@@ -19,6 +21,7 @@ export interface WatchData {
   clients: Pick<Client, 'id' | 'code' | 'phones' | 'country' | 'created_at'>[];
   newProducts: ShortProduct[];
   sameArticle: ShortProduct[];
+  /** from the price lists of the suppliers */ offers?: Offers;
   /** «запомни…» with a day to remind */ memory?: { id: number; text: string; client: string; remind_on: string }[];
 }
 
@@ -58,7 +61,7 @@ export function clientFacts(d: WatchData, now = new Date()): ClientFacts[] {
 // What to do about each kind of finding, by the beginning of its id.
 const TODO: Record<string, string> = {
   'delivered-unpaid': 'Напомните клиенту об оплате', unpaid: 'Напомните клиенту об оплате', undelivered: 'Организуйте доставку и сообщите клиенту',
-  'supplier-unpaid': 'Заплатите поставщикам или отметьте оплату', 'smeta-old': 'Спросите клиента, подтверждает ли он заказ', missing: 'Дозаполните заказ',
+  'supplier-unpaid': 'Заплатите поставщикам или отметьте оплату', 'smeta-old': 'Спросите клиента, подтверждает ли он заказ', missing: 'Дозаполните заказ', lists: 'Сравните варианты и добавьте цены',
   'unknown-client': 'Исправьте код или добавьте клиента', 'below-cost': 'Проверьте цены продажи', dearer: 'Проверьте цену закупа', cheaper: 'Проверьте цену для клиента',
   'same-number': 'Исправьте номер', due: 'Свяжитесь с клиентом и поставьте новую дату', 'no-answer': 'Ответьте клиенту', idle: 'Узнайте, что решил клиент, и поставьте напоминание',
   'paid-mismatch': 'Сверьте отметку оплаты', 'delivered-mismatch': 'Сверьте отметку доставки', 'client-empty': 'Дополните карточку клиента', 'same-code': 'Уберите лишний код',
@@ -99,6 +102,11 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
       }
     } else if (age >= 14) add('smeta-old', 'note', `${order}, не подтверждён`);
 
+    if (!p.confirmed && d.offers) {
+      const v = variantsOf(items.map(i => ({ article: i.article ?? '', brand: i.brand ?? '', quantity: Number(i.quantity) || 0, buy: i.purchase_price ?? 0 })), d.offers, p.currency);
+      const useful = v.lines.some(l => l.offers.length && l.offers[0].stock !== 0 && (!(l.buy > 0) || l.offers[0].price < l.buy));
+      if (useful) add('lists', 'note', `${order}: в прайс-листах есть ${v.found} из ${plural(v.lines.length, 'товара', 'товаров', 'товаров')}, дешевле всего у ${some(v.cheapest.suppliers)}`);
+    }
     // A new smeta is still being filled in: look at it from the 3rd day.
     if (p.confirmed || age >= 3) {
       const miss: string[] = [];
@@ -151,6 +159,10 @@ export function inspect(d: WatchData, now = new Date()): Finding[] {
     if (due && due < today) add('due', 'urgent', `${what}: срок напоминания прошёл ${ago(daysBetween(due + 'T12:00:00', now))}`, todo && `${todo} и поставьте новую дату`);
     else if (!due && r.status === 'recieved' && idle >= 3) add('no-answer', 'urgent', `${what}: клиент ждёт ответа ${daysWord(idle)}`);
     else if (!due && ['offered', 'cso', 'responsed'].includes(r.status) && idle >= 7) add('idle', 'note', `${what}: ${r.status === 'responsed' ? 'вы дали ответ' : 'вы предложили'}, клиент молчит ${daysWord(idle)}, напоминание не стоит`, todo);
+    if (r.status === 'recieved' && !r.proforma_id && d.offers) {
+      const there = articlesIn(note).filter(a => d.offers![keyOf(a)]?.some(o => o.stock !== 0));
+      if (there.length) add('lists', 'note', `${what}: в прайс-листах есть ${some(there)}, у ${some([...new Set(there.flatMap(a => d.offers![keyOf(a)].filter(o => o.stock !== 0).map(o => o.supplier)))])}`, 'Сравните цены поставщиков и дайте ответ');
+    }
     // The marks on the request must match its order.
     const p = r.proforma_id ? orderById.get(r.proforma_id) : undefined;
     // The four marks of a confirmed request. The first three of a linked order are checked by the order itself.

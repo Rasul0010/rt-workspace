@@ -24,6 +24,7 @@ const WHAT: Partial<Record<DogAction['type'], string>> = {
 const LIGHT = ['set_reminder', 'clear_reminder', 'add_note'];
 const CANNOT: Partial<Record<DogAction['type'], string>> = {
   confirm_order: 'Последним я подтвердил заказ. Это отмените сами в заказе', create_product: 'Последним я создал артикул. Удалить его можете только вы',
+  create_supplier: 'Последним я сохранил поставщика. Удалить его можете только вы',
   create_client: 'Последним я создал клиента. Удалить его можете только вы', create_request: 'Последним я создал запрос. Удалить его можете только вы', create_order: 'Последним я создал заказ. Удалить его можете только вы',
   order_prices: 'Эти цены ещё в открытой смете. Закройте её без сохранения', choose_supplier: 'Это ещё в открытой смете. Закройте её без сохранения', markup: 'Это ещё в открытой смете. Закройте её без сохранения',
 };

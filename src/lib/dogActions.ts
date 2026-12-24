@@ -8,6 +8,8 @@ import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
 import type { DogFile } from './dogFiles';
 import { memoryWish, remember } from './dogMemory';
 import { wantsWeb } from './dogWeb';
+import { fromLists, wantsLists } from './dogPrices';
+import { KINDS, keepSupplier, type SupplierDraft } from './suppliers';
 import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
 import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
 
@@ -17,7 +19,7 @@ import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expens
 
 export interface DogAction {
   type: 'create_product' | 'update_price' | 'update_product' | 'create_request' | 'set_reminder' | 'clear_reminder' | 'add_note' | 'set_status' | 'close_request' | 'create_client' | 'update_client'
-    | 'create_order' | 'order_prices' | 'choose_supplier' | 'markup'
+    | 'create_supplier' | 'create_order' | 'order_prices' | 'choose_supplier' | 'markup'
     | 'confirm_order' | 'mark_paid' | 'mark_delivered' | 'add_payment' | 'open_order' | 'open_request';
   id: string; article: string; brand: string; description: string; origin: string; uom: 'PCS' | 'CTN' | 'SET';
   price: number; currency: 'AED' | 'USD' | 'TJS';
@@ -28,11 +30,12 @@ export interface DogAction {
   /** markup: sale = purchase + percent */ percent: number;
   /** create_order */ zone: string; order_type: '' | 'cash' | 'b2b' | 'na';
   lines: DogLine[];
+  /** create_supplier: from a visiting card, a brochure or words; known = saved already, only filled in */ card?: SupplierDraft & { known: boolean };
 }
 /** One article of an order; 0 and '' = not said. */
 export interface DogLine { article: string; brand: string; description: string; quantity: number; supplier: string; buy: number; sale: number }
 /** Section of the site to show, and what to show in it. */
-export type Place = { section: 'products' | 'requests' | 'clients' | 'orders' | 'accountant' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
+export type Place = { section: 'products' | 'requests' | 'clients' | 'suppliers' | 'orders' | 'accountant' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
 export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
@@ -54,6 +57,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
       if (wish.do === 'save') forgetRows();
       return { reply, actions: [], ...(wish.do === 'forget' ? { move: { do: 'chats' as const, memory: true } } : {}) };
     }
+    if (about.order && wantsLists(text)) return fromLists(about.order, owner);
     const codes = needsCodes(text) ? await clientCodes(owner) : [];
     const move = moveOf(text, codes);
     if (move) return { reply: move.do === 'go' ? move.said : '', actions: [], move };
@@ -110,6 +114,10 @@ export function describe(a: DogAction): { title: string; text: string; button: s
       return { title: `Заказ ${a.client}: ${a.on ? what : `не ${what}`}`, text: list(a.text, a.on && a.date && isDay(a.date) ? dm(a.date) : ''), button: 'Сделать' };
     }
     case 'add_payment': return { title: `Частичная оплата ${a.client}: ${price}`, text: list(a.text, isDay(a.date) ? dm(a.date) : ''), button: 'Сделать' };
+    case 'create_supplier': {
+      const c = a.card!;
+      return { title: `${c.known ? 'Дополнить поставщика' : 'Создать поставщика'} ${c.company}`, text: list(...c.sellers.map(s => [s.name, s.phone, s.email].filter(Boolean).join(', ')), c.places.join(' и '), c.address, c.brands.length ? `бренды: ${c.brands.join(', ')}` : '', c.kinds.map(k => KINDS.find(x => x.id === k)?.label ?? '').filter(Boolean).join(', '), c.service, c.note ?? ''), button: 'Сделать' };
+    }
     case 'create_client': return { title: `Создать клиента ${a.client}`, text: list(a.name, a.phones, a.country), button: 'Сделать' };
     case 'open_order': return { title: `Заказ клиента ${a.client}`, text: a.text, button: 'Открыть' };
     case 'open_request': return { title: `Запрос ${a.client}`, text: a.text, button: 'Открыть' };
@@ -147,6 +155,7 @@ export function placeOf(a: DogAction): Place | null {
     case 'create_request': return { section: 'requests' };
     case 'set_reminder': return { section: 'requests', focus: a.id };
     case 'create_client': return { section: 'clients' };
+    case 'create_supplier': return { section: 'suppliers' };
     default: return null;
   }
 }
@@ -268,6 +277,11 @@ export async function perform(a: DogAction, owner: string): Promise<{ said: stri
     const { error } = await supabase.from('requests').update({ comment: `${(got.data.comment ?? '').replace(/ ⟦due:[^⟧]*⟧/g, '')} ⟦due:${a.date}⟧` }).eq('id', a.id);
     check(error);
     return { said: `Готово, напомню ${dm(a.date)}`, place: placeOf(a) };
+  }
+  if (a.type === 'create_supplier') {
+    if (!a.card?.company.trim()) throw new Error('Не понял название компании');
+    const { supplier, added } = await keepSupplier(owner, a.card);
+    return { said: `Готово, поставщик ${supplier.company} ${added ? 'создан' : 'дополнен'}`, place: { section: 'suppliers', focus: supplier.company } };
   }
   if (a.type === 'create_client') {
     const code = a.client.trim(), name = a.name.trim() || code;

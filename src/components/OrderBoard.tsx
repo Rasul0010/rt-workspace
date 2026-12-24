@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Lightbulb } from 'lucide-react';
 import { boardOf, loadOrderLines, type Board } from '../lib/orderBoard';
+import OrderLists from './OrderLists';
 import { watchRows } from '../lib/dogLocal';
 
 const num = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
@@ -54,6 +55,7 @@ export default function OrderBoard({ id, owner, tick, onAsk }: { id: string; own
           </table>
         </div>
       )}
+      <OrderLists id={id} owner={owner} tick={tick} onAsk={onAsk} />
       <p className="pt-2 text-[12px] text-zinc-400">✓ выбран в заказе, зелёный — самая низкая цена. Считается по сохранённому заказу.</p>
     </div>
   );

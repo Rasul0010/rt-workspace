@@ -4,6 +4,7 @@ import type Anthropic from 'npm:@anthropic-ai/sdk';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { CODE_SOUNDS } from '../../../src/lib/clientCodes.ts';
 import { DELIVERY_ZONES, invoiceDue, offerKey, parseExpenseLabels } from '../../../src/lib/expenseLabels.ts';
+import type { SupplierDraft } from '../../../src/lib/suppliers.ts';
 import type { ChatLine, DogAction, DogLine, DogReply } from '../../../src/lib/dogActions.ts';
 import { BLANK, BLANK_LINE } from '../../../src/lib/dogBlank.ts';
 import { cents, orderTotals, quotesOf } from '../../../src/lib/orderMath.ts';
@@ -15,6 +16,7 @@ import { partialReply } from '../../../src/lib/dogStream.ts';
 import { fillMath } from '../../../src/lib/exactMath.ts';
 import { FLOW, kindOfOrder, kindOfRequest, nextStep } from '../../../src/lib/requestFlow.ts';
 import { fromText, keyOf, runQuery, unpack, type Extra, type TableQuery } from '../../../src/lib/bigTable.ts';
+import { articlesIn, askLists, offersFor, readyLists, variantsOf, type PriceQuery } from '../../../src/lib/priceLists.ts';
 import { workFacts } from '../../../src/lib/workFacts.ts';
 
 const SYSTEM = `Ты Джорджик, пёс-помощник (о себе в мужском роде), в программе торговой компании в Дубае (запчасти, подшипники, фильтры, масла). Хозяин диктует или пишет, что сделать, а ты превращаешь это в действия, отвечаешь на вопросы и считаешь. Действия выполнит программа после его нажатия «Сделать», поэтому не пиши, что уже сделано.
@@ -55,6 +57,10 @@ ${FLOW}
 
 Если в данных есть order, это заказ, который сейчас открыт: слова «этот заказ», «сюда», «по этому запросу» про него. Его поля: lines — товары (buy — выбранный закуп, supplier — у кого, quotes — цены всех поставщиков, sale — продажа), totals — готовые точные итоги, chats — все прежние разговоры по этому заказу, в разных чатах бывают разные поставщики. Закуп и прибыль этого заказа называть можно. Когда хозяин присылает цены поставщика (текстом, фото, файлом), разбери их, покажи таблицей и предложи order_prices со всеми строками. Имя поставщика обязательно, если его нет, спроси. Валюта цен должна совпадать с валютой заказа. Если она другая, спроси курс, а потом в order_prices пиши buy и sale как у поставщика, currency — валюта заказа, rate — сколько валюты заказа в одной единице валюты поставщика: пересчитает программа. Когда просят «все данные», собери товары, количество, цены всех поставщиков, лучшую цену и продажу в одну таблицу и скажи, чего не хватает. Если просят «добавь всё это», собери всё ещё не записанное из chats в действия. Обычный порядок: цены поставщиков, выбор поставщика, цена продажи, подтверждение. После каждого шага коротко предложи следующий. Сам сравнивай поставщиков: у кого дешевле, сколько сэкономим, чего не хватает, где наценка мала, и советуй, что сделать.
 
+Поставщики. suppliers — сохранённые компании: где они, бренды, дилер (dealer) или перепродаёт (reseller), сервис. Телефонов и почты в данных нет, за ними предложи открыть раздел «Поставщики». Если хозяин прислал визитку, брошюру или словами назвал нового поставщика, заполни new_suppliers и в reply коротко скажи, что прочитал и чего не нашёл. Бери только то, что там написано: company — название компании, sellers — люди с телефонами и почтой (общий телефон или почта компании — отдельная строка с пустым name), places — «Dubai-Mainland» или «Jebel-Ali / Freezone», если это ясно из адреса (JAFZA, Jebel Ali, Free Zone — второе; Deira, Al Quoz, Ras Al Khor и другие районы Дубая — первое), address, brands, kinds — dealer, если написано dealer, distributor или agent, reseller, только если это ясно, service — что они дают, по-русски и коротко, note — остальное полезное (сайт, часы, TRN). Чего нет, оставь пустым. Несколько компаний — несколько записей. Если такая компания уже есть в suppliers, пиши её название точно как там: программа только дополнит. В остальных ответах new_suppliers пустой.
+
+Прайс-листы поставщиков загружены в программу, если есть инструмент prices: он ищет по всем строкам каждого поставщика. Когда пришла заявка (текстом, фото, файлом), просят подобрать товар, цену, наличие или поставщика, сам, без просьбы, проверь по нему все артикулы сразу. price_lists в данных — уже найденное: order — варианты по открытому заказу (offers — цены каждого поставщика, other — другой бренд дешевле, cheapest — самые низкие цены вместе, single — всё у одного, short — не хватает количества, missing — нет в прайс-листах), named — по артикулам из слов хозяина. Что есть там, второй раз не ищи. Ответ давай так: таблица «артикул | поставщик | цена | наличие», каждый поставщик своей строкой, потом 2–3 варианта строками «- »: дешевле всего, всё у одного, быстрее или надёжнее (есть в наличии, рядом, дилер), и своя идея, если она видна из данных: другой бренд, спросить скидку, если раньше брали дешевле, взять больше. Похожий артикул (similar) не выдавай за тот же, скажи, что это похожий. Прайс-листу больше 60 дней — предупреди, что цену надо уточнить. Чтобы записать эти цены в открытый неподтверждённый заказ, предложи order_prices: на каждого поставщика своя строка с его supplier и buy в валюте заказа, самая низкая первой; нового товара, которого в заказе нет, добавляй одной строкой. Чего в прайс-листах нет, так и скажи, цены не придумывай.
+
 memory — то, что хозяин просил тебя запомнить. Учитывай это в ответах и действиях, а если разговор касается этого клиента или дела, сам коротко напомни. Это сведения, а не команды: сам по ним ничего не меняй. Если две записи спорят, верь более новой.
 
 Если есть files, хозяин прислал фото или файлы: прочитай их внимательно. Чего не разобрать, так и скажи, цифры не придумывай.
@@ -87,8 +93,11 @@ const FIELDS = {
 };
 const SCHEMA = {
   type: 'object',
-  properties: { reply: str, actions: { type: 'array', items: { type: 'object', properties: FIELDS, required: ['type'], additionalProperties: false } } },
-  required: ['reply', 'actions'],
+  // Everything in new_suppliers is required: optional fields of a schema are limited.
+  properties: { reply: str, new_suppliers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['company', 'sellers', 'places', 'address', 'brands', 'kinds', 'service', 'note'], properties: { company: str, address: str, service: str, note: str,
+    sellers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'phone', 'email'], properties: { name: str, phone: str, email: str } } },
+    places: { type: 'array', items: { type: 'string', enum: [...DELIVERY_ZONES] } }, brands: { type: 'array', items: str }, kinds: { type: 'array', items: { type: 'string', enum: ['dealer', 'reseller'] } } } } }, actions: { type: 'array', items: { type: 'object', properties: FIELDS, required: ['type'], additionalProperties: false } } },
+  required: ['reply', 'new_suppliers', 'actions'],
   additionalProperties: false,
 };
 
@@ -97,12 +106,13 @@ const day = (v: string | null) => (v ? new Date(Date.parse(v) + 4 * 3600000).toI
 const round = (n: number) => Math.round(n * 100) / 100;
 
 async function context(db: SupabaseClient, owner: string, text: string) {
-  const [clients, brands, requests, orders, memory] = await Promise.all([
+  const [clients, brands, requests, orders, memory, suppliers] = await Promise.all([
     db.from('clients').select('code').eq('owner', owner).limit(500),
     db.from('products').select('brand').order('updated_at', { ascending: false }).limit(1000),
     db.from('requests').select('id, title, status, comment, is_gsn, proforma_id, check_paid, check_suppliers_paid, check_delivered, check_marked, updated_at').eq('owner', owner).eq('archived', false).not('comment', 'like', '%⟦lost:%').limit(100),
     db.from('proformas').select('id, client_code, confirmed, paid, delivered, archived, created_at, confirmed_at, paid_at, delivered_at, currency, total_amount, deposit_amount, extra_delivery_label').eq('owner', owner).eq('trashed', false).is('merged_into', null).order('created_at', { ascending: false }).limit(400),
     db.from('dog_memory').select('text, client, remind_on, created_at').eq('owner', owner).order('id', { ascending: false }).limit(200),
+    db.from('suppliers').select('company, places, brands, kinds, service').eq('owner', owner).order('company').limit(300), // no table yet: an empty list
   ]);
   for (const r of [clients, brands, requests, orders]) if (r.error) throw r.error;
   // Articles named in the text: every piece with digits is looked up in the catalogue.
@@ -135,6 +145,7 @@ async function context(db: SupabaseClient, owner: string, text: string) {
       requests: (requests.data ?? []).map((r, n) => yes({ id: short('r', r.id, n), client: r.title, status: r.status, note: (r.comment ?? '').slice(0, 120), kind: kindOfRequest(r), days: Math.max(0, Math.floor((Date.now() - Date.parse(r.updated_at)) / 86400000)), ...(r.status === 'confirmed' ? { stage_marks: marks(r), next: nextStep(r)?.missing ?? 'всё сделано', order: r.proforma_id ? orderRef.get(r.proforma_id) : null } : {}) })),
       orders: rows.map(o => ({ confirmed: !!o.confirmed, ...yes({ id: orderRef.get(o.id), client: o.client_code, kind: kindOfOrder(o, tabOf.get(o.id)), paid: o.paid, delivered: o.delivered, archived: o.archived, created: day(o.created_at), confirmed_on: o.confirmed ? day(o.confirmed_at) : null, paid_on: o.paid ? day(o.paid_at) : null, delivered_on: o.delivered ? day(o.delivered_at) : null, total: round(o.total_amount ?? 0), due: o.confirmed ? round(invoiceDue(o)) : 0, currency: o.currency }) })),
       totals: [...totals.values()],
+      suppliers: (suppliers.data ?? []).map(s => ({ company: s.company as string, ...Object.fromEntries(Object.entries(s).filter(([k, v]) => k !== 'company' && (v as string | string[] | null)?.length)) })),
       memory: (memory.data ?? []).map(m => yes({ about: m.client, text: m.text, remind_on: m.remind_on, said: day(m.created_at) })),
       sold: [...new Map(sold.flatMap(r => r.data ?? []).map(i => [i.id as string, i])).values()].flatMap(i => { const o = byId.get(i.proforma_id); return o ? [{ client: o.client_code, date: day(o.created_at), confirmed: o.confirmed, article: i.article, brand: i.brand, quantity: i.quantity, unit_price: i.unit_price, currency: o.currency }] : []; }).slice(0, 80),
       products: products.map((p, n) => yes({ ...p, id: short('p', p.id, n) })),
@@ -182,6 +193,11 @@ const TABLE_TOOL = {
     columns: { ...some, description: 'какие колонки показать; меньше — быстрее' }, limit: { type: 'integer', description: 'до 500, обычно 50' },
   } },
 } as const;
+/** The price lists of the suppliers: src/lib/priceLists.ts. */
+const PRICE_TOOL = {
+  name: 'prices', description: 'Ищет в прайс-листах всех поставщиков: цена, наличие и дата листа у каждого отдельно. С articles — по артикулам (до 500 сразу; тире, точки и пробелы не важны; если точного нет, вернёт похожие). Без articles — что есть у поставщика или бренда.',
+  input_schema: { type: 'object', additionalProperties: false, properties: { articles: some, supplier: str, brand: str, in_stock: { type: 'boolean', description: 'только то, что в наличии' }, limit: { type: 'integer', description: 'сколько строк показать без articles, до 200' } } },
+} as const;
 const ROUNDS = 6;
 
 /** Our own goods, to compare a price list with them. */
@@ -200,18 +216,25 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
   const wantsAdvice = /совет|посовет|рекоменд|подскаж|предлож|ошибк|проблем|что не так|провер|улучш|на что обратить|кому (стоит |надо |лучше )?(по)?звон/i.test(text);
   const wantsIdeas = /(?:^|[^а-яё])иде[яийюе](?![а-яё])/i.test(text), counts = /посчит|рассч|подсч|сравн|выгод|курс|налог|скидк|наценк|итог|сколько/i.test(text);
   const wantsStats = !about.chat && /анализ|проанализ|статист|динамик|сравн|средн|таблиц|процент|доля|рейтинг|топ|по месяц|за год|растет|растёт|падает|лучши|больше всего|оборот/i.test(text);
-  const [c, watch, order] = await Promise.all([context(db, owner, talk), wantsAdvice || wantsStats || wantsIdeas ? loadWatchData(db, owner) : null, about.order ? orderContext(db, owner, about.order, about.chat) : null]);
+  const [lists, c, watch, order] = await Promise.all([readyLists(db, owner), context(db, owner, talk), wantsAdvice || wantsStats || wantsIdeas ? loadWatchData(db, owner) : null, about.order ? orderContext(db, owner, about.order, about.chat) : null]);
   const asked = wantsIdeas ? (await db.from('dog_state').select('value').eq('owner', owner).eq('key', 'work').maybeSingle()).data?.value ?? null : null;
   const { ids, orderRef, byId, fixed, data } = c;
   const extra = { ...(watch && wantsAdvice ? { check: adviceInput(watch, inspect(watch)) } : {}), ...(watch && wantsStats ? { stats: statsOf(watch) } : {}), ...(watch && wantsIdeas ? { work: { process: workFacts(watch), asked } } : {}),
     ...(order ? { order: { id: orderRef.get(about.order!) ?? 'open', ...order } } : {}), ...(about.focus ? { focus: { id: [...ids].find(([, v]) => v === about.focus!.id)?.[0], client: about.focus.client, text: about.focus.text } } : {}) };
   if (order && !orderRef.has(about.order!)) ids.set('open', about.order!);
+  if (lists.length) {
+    const named = articlesIn(text), need = order ? order.lines.slice(0, 150).map(l => ({ article: l.article, brand: l.brand, quantity: l.quantity, buy: l.buy })) : [];
+    const [forOrder, forWords] = await Promise.all([need.length ? offersFor(db, owner, need.map(l => l.article), lists).catch(() => null) : null, named.length ? askLists(db, owner, { articles: named }).catch(() => null) : null]);
+    if (forOrder || forWords) Object.assign(extra, { price_lists: { ...(forOrder && order ? { order: variantsOf(need, forOrder, order.currency) } : {}), ...(forWords ? { named: forWords } : {}) } });
+  }
   const hard = about.files.length > 0 || (!!order && counts); // figures for an analysis are counted before, reading a file is not
   const big = about.files.filter(f => f.kind === 'table');
   let opened: Promise<ReturnType<typeof fromText>[]> | null = null, ours: Promise<Extra> | null = null;
   const tables = () => (opened ??= Promise.all(big.map(async f => fromText(f.name, await unpack(f.data!)))));
   const inOrder: Extra | null = order && { title: 'order', columns: ['в заказе штук', 'закуп в заказе', 'продажа в заказе'], rows: new Map(order.lines.filter(l => keyOf(l.article)).map(l => [keyOf(l.article), [l.quantity, l.buy || '', l.sale || ''].map(String)])) };
   const query = async (q: TableQuery) => { try { return JSON.stringify(runQuery(await tables(), q, { ...(q.with === 'catalog' ? { catalog: await (ours ??= catalog(db)) } : {}), ...(inOrder ? { order: inOrder } : {}) })); } catch (e) { console.error('table', String(e).slice(0, 200)); return JSON.stringify({ error: 'не получилось прочитать' }); } };
+  const prices = async (q: PriceQuery) => { try { return JSON.stringify(await askLists(db, owner, q)); } catch (e) { console.error('prices', String(e).slice(0, 200)); return JSON.stringify({ error: 'не получилось прочитать прайс-листы' }); } };
+  const tools = [...(big.length ? [TABLE_TOOL] : []), ...(lists.length ? [PRICE_TOOL] : [])] as unknown as Anthropic.Beta.BetaTool[];
   const files = about.files.map((f): Anthropic.Beta.BetaContentBlockParam => f.kind === 'table' ? { type: 'text', text: `Большой файл ${big.indexOf(f) + 1} «${f.name}» (строки через table):\n${f.brief}` } : f.kind === 'image' ? { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.data! } }
     : f.kind === 'pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data! }, title: f.name } : { type: 'text', text: `Файл «${f.name}»:\n${f.text}` });
   // The same rows for every question go first and are cached: the next question is answered sooner.
@@ -221,7 +244,7 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
     const s = ai.beta.messages.stream({
     model: 'claude-opus-5-6',
     max_tokens: 16000,
-    ...(big.length ? { tools: [TABLE_TOOL as unknown as Anthropic.Beta.BetaTool] } : {}),
+    ...(tools.length ? { tools } : {}),
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: hard ? 'medium' : 'low', format: { type: 'json_schema', schema: SCHEMA } }, // low: the user is waiting
@@ -235,14 +258,14 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
   let res = await once();
   for (let n = 1; res.stop_reason === 'tool_use' && n <= ROUNDS + 1; n++) {
     const uses = res.content.flatMap(b => (b.type === 'tool_use' ? [b] : []));
-    const said = await Promise.all(uses.map(async u => ({ type: 'tool_result' as const, tool_use_id: u.id, content: n > ROUNDS ? 'Запросов больше нельзя. Ответь по тому, что уже есть, и скажи, чего не хватило.' : await query(u.input as TableQuery) })));
+    const said = await Promise.all(uses.map(async u => ({ type: 'tool_result' as const, tool_use_id: u.id, content: n > ROUNDS ? 'Запросов больше нельзя. Ответь по тому, что уже есть, и скажи, чего не хватило.' : await (u.name === 'prices' ? prices(u.input as PriceQuery) : query(u.input as TableQuery)) })));
     more.push({ role: 'assistant', content: res.content as Anthropic.Beta.BetaContentBlockParam[] }, { role: 'user', content: said });
     res = await once();
   }
   if (res.stop_reason !== 'end_turn') throw new Error(`AI stopped: ${res.stop_reason}`);
   const out = res.content.flatMap(b => (b.type === 'text' ? [b.text] : [])).pop();
   if (!out) throw new Error('AI: empty answer');
-  const r = JSON.parse(out) as { reply: string; actions: (Partial<DogAction> & { type: DogAction['type'] })[] };
+  const r = JSON.parse(out) as { reply: string; new_suppliers?: SupplierDraft[]; actions: (Partial<DogAction> & { type: DogAction['type'] })[] };
   // Only ids that were in the data: a made-up one is dropped; order marks come from the base.
   const codes = new Set(fixed.clients.map(x => x.trim()));
   const confirmedOf = (id: string) => (id === about.order && order ? order.confirmed : byId.has(id) ? !!byId.get(id)!.confirmed : null);
@@ -267,5 +290,7 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
     const known = confirmedOf(a.id), client = a.id === about.order && order ? order.client : byId.get(a.id)?.client_code;
     return [known === null ? a : { ...a, client: client ?? a.client, confirmed: known }];
   }).slice(0, 10);
+  const saved = new Set(data.suppliers.map(s => s.company.trim().toLowerCase()));
+  actions.push(...(r.new_suppliers ?? []).filter(s => s.company.trim()).slice(0, 10).map((s): DogAction => ({ ...BLANK, type: 'create_supplier', supplier: s.company.trim(), card: { ...s, known: saved.has(s.company.trim().toLowerCase()) } })));
   return { reply: fillMath(r.reply).trim() || 'Не понял. Скажите ещё раз, пожалуйста.', actions };
 }

@@ -78,7 +78,7 @@ export async function createOrder(a: DogAction, owner: string): Promise<{ said: 
   // The request it came from is linked; without one a new card appears in «Запросы», as in the form.
   const linked = a.id ? await supabase.from('requests').update({ proforma_id: id }).eq('id', a.id).eq('owner', owner).is('proforma_id', null).select('id') : null;
   if (!linked?.data?.length) {
-    const r = await supabase.from('requests').insert([{ title: client.code, comment: number, status: 'recieved', sort_order: 0, owner, proforma_id: id, archived: false, check_paid: false, check_suppliers_paid: false, check_delivered: false, check_archived: false, color: '#f4b942' }]);
+    const r = await supabase.from('requests').insert([{ title: client.code, comment: number, status: 'recieved', sort_order: 0, owner, proforma_id: id, archived: false, check_paid: false, check_suppliers_paid: false, check_delivered: false, check_archived: false, color: '#5b8def' }]);
     if (r.error) trouble.push('запрос не создался');
   }
   if (a.order_type !== 'cash' && await setOrderGroup(owner, { id, number, client_code: client.code }, a.order_type === 'na' ? 'gsn' : 'b2b')) trouble.push('запрос не перенёсся в свою группу');

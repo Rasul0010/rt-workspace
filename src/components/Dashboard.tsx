@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
+import { Truck, Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
 import { getAccountantPassword, getDeliveryPassword } from './LoginPage';
 import { supabase } from '../lib/supabase';
 import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib/openProforma';
@@ -21,10 +21,11 @@ const DeliveryPage = lazy(() => import('./DeliveryPage'));
 const AccountantPage = lazy(() => import('./AccountantPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 const ClientsPage = lazy(() => import('./ClientsPage'));
+const SuppliersPage = lazy(() => import('./SuppliersPage'));
 const WatchDog = lazy(() => import('./WatchDog'));
 type StaffRole = Exclude<Role, 'supplier'>;
 
-type Tab = 'accountant' | 'clients' | 'products' | 'orders' | 'smeta' | 'invoice' | 'delivery' | 'requests';
+type Tab = 'accountant' | 'clients' | 'products' | 'orders' | 'smeta' | 'invoice' | 'delivery' | 'requests' | 'suppliers';
 
 const PROTECTED_TABS: Tab[] = ['accountant', 'delivery'];
 
@@ -49,6 +50,7 @@ function buildTabs(role: StaffRole): { id: Tab; label: string; icon: (size: numb
     { id: 'requests',   label: 'Запросы',     icon: (s) => <ClipboardList size={s} /> },
     { id: 'orders',     label: 'Заказы',      icon: (s) => <ScrollText size={s} /> },
     { id: 'clients',    label: 'Клиенты',     icon: (s) => <UsersRound size={s} /> },
+    { id: 'suppliers',  label: 'Поставщики',  icon: (s) => <Truck size={s} /> },
     { id: 'products',   label: 'Товары',      icon: (s) => <Boxes size={s} /> },
     { id: 'delivery',   label: 'Бухгалтерия', icon: (s) => <PieChart size={s} /> },
   ];
@@ -81,6 +83,10 @@ const TAB_TONE: Record<Tab, { idle: string; active: string }> = {
   clients: {
     idle: 'bg-zinc-50 text-rose-600/70 ring-zinc-200 group-hover:text-rose-600 group-hover:ring-zinc-300',
     active: 'bg-rose-50 text-rose-700 ring-rose-200',
+  },
+  suppliers: {
+    idle: 'bg-zinc-50 text-sky-600/70 ring-zinc-200 group-hover:text-sky-600 group-hover:ring-zinc-300',
+    active: 'bg-sky-50 text-sky-700 ring-sky-200',
   },
   products: {
     idle: 'bg-zinc-50 text-orange-600/70 ring-zinc-200 group-hover:text-orange-600 group-hover:ring-zinc-300',
@@ -203,7 +209,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     if (p.section === 'settings') { setShowSettings(true); return true; }
     if (p.section === 'archive') { requestOpenArchive(); setShowSettings(false); if (tab === 'invoice') setRefreshKey(k => k + 1); else navigate('invoice'); return true; }
     if (p.section === 'new-order') { requestNewSmeta({ number: '', clientHint: p.focus ?? '' }); setShowSettings(false); if (tab === 'smeta') setRefreshKey(k => k + 1); else navigate('smeta'); return true; }
-    if (p.focus) requestFocus(p.section === 'products' ? 'product' : p.section === 'clients' ? 'client' : p.section === 'orders' ? 'orders' : 'request', p.focus);
+    if (p.focus) requestFocus(p.section === 'products' ? 'product' : p.section === 'clients' ? 'client' : p.section === 'orders' ? 'orders' : p.section === 'suppliers' ? 'supplier' : 'request', p.focus);
     setShowSettings(false);
     if (p.section === tab) setRefreshKey(k => k + 1);
     else navigate(p.section);
@@ -269,6 +275,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     switch (tab) {
       case 'accountant': return <AccountantPage key={`acc-${refreshKey}`} onBack={goBack} owner={owner} />;
       case 'clients':    return <ClientsPage key={`cli-${refreshKey}`} owner={owner} />;
+      case 'suppliers':  return <SuppliersPage key={`sup-${refreshKey}`} owner={owner} />;
       case 'products':   return <ProductsPage key={`prod-${refreshKey}`} owner={owner} />;
       case 'orders':     return <OrdersPage key={`orders-${refreshKey}`} owner={owner}
         onOpen={p => { requestOpenProforma(p.id); navigate(p.confirmed ? 'invoice' : 'smeta'); }}

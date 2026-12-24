@@ -60,7 +60,7 @@ export async function setOrderGroup(
     check_suppliers_paid: false,
     check_delivered: false,
     check_archived: false,
-    color: '#f4b942',
+    color: '#5b8def',
   });
   return error ? error.message : null;
 }

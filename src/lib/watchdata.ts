@@ -1,5 +1,6 @@
 import type { OrderRequest, Proforma } from './supabase';
 import type { WatchData, WatchItem } from './watchdog';
+import { articlesIn, offersFor } from './priceLists';
 
 // Loads what the watch dog checks. Used by the site and by the server (supabase/functions/dog),
 // so both look at the same rows. Reads only. A failed query stops the check:
@@ -36,5 +37,9 @@ export async function loadWatchData(db: Db, owner: string): Promise<WatchData> {
   const sameArticle = articles.length
     ? await all<WatchData['sameArticle'][number]>((a, b) => db.from('products').select('id, article, brand').in('article', articles).order('id').range(a, b))
     : [];
-  return { orders, items, requests, clients, newProducts, sameArticle, memory: (memory.data ?? []) as WatchData['memory'] }; // the check of the orders does not stop for the memory
+  // Prices of the suppliers for what is not decided yet. The check goes on without them.
+  const undecided = new Set(orders.filter(o => !o.confirmed && !o.archived).map(o => o.id));
+  const wanted = [...items.filter(i => undecided.has(i.proforma_id)).map(i => i.article ?? ''), ...requests.filter(r => r.status === 'recieved').flatMap(r => articlesIn((r.comment ?? '').replace(/ ⟦[^⟧]*⟧/g, '')))].filter(Boolean);
+  const offers = await offersFor(db, owner, wanted).catch(() => ({}));
+  return { offers, orders, items, requests, clients, newProducts, sameArticle, memory: (memory.data ?? []) as WatchData['memory'] }; // the check of the orders does not stop for the memory
 }
