@@ -477,6 +477,10 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
     setShowForm(true);
   }
 
+  // An opened product offers «Удалить»; «Сохранить» takes its place once something is edited.
+  const formChanged = !!selected && (Object.keys(form) as (keyof typeof form)[])
+    .some(k => String(form[k] || '') !== String(selected[k as keyof Product] || ''));
+
   function closeForm() {
     setShowForm(false);
     setSelected(null);
@@ -972,7 +976,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
       )}
 
       {/* Product form — centred dialog */}
-      {showForm && createPortal(
+      {showForm && !deleteTarget && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-0 sm:p-4" onClick={closeForm}>
           <div className="bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
@@ -1079,15 +1083,18 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
             </div>
 
             <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-200">
-              {selected && !hideDelete
-                ? <button onClick={() => askDelete(selected)} className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50"><Trash2 size={14} />Удалить</button>
-                : <span className="hidden sm:block text-[11px] text-slate-400">Enter — сохранить · Esc — закрыть</span>}
+              <span className="hidden sm:block text-[11px] text-slate-400">{selected && !formChanged ? 'Esc — закрыть' : 'Enter — сохранить · Esc — закрыть'}</span>
               <div className="flex gap-2 ml-auto">
                 <button onClick={closeForm} className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">Отмена</button>
-                <button onClick={saveProduct} disabled={saving}
-                  className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 active:opacity-75 transition-all disabled:opacity-60">
-                  {saving ? 'Сохранение...' : selected ? 'Сохранить' : 'Создать товар'}
-                </button>
+                {selected && !hideDelete && !formChanged && !saving ? (
+                  <button onClick={() => askDelete(selected)}
+                    className="px-5 py-2.5 rounded-xl bg-rose-500 text-white text-sm font-bold hover:bg-rose-600 active:opacity-75 transition-all">Удалить</button>
+                ) : (
+                  <button onClick={saveProduct} disabled={saving}
+                    className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 active:opacity-75 transition-all disabled:opacity-60">
+                    {saving ? 'Сохранение...' : selected ? 'Сохранить' : 'Создать товар'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
