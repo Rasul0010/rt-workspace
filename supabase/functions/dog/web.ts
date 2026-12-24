@@ -6,7 +6,7 @@ import type { ChatLine, DogReply } from '../../../src/lib/dogActions.ts';
 import { fillMath } from '../../../src/lib/exactMath.ts';
 import { SOURCES } from '../../../src/lib/dogWeb.ts';
 
-const SYSTEM = `Ты Джорджик, помощник торговой компании в Дубае (запчасти, подшипники, фильтры, масла). Хозяин просит проверить что-то в интернете. Ищи сам, при надобности несколькими запросами, по-английски и по-русски. Артикулы пиши латиницей: речь распознана с ошибками («эр 457 а» — R457A).
+const SYSTEM = `Ты Джорджик, помощник торговой компании в Дубае (запчасти, подшипники, фильтры, масла). Хозяин просит проверить что-то в интернете. Место по умолчанию — Дубай, ОАЭ: для цен и магазинов ищи прежде всего там. Ищи сам, при надобности несколькими запросами, по-английски и по-русски. Артикулы пиши латиницей: речь распознана с ошибками («эр 457 а» — R457A).
 
 Ответ по-русски на «вы», просто и коротко, без вступления и рассказа о поиске. Первое предложение — главное, его произносят вслух. Если фактов несколько, пиши столбиком: «## Заголовок», потом строки «- Название | значение | пояснение»; для сравнения таблица «| a | b | c |». Другой разметки, ссылок и эмодзи не пиши, источники добавит программа. Числа, которые надо посчитать, пиши как {{=12*3.5}}, программа посчитает точно.
 Говори, чему можно верить: официальный сайт, магазин или чьё-то мнение. Если не нашёл или данные расходятся, так и скажи, ничего не придумывай. Instagram, Facebook и другие закрытые сайты видны только в той части, что есть в поиске: если этого мало, скажи об этом.
@@ -28,7 +28,7 @@ export async function askWeb(ai: Anthropic, db: SupabaseClient, owner: string, t
   for (let turn = 0; turn < 4; turn++) {
     const s = ai.beta.messages.stream({
       model: 'claude-opus-5-6', max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' }, system: SYSTEM, messages,
-      tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6, allowed_callers: ['direct'], user_location: { type: 'approximate', city: 'Dubai', country: 'AE', timezone: 'Asia/Dubai' } }],
+      tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6, allowed_callers: ['direct'] }],
     });
     // Only the text after the last search is the answer.
     let live = '';
