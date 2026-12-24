@@ -128,6 +128,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
 
   // «Джорджик!» → «Я тут!» and he listens; words after the name are the task at once.
   const [byName, setByName] = useState<boolean>(() => canHear && read(NAME_KEY, matchMedia('(pointer: fine)').matches)) // a phone: only after a tap on the ear;
+  const [tapEar, setTapEar] = useState(false); // the microphone waits for the first tap
   const [deaf, setDeaf] = useState(false); // the microphone is closed here: say so once
   useEffect(() => { if (!deaf) return; const t = setTimeout(() => setDeaf(false), 12000); return () => clearTimeout(t); }, [deaf]);
   const [brief, setBrief] = useState(false); // during a talk the report folds, so the section is seen
@@ -152,7 +153,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
   useEffect(() => {
     // Speaking: «стоп» makes him silent and he listens. A phone cannot listen and speak at once: there is the button.
     const stops = open && talking;
-    if (!visible || (talking && !open) || (stops ? !(byName || byVoice) || !canHear || !matchMedia('(pointer: fine)').matches : !byName || (open && talkBusy))) return;
+    if (!visible || tapEar || (talking && !open) || (stops ? !(byName || byVoice) || !canHear || !matchMedia('(pointer: fine)').matches : !byName || (open && talkBusy))) return;
     ear.current = waitForName(text => {
       setHeard(false);
       if (stops) hush();
@@ -161,9 +162,20 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { ow
       setCalled(c => ({ n: c.n + 1, text, stop: stops }));
       if (!stops || text) setBrief(true);
       setOpen(true);
-    }, () => { if (stops) return; setByName(false); setDeaf(true); }, stops ? t => afterStop(t, saying.current) : afterName, stops ? stopSpeaking : () => setHeard(true));
+    }, () => {
+      if (stops) return;
+      // Safari may refuse the microphone until the first tap on the page: then he tries again after it.
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) { setTapEar(true); return; }
+      setByName(false); setDeaf(true);
+    }, stops ? t => afterStop(t, saying.current) : afterName, stops ? stopSpeaking : () => setHeard(true));
     return () => { closeEar(); setHeard(false); };
-  }, [byName, byVoice, open, visible, talking, talkBusy, hush, closeEar]);
+  }, [byName, byVoice, open, visible, talking, talkBusy, tapEar, hush, closeEar]);
+  useEffect(() => {
+    if (!tapEar) return;
+    const go = () => setTapEar(false);
+    document.addEventListener('pointerup', go); document.addEventListener('keydown', go);
+    return () => { document.removeEventListener('pointerup', go); document.removeEventListener('keydown', go); };
+  }, [tapEar]);
   function toggleName() { const on = !byName; setByName(on); setDeaf(false); write(NAME_KEY, on); }
 
   const check = useCallback(async () => {

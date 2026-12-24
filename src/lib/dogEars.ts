@@ -4,7 +4,7 @@
 import { micReleased } from './dogVoice';
 
 interface Recognition {
-  lang: string; interimResults: boolean; continuous: boolean;
+  lang: string; interimResults: boolean; continuous: boolean; maxAlternatives?: number; onstart?: (() => void) | null;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
   start(): void; stop(): void; abort(): void;
@@ -28,8 +28,8 @@ export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, err
   return { stop: () => r.stop(), abort: () => { dropped = true; clearTimeout(still); micReleased(); r.abort(); } };
 }
 
-// Speech recognition often writes the name as «джойстик», «жоржик», «джорчик».
-const NAME = /(?:^|[^\p{L}])(?:д?жо[рй]\p{L}*|[дтч][жшч]?ор[дт]?[жшч]ик\p{L}*|george|georgie?|joystick)(?![\p{L}])/iu;
+// Speech recognition often writes the name as «джойстик», «жоржик», «джорчик», «дёртик», «чертик».
+const NAME = /(?:^|[^\p{L}])(?:д?жо[рй]\p{L}*|[дтч][жшч]?[оеё]р(?:[дт][жшч]?|[жшч])ик\p{L}*|д?ж[аеёуы]р(?:[дт][жшч]?|[жшч])ик\p{L}*|george|georgie?|joystick)(?![\p{L}])/iu;
 /** Text after the name «Джорджик», or null when the name was not said. */
 export function afterName(t: string): string | null {
   const m = NAME.exec(t);
@@ -47,27 +47,42 @@ export function afterStop(t: string, saying: string): string | null {
   return w.filter(x => own.includes(x)).length * 4 >= Math.max(1, w.length * 3) ? '' : rest;
 }
 
+let worked = false; // the microphone was allowed and opened at least once
+const FRESH = 50000; // Safari may go deaf without a word after about a minute: a new ear before that
+
 /** Waits for the name (or what match finds) until stopped. onHit: heard, the phrase may go on. onRefused: the microphone or the recognition does not work here. */
 export function waitForName(onName: (rest: string) => void, onRefused: () => void, match: (t: string) => string | null = afterName, onHit?: () => void): () => void {
   let stopped = false, timer: ReturnType<typeof setTimeout> | undefined, started = 0, quick = 0, broken = 0;
   let settle: ReturnType<typeof setTimeout> | undefined; // the name was heard, the phrase may go on
+  let guard: ReturnType<typeof setTimeout> | undefined, waiting: string | null = null, last = 0;
   let r: Recognition | null = null;
-  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(settle); if (r) { micReleased(); r.abort(); } };
+  const stop = () => { stopped = true; clearTimeout(timer); clearTimeout(settle); clearTimeout(guard); if (r) { micReleased(); r.abort(); } };
   const run = () => {
     if (stopped) return;
-    r = new Speech!();
-    r.lang = 'ru-RU'; r.interimResults = true; r.continuous = true;
+    const me = r = new Speech!();
+    r.lang = 'ru-RU'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 5;
+    // This ear is closed and a new one is opened, also when the browser does not say that it has ended.
+    const renew = () => {
+      if (stopped || r !== me) return;
+      if (settle || Date.now() - last < 2000) { guard = setTimeout(renew, 1000); return; } // somebody speaks now
+      me.onresult = me.onerror = me.onend = null; me.abort(); clearTimeout(timer); timer = setTimeout(run, 150);
+    };
+    clearTimeout(guard); guard = setTimeout(renew, worked ? 4000 : FRESH); // did not open in 4 s: stuck. The very first time the browser may be asking for permission
+    r.onstart = () => { worked = true; clearTimeout(guard); guard = setTimeout(renew, FRESH); };
     r.onresult = e => {
       if (stopped) return;
+      last = Date.now();
       for (let i = e.resultIndex; i < e.results.length; i++) {
         broken = 0;
-        const rest = match(e.results[i][0].transcript);
+        // The name may be only in the second or third guess of the browser.
+        const said = Array.from(e.results[i], a => a.transcript), rest = said.reduce<string | null>((found, t) => found ?? match(t), null);
         if (rest === null) continue;
         onHit?.();
-        clearTimeout(settle);
+        if (settle && rest === waiting && !e.results[i].isFinal) continue; // the same words again: the answer is not put off
+        clearTimeout(settle); waiting = rest;
         const go = () => { stop(); onName(rest); };
         if (e.results[i].isFinal) { go(); return; }
-        settle = setTimeout(go, rest ? 900 : 450); // only the name: answer at once
+        settle = setTimeout(go, rest ? 800 : 350); // only the name: answer at once
       }
     };
     r.onerror = e => {
@@ -75,9 +90,9 @@ export function waitForName(onName: (rest: string) => void, onRefused: () => voi
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || ++broken >= 3) { stop(); onRefused(); }
     };
     // The browser stops listening by itself after a while: start again, slower if it stops at once.
-    r.onend = () => { if (stopped) return; quick = Date.now() - started < 1000 ? quick + 1 : 0; timer = setTimeout(run, quick < 4 ? 100 : 1500); }; // never deaf for long
+    r.onend = () => { if (stopped) return; quick = Date.now() - started < 1000 ? quick + 1 : 0; timer = setTimeout(run, quick < 4 ? 50 : 700); }; // never deaf for long
     started = Date.now();
-    try { r.start(); } catch { timer = setTimeout(run, 3000); }
+    try { r.start(); } catch { timer = setTimeout(run, 1000); }
   };
   run();
   return stop;
