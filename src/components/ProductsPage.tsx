@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { takeFocus } from '../lib/focus';
 import { createPortal } from 'react-dom';
 import { Plus, Search, Package, X, Tag, Hash, Globe, Layers, DollarSign, Trash2, Copy, Filter, Check, Upload, Download } from 'lucide-react';
 import {
@@ -86,6 +87,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
   const [articleTaken, setArticleTaken] = useState(false);
   const [justCreatedProduct, setJustCreatedProduct] = useState<Product | null>(null);
   const [search, setSearch] = useState('');
+  useEffect(() => { const a = takeFocus('product'); if (a) setSearch(a); }, []); // shown by the dog
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const requestId = useRef(0);
   const [brandFilter, setBrandFilter] = useState<string[]>([]);

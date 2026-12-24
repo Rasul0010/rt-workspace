@@ -1,6 +1,9 @@
 // Opening the exact item a notification is about (request card / «Кто даст» row).
 // The section reads it once when it loads. Same pattern as openProforma.ts.
-export type FocusKind = 'request' | 'debt';
+// 'dog' opens the report of the watch dog (see Dashboard).
+// 'product' (an article) is used only inside the site, by the dog.
+export type FocusKind = 'request' | 'debt' | 'dog' | 'product';
+const KINDS: FocusKind[] = ['request', 'debt', 'dog'];
 const KEY = 'rt_focus';
 
 export function requestFocus(kind: FocusKind, target: string) {
@@ -29,7 +32,7 @@ export function takeOpenFromUrl(): { kind: FocusKind; target: string } | null {
   const url = new URL(window.location.href);
   url.searchParams.delete('open');
   window.history.replaceState(null, '', url.toString());
-  return kind === 'request' || kind === 'debt' ? { kind, target } : null;
+  return KINDS.includes(kind) ? { kind, target } : null;
 }
 
 export function parseOpen(p: string | null | undefined): { kind: FocusKind; target: string } | null {
@@ -38,5 +41,5 @@ export function parseOpen(p: string | null | undefined): { kind: FocusKind; targ
   if (!q) return null;
   const i = q.indexOf(':');
   const kind = q.slice(0, i) as FocusKind;
-  return kind === 'request' || kind === 'debt' ? { kind, target: decodeURIComponent(q.slice(i + 1)) } : null;
+  return KINDS.includes(kind) ? { kind, target: decodeURIComponent(q.slice(i + 1)) } : null;
 }

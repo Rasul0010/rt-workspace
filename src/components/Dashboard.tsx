@@ -6,6 +6,7 @@ import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib
 import type { DeviceMode } from '../App';
 import NotificationBell from './NotificationBell';
 import type { Target } from '../lib/watchdog';
+import type { Place } from '../lib/dogActions';
 import { requestFocus, takeOpenFromUrl, parseOpen, type FocusKind } from '../lib/focus';
 import type { Role } from './LoginPage';
 
@@ -164,7 +165,9 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   }
 
   // Notification tap / bell item → that section, opened on the exact item.
+  const [dogCall, setDogCall] = useState(0);
   function openTarget(kind: FocusKind, target: string) {
+    if (kind === 'dog') { setDogCall(n => n + 1); return; }
     requestFocus(kind, target);
     const t: Tab = kind === 'request' ? 'requests' : 'accountant';
     setShowSettings(false);
@@ -180,7 +183,24 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     if (next === tab) setRefreshKey(k => k + 1);
     else navigate(next);
   }
-  const dog = role === 'admin' && <Suspense fallback={null}><WatchDog owner={owner} onOpen={openFinding} /></Suspense>;
+  // Джорджик goes to a section by himself, but never away from something being typed there.
+  const typed = useRef(false);
+  useEffect(() => { typed.current = false; }, [tab, refreshKey, showSettings]);
+  useEffect(() => {
+    const f = (e: Event) => { if (!(e.target as HTMLElement).closest?.('[role=dialog][aria-label="Джорджик"]')) typed.current = true; };
+    document.addEventListener('input', f, true);
+    return () => document.removeEventListener('input', f, true);
+  }, []);
+  function dogGo(p: Place, force = false): boolean {
+    if (typed.current && !force) return false;
+    if (p.focus && p.section !== 'clients') requestFocus(p.section === 'products' ? 'product' : 'request', p.focus);
+    setShowSettings(false);
+    if (p.section === tab) setRefreshKey(k => k + 1);
+    else navigate(p.section);
+    return true;
+  }
+  const dogShow = (t: NonNullable<Target>) => { if (typed.current) return false; openFinding(t); return true; };
+  const dog = role === 'admin' && <Suspense fallback={null}><WatchDog owner={owner} onOpen={openFinding} onGo={dogGo} onShow={dogShow} call={dogCall} /></Suspense>;
   const openRef = useRef(openTarget);
   openRef.current = openTarget;
   useEffect(() => {

@@ -1,0 +1,107 @@
+// RT Workspace «dog» Edge Function: the watch dog's daily walk (see supabase/watch-dog.sql).
+//   {action:'run'} → called by pg_cron every morning: checks everything with the same rules as
+//                    the site, asks Claude for advice, saves the report, notifies the devices.
+//   {action:'ask', text, history} → a task from the signed-in owner → {reply, actions}; changes nothing.
+// Once a day (public.dog_claim guards it), reads only, the answer of the AI is only shown as text.
+// The key is the secret ANTHROPIC_API_KEY; without it the report goes out without advice.
+// To deploy from the dashboard, bundle it into one file first: node scripts/bundle-dog.cjs
+import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0';
+import webpush from 'npm:web-push@3.6.7';
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { loadWatchData } from '../../../src/lib/watchdata.ts';
+import { askForAdvice } from './advice.ts';
+import { ask } from './ask.ts';
+import { byClient, inspect, type DailyAdvice, type Finding } from '../../../src/lib/watchdog.ts';
+
+const OWNER = 'admin';
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+/** Notification on all devices of the owner; dead ones are removed, like in «push». */
+async function notify(title: string, body: string) {
+  const [{ data: key }, { data: users }, { data: subs }] = await Promise.all([
+    db.from('push_keys').select('public_key, private_key').eq('id', 1).maybeSingle(),
+    db.from('app_users').select('user_id, role'),
+    db.from('push_subscriptions').select('endpoint, p256dh, auth, user_id'),
+  ]);
+  if (!key) return 0;
+  webpush.setVapidDetails('https://rasul0010.github.io/rt-workspace/', key.public_key, key.private_key);
+  const other = new Set((users ?? []).filter(u => u.role !== OWNER).map(u => u.user_id));
+  let sent = 0;
+  for (const s of (subs ?? []).filter(x => !other.has(x.user_id))) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+        JSON.stringify({ title, body, tag: 'dog', url: './?open=dog:today' }), { TTL: 60 * 60 * 12 });
+      sent++;
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await db.from('push_subscriptions').delete().eq('endpoint', s.endpoint);
+    }
+  }
+  return sent;
+}
+
+function pushText(findings: Finding[], daily: DailyAdvice | null) {
+  const urgent = findings.filter(f => f.level === 'urgent');
+  const title = urgent.length ? `🐶 Джорджик: срочных дел ${urgent.length}` : '🐶 Джорджик: срочного ничего нет';
+  const codes = byClient(urgent).map(([c]) => c);
+  const body = daily?.push || (codes.length ? `Клиенты: ${codes.slice(0, 5).join(', ')}${codes.length > 5 ? ` и ещё ${codes.length - 5}` : ''}` : findings.length ? `Есть замечания: ${findings.length}` : 'Я всё проверил, всё в порядке');
+  return { title, body };
+}
+
+async function walk(day: string, notified: boolean) {
+  let findings: Finding[] = [], daily: DailyAdvice | null = null, error: string | null = null;
+  try {
+    const data = await loadWatchData(db, OWNER);
+    findings = inspect(data);
+    const key = Deno.env.get('ANTHROPIC_API_KEY');
+    if (!key) error = 'no key';
+    else {
+      try { daily = await askForAdvice(new Anthropic({ apiKey: key, timeout: 55_000, maxRetries: 1 }), data, findings); }
+      catch (e) { error = e instanceof Anthropic.APIError ? `AI ${e.status ?? 'connection'}: ${e.message}`.slice(0, 300) : String(e).slice(0, 300); }
+    }
+  } catch (e) {
+    await db.from('dog_reports').update({ error: `check: ${String((e as { message?: string }).message ?? e)}`.slice(0, 300) }).eq('day', day);
+    return;
+  }
+  await db.from('dog_reports').update({ findings: findings.length, ai: daily, error, finished_at: new Date().toISOString() }).eq('day', day);
+  if (notified) return; // a later try only adds the advice
+  const { title, body } = pushText(findings, daily);
+  const devices = await notify(title, body);
+  await db.from('push_log').insert({ k: `dog|${day}`, kind: 'dog', target: 'today', owner: OWNER, title, body, devices });
+  await db.from('dog_reports').update({ notified_at: new Date().toISOString() }).eq('day', day);
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    const body = await req.json().catch(() => ({}));
+    if (body.action === 'ask') {
+      const { data: u } = await db.auth.getUser((req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''));
+      if (!u?.user) return json({ error: 'not signed in' }, 401);
+      const { data: me } = await db.from('app_users').select('role').eq('user_id', u.user.id).maybeSingle();
+      if (me?.role !== OWNER) return json({ error: 'not allowed' }, 403);
+      const text = String(body.text ?? '').trim().slice(0, 2000);
+      if (!text) return json({ error: 'empty' }, 400);
+      const key = Deno.env.get('ANTHROPIC_API_KEY');
+      if (!key) return json({ error: 'no key' }, 503);
+      const history = (Array.isArray(body.history) ? body.history : []).slice(-6).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 2000) }));
+      return json(await ask(new Anthropic({ apiKey: key, timeout: 60_000, maxRetries: 1 }), db, OWNER, text, history));
+    }
+    if (body.action !== 'run') return json({ error: 'unknown action' }, 400);
+    const { data, error } = await db.rpc('dog_claim');
+    if (error) return json({ error: error.message }, 500);
+    const claim = (data ?? [])[0] as { day: string; notified: boolean } | undefined;
+    if (!claim) return json({ skipped: 'already done today' });
+    // The caller (pg_cron) does not wait for the AI: the walk goes on in the background.
+    (globalThis as unknown as { EdgeRuntime: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime.waitUntil(walk(claim.day, claim.notified));
+    return json({ started: claim.day });
+  } catch (e) {
+    return json({ error: String(e) }, 500);
+  }
+});

@@ -1,95 +1,175 @@
-import type { OrderRequest, Product, Proforma, ProformaItem } from './supabase';
+import type { Client, OrderRequest, Product, Proforma, ProformaItem } from './supabase';
 import { invoiceDue } from './expenseLabels';
+import { sayCode, sayCodes } from './clientCodes';
 
-// Checks of the watch dog (see WatchDog.tsx). Pure functions: rows in → list of findings out.
-// Only reads. No profit and no «Кто даст» here: those sections have their own password.
+// Checks of the watch dog: used by the site (WatchDog.tsx) and by the daily walk on the server
+// (supabase/functions/dog). Pure functions: rows in → findings out. Every finding is named by the
+// client's code, not by the order number.
+// No profit and no «Кто даст» here: those sections have their own password.
 
 export type Target = { type: 'order'; id: string; confirmed: boolean } | { type: 'request'; id: string } | null;
-export interface Finding { id: string; level: 'urgent' | 'note'; title: string; text: string; target: Target }
+export interface Finding { id: string; level: 'urgent' | 'note'; /** client code */ client: string; text: string; target: Target }
+type ShortProduct = Pick<Product, 'id' | 'article' | 'brand'>;
+export type WatchItem = Pick<ProformaItem, 'id' | 'proforma_id' | 'article' | 'brand' | 'description' | 'supplier' | 'quantity' | 'purchase_price' | 'unit_price' | 'supplier_paid'>;
 export interface WatchData {
   orders: Proforma[];
-  items: ProformaItem[];
+  items: WatchItem[]; // of all orders: older ones are the price history
   requests: OrderRequest[];
-  newProducts: Pick<Product, 'id' | 'article' | 'brand'>[];
-  sameArticle: Pick<Product, 'id' | 'article' | 'brand'>[];
+  clients: Pick<Client, 'id' | 'code' | 'phones' | 'country'>[];
+  newProducts: ShortProduct[];
+  sameArticle: ShortProduct[];
 }
 
+const PRODUCTS = 'Товары';
 const DAY = 86400000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 export const daysBetween = (iso: string, now: Date) => Math.max(0, Math.round((midnight(now) - midnight(new Date(iso))) / DAY));
-const daysWord = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'день' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'дня' : 'дней'}`;
+const plural = (n: number, one: string, few: string, many: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
+const daysWord = (n: number) => plural(n, 'день', 'дня', 'дней');
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const money = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+const norm = (s: string | null | undefined) => (s ?? '').trim().toLowerCase();
+const isOpen = (p: Proforma) => !(p.confirmed && p.archived);
+const dateOf = (p: Proforma) => (p.confirmed && p.confirmed_at) || p.created_at;
+export const clientOf = (p: Proforma) => (p.client_code ?? '').trim() || 'Без кода клиента';
+const some = (list: string[]) => `${list.slice(0, 3).join(', ')}${list.length > 3 ? ` и ещё ${list.length - 3}` : ''}`;
+
+export interface ClientFacts { code: string; orders: number; lastOrderDays: number | null; usualGapDays: number | null; openOrders: number; openRequests: number }
+/** How often each client orders, by code. */
+export function clientFacts(d: WatchData, now = new Date()): ClientFacts[] {
+  return d.clients.filter(c => norm(c.code)).map(c => {
+    const own = d.orders.filter(p => norm(p.client_code) === norm(c.code));
+    const days = [...new Set(own.map(p => iso(new Date(p.created_at))))].sort();
+    const gaps = days.slice(1).map((x, i) => Math.round((Date.parse(x) - Date.parse(days[i])) / DAY)).sort((a, b) => a - b);
+    return {
+      code: c.code.trim(), orders: own.length,
+      lastOrderDays: days.length ? daysBetween(days[days.length - 1] + 'T12:00:00', now) : null,
+      usualGapDays: gaps.length >= 2 ? gaps[Math.floor(gaps.length / 2)] : null,
+      openOrders: own.filter(isOpen).length,
+      openRequests: d.requests.filter(r => norm(r.title) === norm(c.code) && r.status !== 'confirmed' && !/ ⟦lost:/.test(r.comment ?? '')).length,
+    };
+  });
+}
 
 export function inspect(d: WatchData, now = new Date()): Finding[] {
   const out: Finding[] = [];
   const today = iso(now);
-  const itemsOf = new Map<string, ProformaItem[]>();
-  for (const i of d.items) itemsOf.set(i.proforma_id, [...(itemsOf.get(i.proforma_id) ?? []), i]);
+  const itemsOf = new Map<string, WatchItem[]>();
+  for (const i of d.items) { const l = itemsOf.get(i.proforma_id); if (l) l.push(i); else itemsOf.set(i.proforma_id, [i]); }
+  const codes = new Set(d.clients.map(c => norm(c.code)).filter(Boolean));
+  const byDate = [...d.orders].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
-  for (const p of d.orders.filter(o => !(o.confirmed && o.archived))) {
-    const name = `Заказ ${p.number}${(p.client_code || p.client || '').trim() ? ` · ${(p.client_code || p.client).trim()}` : ''}`;
+  // Orders
+  for (const p of d.orders.filter(isOpen)) {
+    const client = clientOf(p);
     const target: Target = { type: 'order', id: p.id, confirmed: p.confirmed };
-    const add = (rule: string, level: Finding['level'], text: string) => out.push({ id: `${rule}:${p.id}`, level, title: name, text, target });
+    const order = `Заказ от ${dm(iso(new Date(dateOf(p))))}`;
+    const add = (rule: string, level: Finding['level'], text: string) => out.push({ id: `${rule}:${p.id}`, level, client, text, target });
     const items = itemsOf.get(p.id) ?? [];
-    const age = daysBetween((p.confirmed && p.confirmed_at) || p.created_at, now);
+    const age = daysBetween(dateOf(p), now);
 
     if (p.confirmed) {
       const due = invoiceDue(p);
-      if (due > 0.004 && p.delivered && daysBetween(p.delivered_at ?? p.confirmed_at ?? p.created_at, now) >= 3) add('delivered-unpaid', 'urgent', `Доставлен, но не оплачен: ${money(due)} ${p.currency}`);
-      else if (due > 0.004 && age >= 7) add('unpaid', 'urgent', `Не оплачен ${daysWord(age)}: ${money(due)} ${p.currency}`);
-      if (!p.delivered && age >= 14) add('undelivered', 'urgent', `Не доставлен ${daysWord(age)}`);
+      if (due > 0.004 && p.delivered && daysBetween(p.delivered_at ?? dateOf(p), now) >= 3) add('delivered-unpaid', 'urgent', `${order} доставлен, но не оплачен: ${money(due)} ${p.currency}`);
+      else if (due > 0.004 && age >= 7) add('unpaid', 'urgent', `${order} не оплачен ${daysWord(age)}: ${money(due)} ${p.currency}`);
+      if (!p.delivered && age >= 14) add('undelivered', 'urgent', `${order} не доставлен ${daysWord(age)}`);
       if (p.paid) {
         const left = [...new Set(items.filter(i => (i.supplier ?? '').trim() && !i.supplier_paid).map(i => i.supplier.trim()))];
-        if (left.length) add('supplier-unpaid', 'note', `Клиент оплатил, поставщикам не отмечено: ${left.join(', ')}`);
+        if (left.length) add('supplier-unpaid', 'note', `${order}: клиент оплатил, поставщикам не отмечено: ${left.join(', ')}`);
       }
-    } else if (age >= 14) add('smeta-old', 'note', `Не подтверждён ${daysWord(age)}`);
+    } else if (age >= 14) add('smeta-old', 'note', `${order} не подтверждён ${daysWord(age)}`);
 
     // A new smeta is still being filled in: look at it from the 3rd day.
     if (p.confirmed || age >= 3) {
       const miss: string[] = [];
-      const count = (f: (i: ProformaItem) => boolean, label: string) => { const n = items.filter(f).length; if (n) miss.push(`${label}: ${n}`); };
+      const count = (f: (i: WatchItem) => boolean, label: string) => { const n = items.filter(f).length; if (n) miss.push(`${label}: ${n}`); };
       count(i => !(i.supplier ?? '').trim(), 'без поставщика');
       count(i => !(i.purchase_price > 0), 'без цены закупа');
       count(i => !(i.unit_price > 0), 'без цены продажи');
       if (!items.length) miss.push('нет ни одного товара');
-      if (miss.length) add('missing', 'note', `Не заполнено — ${miss.join(', ')}`);
+      if (miss.length) add('missing', 'note', `${order}, не заполнено: ${miss.join(', ')}`);
     }
-    const below = items.filter(i => i.unit_price > 0 && i.purchase_price > i.unit_price);
-    if (below.length) add('below-cost', 'urgent', `Продажа дешевле закупа: ${below.slice(0, 3).map(i => i.article || i.description).join(', ')}${below.length > 3 ? ` и ещё ${below.length - 3}` : ''}`);
+    if (norm(p.client_code) && codes.size && !codes.has(norm(p.client_code))) add('unknown-client', 'note', `${order}: такого кода нет в списке клиентов`);
+
+    // Articles: compare with the last order that had the same one in the same currency.
+    const below: string[] = [], dearer: string[] = [], cheaper: string[] = [];
+    const before = byDate.filter(o => o.id !== p.id && o.currency === p.currency && o.created_at < p.created_at).reverse();
+    for (const i of items) {
+      const name = i.article || i.description;
+      if (i.unit_price > 0 && i.purchase_price > i.unit_price) below.push(name);
+      if (!norm(i.article)) continue;
+      const same = (o: Proforma) => itemsOf.get(o.id)?.find(x => norm(x.article) === norm(i.article) && norm(x.brand) === norm(i.brand));
+      const bought = before.map(same).find(x => x && x.purchase_price > 0);
+      if (bought && i.purchase_price > bought.purchase_price * 1.1) dearer.push(`${name} +${Math.round((i.purchase_price / bought.purchase_price - 1) * 100)}%`);
+      const sold = before.filter(o => norm(o.client_code) === norm(p.client_code)).map(same).find(x => x && x.unit_price > 0);
+      if (sold && i.unit_price > 0 && i.unit_price < sold.unit_price * 0.95) cheaper.push(`${name} −${Math.round((1 - i.unit_price / sold.unit_price) * 100)}%`);
+    }
+    if (below.length) add('below-cost', 'urgent', `${order}, продажа дешевле закупа: ${some(below)}`);
+    if (dearer.length) add('dearer', 'note', `${order}, закуп дороже прошлого раза: ${some(dearer)}`);
+    if (cheaper.length) add('cheaper', 'note', `${order}, продаём этому клиенту дешевле, чем раньше: ${some(cheaper)}`);
   }
 
   const byNumber = new Map<string, Proforma[]>();
-  for (const p of d.orders) { const n = (p.number ?? '').trim(); if (n) byNumber.set(n, [...(byNumber.get(n) ?? []), p]); }
-  for (const [n, list] of byNumber) {
-    const open = list.find(p => !(p.confirmed && p.archived));
-    if (list.length > 1 && open) out.push({ id: `same-number:${list.map(p => p.id).sort().join()}`, level: 'note', title: `Номер ${n}`, text: `Один номер у ${list.length} заказов`, target: { type: 'order', id: open.id, confirmed: open.confirmed } });
+  for (const p of d.orders) { const n = norm(p.number); if (n) byNumber.set(n, [...(byNumber.get(n) ?? []), p]); }
+  for (const list of byNumber.values()) {
+    const open = list.find(isOpen);
+    if (list.length > 1 && open) out.push({ id: `same-number:${list.map(p => p.id).sort().join()}`, level: 'note', client: clientOf(open), text: `Один и тот же номер у ${plural(list.length, 'заказа', 'заказов', 'заказов')}: ${[...new Set(list.map(clientOf))].join(', ')}`, target: { type: 'order', id: open.id, confirmed: open.confirmed } });
   }
 
+  // Requests
+  const orderById = new Map(d.orders.map(p => [p.id, p]));
   for (const r of d.requests) {
     const c = r.comment ?? '';
     if (/ ⟦lost:/.test(c)) continue; // «Отказ / потерян»
     const due = (c.match(/⟦due:(\d{4}-\d{2}-\d{2})⟧/) ?? [])[1];
-    const note = c.replace(/ ⟦[^⟧]*⟧/g, '').trim();
-    const title = `Запрос ${r.title}${note ? ` · ${note.slice(0, 40)}` : ''}`;
-    const target: Target = { type: 'request', id: r.id };
+    // A smeta number at the start of the comment is left out, like the order number.
+    const note = c.replace(/ ⟦[^⟧]*⟧/g, '').replace(/^\s*\d{3,}(?:\/\d+)?\s*[-–=:]?\s*/, '').trim();
+    const what = `Запрос${note ? ` «${note.slice(0, 40)}»` : ''}`;
+    const add = (rule: string, level: Finding['level'], text: string) => out.push({ id: `${rule}:${r.id}${rule === 'due' ? `:${due}` : ''}`, level, client: r.title.trim() || 'Без кода клиента', text, target: { type: 'request', id: r.id } });
     const idle = daysBetween(r.updated_at ?? r.created_at, now);
-    if (due && due < today) out.push({ id: `due:${r.id}:${due}`, level: 'urgent', title, text: `Срок напоминания прошёл ${dm(due)}`, target });
-    else if (!due && r.status === 'recieved' && idle >= 3) out.push({ id: `no-answer:${r.id}`, level: 'urgent', title, text: `Клиент ждёт ответа ${daysWord(idle)}`, target });
-    else if (!due && ['offered', 'cso', 'responsed'].includes(r.status) && idle >= 7) out.push({ id: `idle:${r.id}`, level: 'note', title, text: `Нет движения ${daysWord(idle)}, напоминание не стоит`, target });
+    if (due && due < today) add('due', 'urgent', `${what}: срок напоминания прошёл ${dm(due)}`);
+    else if (!due && r.status === 'recieved' && idle >= 3) add('no-answer', 'urgent', `${what}: клиент ждёт ответа ${daysWord(idle)}`);
+    else if (!due && ['offered', 'cso', 'responsed'].includes(r.status) && idle >= 7) add('idle', 'note', `${what}: нет движения ${daysWord(idle)}, напоминание не стоит`);
+    // The marks on the request must match its order.
+    const p = r.proforma_id ? orderById.get(r.proforma_id) : undefined;
+    if (p?.confirmed && !!p.paid !== !!r.check_paid) add('paid-mismatch', 'note', `${what}: оплата в запросе и в заказе отмечена по-разному`);
+    if (p?.confirmed && !!p.delivered !== !!r.check_delivered) add('delivered-mismatch', 'note', `${what}: доставка в запросе и в заказе отмечена по-разному`);
   }
 
-  const key = (p: { article: string; brand: string }) => `${p.article.trim().toLowerCase()}|${(p.brand ?? '').trim().toLowerCase()}`;
+  // Clients
+  for (const c of d.clients) {
+    const miss = [!norm(c.code) && 'код', !norm(c.phones) && 'телефон', !norm(c.country) && 'страна'].filter(Boolean);
+    if (miss.length) out.push({ id: `client-empty:${c.id}`, level: 'note', client: c.code?.trim() || 'Без кода клиента', text: `В карточке клиента не заполнено: ${miss.join(', ')}`, target: null });
+  }
+  for (const code of codes) {
+    const n = d.clients.filter(c => norm(c.code) === code).length;
+    if (n > 1) out.push({ id: `same-code:${code}`, level: 'note', client: code.toUpperCase(), text: `Один код у ${plural(n, 'клиента', 'клиентов', 'клиентов')}`, target: null });
+  }
+  for (const f of clientFacts(d, now)) {
+    if (f.usualGapDays === null || f.lastOrderDays === null || f.openOrders || f.openRequests) continue;
+    if (f.lastOrderDays <= Math.max(30, f.usualGapDays * 2) || f.lastOrderDays > 180) continue;
+    out.push({ id: `quiet:${norm(f.code)}:${iso(new Date(now.getTime() - f.lastOrderDays * DAY)).slice(0, 7)}`, level: 'note', client: f.code, text: `Давно не заказывал: ${daysWord(f.lastOrderDays)}, обычно раз в ${daysWord(Math.max(1, f.usualGapDays))}`, target: null });
+  }
+
+  // Products
+  const key = (p: { article: string; brand: string }) => `${norm(p.article)}|${norm(p.brand)}`;
   const seen = new Set<string>();
   for (const p of d.newProducts) {
     const k = key(p);
     if (!p.article.trim() || seen.has(k)) continue;
     seen.add(k);
     const n = new Set([...d.sameArticle, ...d.newProducts].filter(x => key(x) === k).map(x => x.id)).size;
-    if (n > 1) out.push({ id: `same-product:${k}`, level: 'note', title: `Товар ${p.article} · ${p.brand}`, text: `Добавлен ${n} раза, есть дубль`.replace(/(\d+) раза/, (_m, x) => `${x} ${+x % 10 >= 2 && +x % 10 <= 4 && (+x < 10 || +x > 20) ? 'раза' : 'раз'}`), target: null });
+    if (n > 1) out.push({ id: `same-product:${k}`, level: 'note', client: PRODUCTS, text: `${p.article} ${p.brand}: добавлен ${plural(n, 'раз', 'раза', 'раз')}, есть дубль`, target: null });
   }
   return out.sort((a, b) => Number(a.level === 'note') - Number(b.level === 'note'));
+}
+
+/** One group per client code; clients with something urgent come first. */
+export function byClient(findings: Finding[]): [string, Finding[]][] {
+  const m = new Map<string, Finding[]>();
+  for (const f of findings) m.set(f.client, [...(m.get(f.client) ?? []), f]);
+  return [...m];
 }
 
 export interface Week { requests: number; orders: number; confirmed: number; paid: number; delivered: number }
@@ -105,23 +185,30 @@ export function weekOf(d: WatchData, now = new Date()): Week {
   };
 }
 
+/** Advice of the AI, made once a day on the server (public.dog_reports). */
+export interface Advice { client: string; text: string; when: 'today' | 'week'; target: Target }
+export interface DailyAdvice { summary: string; push: string; advice: Advice[] }
+
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-const plural = (n: number, one: string, few: string, many: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
 /** Text for the ear: no amounts (others may hear them), dates in words. */
 const spoken = (s: string) => s
   .replace(/: [\d\s.,]+ [A-Z]{3}$/, '')
-  .replace(/(\d{2})\.(\d{2})(?!\d)/g, (_m, d: string, m: string) => `${+d} ${MONTHS[+m - 1] ?? ''}`)
-  .replace(/ · /g, ', ');
+  .replace(/(\d{2})\.(\d{2})(?![\d%])/g, (_m, d: string, m: string) => `${+d} ${MONTHS[+m - 1] ?? ''}`)
+  .replace(/[«»]/g, '');
 
-/** The report as short phrases: urgent ones are read one by one, the rest is only counted. */
-export function speechOf(findings: Finding[], siteProblems: string[]): { text: string; id?: string }[] {
-  const urgent = findings.filter(f => f.level === 'urgent');
+/** The report as short phrases: urgent things by client, then the advice; the rest is only counted. */
+export function speechOf(findings: Finding[], siteProblems: string[], daily: DailyAdvice | null = null): { text: string; id?: string }[] {
+  const urgent = byClient(findings.filter(f => f.level === 'urgent')).flatMap(([, l]) => l);
   const notes = findings.length - urgent.length;
-  if (!findings.length && !siteProblems.length) return [{ text: 'Гав! Я всё проверила. Всё в порядке!' }];
-  const out: { text: string; id?: string }[] = [{ text: urgent.length ? `Гав! Я всё проверила. Нашла ${plural(urgent.length, 'срочное дело', 'срочных дела', 'срочных дел')}.` : 'Гав! Я всё проверила. Срочного ничего нет.' }];
+  const tips = (daily?.advice ?? []).slice(0, 5);
+  if (!findings.length && !siteProblems.length && !tips.length) return [{ text: 'Гав! Я всё проверил. Всё в порядке!' }];
+  const out: { text: string; id?: string }[] = [{ text: urgent.length ? `Гав! Я всё проверил. Нашёл ${plural(urgent.length, 'срочное дело', 'срочных дела', 'срочных дел')}.` : 'Гав! Я всё проверил. Срочного ничего нет.' }];
   for (const s of siteProblems) out.push({ text: `Внимание, сайт. ${s}.` });
-  for (const f of urgent.slice(0, 6)) out.push({ id: f.id, text: `${spoken(f.title)}. ${spoken(f.text)}.` });
+  let last = '';
+  for (const f of urgent.slice(0, 6)) { out.push({ id: f.id, text: `${f.client === last ? '' : `Клиент ${sayCode(f.client)}. `}${spoken(f.text)}.` }); last = f.client; }
   if (urgent.length > 6) out.push({ text: `И ещё ${plural(urgent.length - 6, 'срочное дело', 'срочных дела', 'срочных дел')} в списке.` });
-  if (notes) out.push({ text: `${urgent.length ? 'А также' : 'Есть'} ${plural(notes, 'замечание', 'замечания', 'замечаний')}, посмотрите, когда будет время.` });
+  if (tips.length) out.push({ text: 'Теперь мои советы.' });
+  tips.forEach((a, i) => out.push({ id: `advice:${i}`, text: `${a.client ? `${sayCode(a.client)}. ` : ''}${sayCodes(spoken(a.text))}` }));
+  if (notes) out.push({ text: `${urgent.length || tips.length ? 'А также' : 'Есть'} ${plural(notes, 'замечание', 'замечания', 'замечаний')}, посмотрите, когда будет время.` });
   return out;
 }

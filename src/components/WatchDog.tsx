@@ -1,45 +1,47 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, RefreshCw, Volume2, VolumeX, X } from 'lucide-react';
-import { supabase, type OrderRequest, type Product, type Proforma, type ProformaItem } from '../lib/supabase';
+import { ChevronRight, Ear, EarOff, RefreshCw, Volume2, VolumeX, X } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 import DogFace from './DogFace';
+import DogTalk from './DogTalk';
+import type { Place } from '../lib/dogActions';
 import { canSpeak, russianVoice, speak, stopSpeaking, type Phrase } from '../lib/dogVoice';
-import { inspect, speechOf, weekOf, type Finding, type Target, type WatchData, type Week } from '../lib/watchdog';
+import { byClient, inspect, speechOf, weekOf, type DailyAdvice, type Finding, type Target, type Week } from '../lib/watchdog';
+import { loadWatchData } from '../lib/watchdata';
+import { sayCodes } from '../lib/clientCodes';
+import { canHear, waitForName } from '../lib/dogEars';
 
-// Watch dog: walks along the bottom of the site, checks orders, requests, products and the
-// site itself, and on click shows a short report and tells it aloud. Reads only, never changes anything.
+// Джорджик, the watch dog: walks along the bottom of the site, checks orders, requests, clients, products and
+// the site itself, and on click shows a short report by client code and tells it aloud.
+// The advice comes from the daily walk on the server. Reads only, never changes anything.
 
 type SiteCheck = { label: string; ok: boolean | null; text: string };
-interface Report { at: Date; findings: Finding[]; week: Week; site: SiteCheck[] }
+interface Report { at: Date; findings: Finding[]; week: Week; site: SiteCheck[]; daily: DailyAdvice | null; dailyDay: string }
 
 const HIDDEN_KEY = 'rt_dog_hidden';
 const POS_KEY = 'rt_dog_pos';
 const VOICE_KEY = 'rt_dog_voice';
+const NAME_KEY = 'rt_dog_name'; // answers to his name (microphone on while the site is on screen)
 const EVERY = 60 * 60 * 1000;
 const RUNS_URL = 'https://api.github.com/repos/Rasul0010/rt-workspace/actions/runs?per_page=20';
 
 const read = <T,>(key: string, fallback: T): T => { try { return (JSON.parse(localStorage.getItem(key) ?? 'null') as T) ?? fallback; } catch { return fallback; } };
 const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage unavailable */ } };
 
-/** Rows of a query; a failed query stops the check (never «всё в порядке» on missing data). */
-async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data ?? []) as T[];
+const dubaiDay = (shift = 0) => new Date(Date.now() + 4 * 3600000 + shift * 86400000).toISOString().slice(0, 10);
+interface DailyRow { day: string; ai: DailyAdvice | null; error: string | null; finished_at: string | null }
+/** The last walk of the server (supabase/functions/dog). */
+async function loadDaily(): Promise<{ row: DailyRow | null; failed: boolean }> {
+  const { data, error } = await supabase.from('dog_reports').select('day, ai, error, finished_at').order('day', { ascending: false }).limit(1);
+  return { row: (data?.[0] as DailyRow | undefined) ?? null, failed: !!error };
 }
-
-async function loadData(owner: string): Promise<WatchData> {
-  const [orders, requests, newProducts] = await Promise.all([
-    rows<Proforma>(supabase.from('proformas').select('*').eq('owner', owner).eq('trashed', false).is('merged_into', null).order('created_at', { ascending: false }).limit(1000)),
-    rows<OrderRequest>(supabase.from('requests').select('*').eq('owner', owner).eq('archived', false).limit(1000)),
-    rows<Pick<Product, 'id' | 'article' | 'brand'>>(supabase.from('products').select('id, article, brand').order('created_at', { ascending: false }).limit(60)),
-  ]);
-  const open = orders.filter(p => !(p.confirmed && p.archived)).map(p => p.id);
-  const articles = [...new Set(newProducts.map(p => p.article))].filter(Boolean);
-  const [items, sameArticle] = await Promise.all([
-    open.length ? rows<ProformaItem>(supabase.from('proforma_items').select('*').in('proforma_id', open.slice(0, 150)).limit(1000)) : [],
-    articles.length ? rows<Pick<Product, 'id' | 'article' | 'brand'>>(supabase.from('products').select('id, article, brand').in('article', articles).limit(1000)) : [],
-  ]);
-  return { orders, requests, newProducts, items, sameArticle };
+function dailyCheck({ row, failed }: Awaited<ReturnType<typeof loadDaily>>): SiteCheck {
+  const label = 'Ежедневный обход';
+  if (failed || !row) return { label, ok: null, text: failed ? 'не удалось узнать' : 'ещё не было' };
+  const day = `${row.day.slice(8, 10)}.${row.day.slice(5, 7)}`;
+  if (row.day < dubaiDay(-1)) return { label, ok: false, text: `последний был ${day}` };
+  if (row.error?.startsWith('check')) return { label, ok: false, text: `не получился ${day}` };
+  if (row.error === 'no key') return { label, ok: null, text: `${day}, ИИ не подключён` };
+  return { label, ok: row.ai || !row.error ? true : false, text: row.error && !row.ai ? `${day}, ИИ не ответил` : `в порядке, ${day}` };
 }
 
 async function checkSite(): Promise<SiteCheck[]> {
@@ -65,7 +67,8 @@ async function checkSite(): Promise<SiteCheck[]> {
   ];
 }
 
-export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t: NonNullable<Target>) => void }) {
+/** call: grows when the dog's notification is tapped → the report opens by itself. */
+export default function WatchDog({ owner, onOpen, onGo, onShow, call = 0 }: { owner: string; onOpen: (t: NonNullable<Target>) => void; onGo: (p: Place, force?: boolean) => boolean; onShow: (t: NonNullable<Target>) => boolean; call?: number }) {
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,13 +87,14 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
   const last = useRef(0);
 
   const hush = useCallback(() => { stopSpeaking(); setTalking(false); setReading(null); }, []);
-  const say = useCallback((phrases: Phrase[]) => {
+  const say = useCallback((phrases: Phrase[], quietFail = false, done?: () => void) => {
     setVoiceNote('');
     setReading(null);
     speak(phrases, p => { setTalking(true); setReading(p.id ?? null); }, failedToSpeak => {
       setTalking(false);
       setReading(null);
-      if (failedToSpeak) setVoiceNote(russianVoice() ? 'В этом окне голос не работает. Откройте сайт в Chrome, Safari или в приложении RT' : 'На этом устройстве нет русского голоса');
+      done?.();
+      if (failedToSpeak && !(quietFail && russianVoice())) setVoiceNote(russianVoice() ? 'В этом окне голос не работает. Откройте сайт в Chrome, Safari или в приложении RT' : 'На этом устройстве нет русского голоса');
     });
   }, []);
   useEffect(() => {
@@ -101,14 +105,31 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
   }, [hush]);
   useEffect(() => { if (reading) list.current?.querySelector('[data-reading]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [reading]);
 
+  // «Джорджик!» → «Я тут!» and he listens; words after the name are the task at once.
+  const [byName, setByName] = useState<boolean>(() => canHear && read(NAME_KEY, matchMedia('(pointer: fine)').matches)) // a phone: only after a tap on the ear;
+  const [brief, setBrief] = useState(false); // during a talk the report folds, so the section is seen
+  const [called, setCalled] = useState({ n: 0, text: '' });
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
+  useEffect(() => {
+    const f = () => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, []);
+  useEffect(() => {
+    if (!byName || open || !visible) return;
+    return waitForName(text => { setCalled(c => ({ n: c.n + 1, text })); setBrief(true); setOpen(true); }, () => setByName(false));
+  }, [byName, open, visible]);
+  function toggleName() { const on = !byName; setByName(on); write(NAME_KEY, on); }
+
   const check = useCallback(async () => {
     if (running.current) return;
     running.current = true;
     setBusy(true);
     const walk = new Promise(r => setTimeout(r, 4000)); // one walk there and back
     try {
-      const [data, site] = await Promise.all([loadData(owner), checkSite()]);
-      setReport({ at: new Date(), findings: inspect(data), week: weekOf(data), site });
+      const [data, site, last] = await Promise.all([loadWatchData(supabase, owner), checkSite(), loadDaily()]);
+      const fresh = last.row?.ai && last.row.day >= dubaiDay(-1) ? last.row : null;
+      setReport({ at: new Date(), findings: byClient(inspect(data)).flatMap(([, l]) => l), week: weekOf(data), site: [...site, dailyCheck(last)], daily: fresh?.ai ?? null, dailyDay: fresh?.day ?? '' });
       setFailed(false);
     } catch { setFailed(true); }
     last.current = Date.now();
@@ -134,14 +155,21 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
   const alarm = failed || siteBad > 0 || shown.some(f => f.level === 'urgent');
 
   const story = (): Phrase[] => failed
-    ? [{ text: 'Гав! Не смогла проверить. База не ответила. Проверьте интернет.' }]
-    : speechOf(shown, (report?.site ?? []).filter(x => x.ok === false).map(x => `${x.label}: ${x.text}`));
+    ? [{ text: 'Гав! Не смог проверить. База не ответила. Проверьте интернет.' }]
+    : speechOf(shown, (report?.site ?? []).filter(x => x.ok === false).map(x => `${x.label}: ${x.text}`), report?.daily ?? null);
   // The check has just ended and the report is open → tell it.
   useEffect(() => {
     if (busy || !tellAfter.current) return;
     tellAfter.current = false;
-    if (open && voice) say(story());
+    if (open && voice) say(story(), !navigator.userActivation?.hasBeenActive);
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Notification tapped: the browser may forbid the voice until a tap in the app; then the button
+  // «Рассказать» is there instead of an error.
+  useEffect(() => {
+    if (!call) return;
+    setOpen(true);
+    if (busy || !last.current) { tellAfter.current = true; if (!busy) void check(); } else if (voice) say(story(), true);
+  }, [call]); // eslint-disable-line react-hooks/exhaustive-deps
   function openReport() {
     setOpen(true);
     if (report || failed) { if (voice) say(story()); return; }
@@ -153,7 +181,7 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
     if (voice) say([{ text: 'Гав! Сейчас всё проверю.' }]);
     void check();
   }
-  function close() { tellAfter.current = false; setOpen(false); hush(); }
+  function close() { tellAfter.current = false; setOpen(false); setBrief(false); setCalled(c => ({ ...c, n: 0 })); hush(); }
   function toggleVoice() {
     const on = !voice;
     setVoice(on); write(VOICE_KEY, on);
@@ -176,8 +204,8 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
     <>
       {!open && <button
         type="button"
-        aria-label={`Собачка: отчёт${count ? `, замечаний ${count}` : ''}`}
-        title="Отчёт собачки. Её можно перетащить"
+        aria-label={`Джорджик: отчёт${count ? `, замечаний ${count}` : ''}`}
+        title="Джорджик. Его можно перетащить"
         style={{ right: at.right, bottom: at.bottom, touchAction: 'none' }}
         onPointerDown={e => { drag.current = { x: e.clientX, y: e.clientY, ...at, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={e => {
@@ -199,28 +227,47 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
       </button>}
 
       {open && (
-        <div role="dialog" aria-label="Отчёт собачки" className="fixed bottom-3 left-2 right-2 z-[150] flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.16)] sm:left-auto sm:right-5 sm:w-[400px]">
+        <div role="dialog" aria-label="Джорджик" className="fixed bottom-3 left-2 right-2 z-[150] flex max-h-[85vh] flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.16)] sm:left-auto sm:right-5 sm:w-[400px]">
           <div className="flex items-center gap-1 border-b border-zinc-100 bg-gradient-to-b from-accent-50 to-white py-2 pl-2 pr-3">
             <button type="button" onClick={() => setPet(n => n + 1)} title="Погладить" aria-label="Погладить собачку" className="h-[104px] w-[104px] shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500">
               <DogFace mood={mood} talking={talking} busy={busy} pet={pet} className="h-full w-full" />
             </button>
             <div className="min-w-0 flex-1">
+              <p className="text-[12px] font-medium text-accent-600">Джорджик</p>
               <p className="text-[15px] font-semibold text-zinc-900">
-                {failed ? 'Не смогла проверить' : !report ? 'Проверяю…' : count ? `Нашла замечаний: ${count}` : 'Всё в порядке'}
+                {failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Нашёл замечаний: ${count}` : 'Всё в порядке'}
               </p>
               <p className="text-[12px] text-zinc-400">
                 {failed ? 'База не ответила. Проверьте интернет и повторите' : busy ? 'Обхожу сайт…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
               </p>
               {voiceNote ? <p className="mt-0.5 text-[12px] text-red-500">{voiceNote}</p>
-                : voice && !talking && !busy && (report || failed) && canSpeak() && <button onClick={() => say(story())} className="mt-1 text-[12.5px] font-medium text-accent-600">Рассказать ещё раз</button>}
+                : voice && !talking && !busy && (report || failed) && canSpeak() && <button onClick={() => say(story())} className="mt-1 text-left text-[12.5px] font-medium text-accent-600">Рассказать голосом</button>}
             </div>
+            {canHear && <button onClick={toggleName} title={byName ? 'Отзывается на имя «Джорджик». Микрофон включён, пока сайт открыт' : 'Отзываться на имя «Джорджик»'} aria-label="Отзываться на имя" aria-pressed={byName} className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-zinc-100 ${byName ? 'text-accent-600' : 'text-zinc-400'}`}>{byName ? <Ear size={16} /> : <EarOff size={16} />}</button>}
             {canSpeak() && <button onClick={toggleVoice} title={voice ? 'Выключить голос' : 'Включить голос'} aria-label={voice ? 'Выключить голос' : 'Включить голос'} className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-zinc-100 ${voice ? 'text-accent-600' : 'text-zinc-400'}`}>{voice ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>}
             <button onClick={recheck} disabled={busy} title="Проверить ещё раз" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 disabled:opacity-50"><RefreshCw size={15} className={busy ? 'animate-spin' : ''} /></button>
             <button onClick={close} title="Закрыть" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100"><X size={15} /></button>
           </div>
 
-          {report && !failed && (
+          {brief && report && !failed && <button onClick={() => setBrief(false)} className="px-4 pt-2.5 text-left text-[12.5px] font-medium text-accent-600">Показать отчёт</button>}
+          {!brief && report && !failed && (
             <div ref={list} className="flex-1 overflow-y-auto pb-2">
+              {report.daily && (
+                <section>
+                  <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Советы ИИ <span className="font-normal text-zinc-400">{report.dailyDay.slice(8, 10)}.{report.dailyDay.slice(5, 7)}</span></h3>
+                  <p className="px-4 pb-1 text-[13px] text-zinc-700">{report.daily.summary}</p>
+                  {report.daily.advice.map((a, i) => (
+                    <button key={i} data-reading={reading === `advice:${i}` ? '' : undefined} disabled={!a.target} onClick={() => { if (a.target) { close(); onOpen(a.target); } }}
+                      className={`flex w-full items-center gap-2.5 px-4 py-2 text-left transition-colors disabled:cursor-default ${reading === `advice:${i}` ? 'bg-accent-50' : 'hover:bg-zinc-50'}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13.5px] font-medium text-zinc-900">{a.client || 'Общее'} <span className="text-[11.5px] font-normal text-zinc-400">{a.when === 'today' ? 'сегодня' : 'на неделе'}</span></span>
+                        <span className="block text-[12.5px] text-zinc-500">{a.text}</span>
+                      </span>
+                      {a.target && <ChevronRight size={14} className="shrink-0 text-zinc-300" />}
+                    </button>
+                  ))}
+                </section>
+              )}
               {groups.map(([label, list]) => list.length > 0 && (
                 <section key={label}>
                   <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">{label} <span className="font-normal text-zinc-400">{list.length}</span></h3>
@@ -229,12 +276,12 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
                       <button onClick={() => { if (f.target) { close(); onOpen(f.target); } }} disabled={!f.target} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-4 text-left disabled:cursor-default">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${f.level === 'urgent' ? 'bg-red-500' : 'bg-amber-400'}`} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13.5px] font-medium text-zinc-900">{f.title}</span>
+                          <span className="block truncate text-[13.5px] font-medium text-zinc-900">{f.client}</span>
                           <span className="line-clamp-2 text-[12.5px] text-zinc-500">{f.text}</span>
                         </span>
                         {f.target && <ChevronRight size={14} className="shrink-0 text-zinc-300" />}
                       </button>
-                      <button onClick={() => hide([...hidden, f.id])} title="Больше не показывать" aria-label={`Скрыть: ${f.title}`} className="mx-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-zinc-100 hover:text-zinc-600"><X size={13} /></button>
+                      <button onClick={() => hide([...hidden, f.id])} title="Больше не показывать" aria-label={`Скрыть: ${f.client}`} className="mx-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-zinc-100 hover:text-zinc-600"><X size={13} /></button>
                     </div>
                   ))}
                 </section>
@@ -255,6 +302,7 @@ export default function WatchDog({ owner, onOpen }: { owner: string; onOpen: (t:
               </p>
             </div>
           )}
+          <DogTalk owner={owner} onGo={onGo} onShow={onShow} onTalk={() => setBrief(true)} onHush={hush} called={called} onSay={(t, done) => { if (voice) say([{ text: sayCodes(t) }], true, done); else done?.(); }} onOpen={t => { close(); onOpen(t); }} />
         </div>
       )}
     </>
