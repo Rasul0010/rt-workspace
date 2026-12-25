@@ -21,7 +21,7 @@ export default function DogOffers({ owner }: { owner: string }) {
   }
   const line = (name: string, title: string, sub: string, rows: OfferRow[]) => (
     <div key={name} className="flex items-center gap-1.5 px-4 py-2">
-      <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium text-zinc-900">{title}</span><span className="block text-[12.5px] text-zinc-500">{sub}</span></span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-medium leading-snug text-zinc-900">{title}</span><span className="block text-[13px] leading-snug text-zinc-500">{sub}</span></span>
       <button type="button" disabled={!!busy} onClick={() => void save(name, rows, false)} aria-label={`Excel: ${title}`} className="flex h-8 items-center gap-1 rounded-full bg-zinc-100 px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-200 disabled:opacity-50"><FileSpreadsheet size={14} />Excel</button>
       <button type="button" disabled={!!busy} onClick={() => void save(name, rows, true)} aria-label={`PDF: ${title}`} className="flex h-8 items-center gap-1 rounded-full bg-zinc-100 px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-200 disabled:opacity-50"><FileText size={14} />{busy === `${name}true` ? '…' : 'PDF'}</button>
     </div>
@@ -34,9 +34,9 @@ export default function DogOffers({ owner }: { owner: string }) {
       {list && !list.length && <p className="px-4 pt-3 text-[13px] text-zinc-500">Подтверждённых заказов пока нет.</p>}
       {list && list.length > 0 && <>
         <p className="px-4 pt-3 text-[13px] text-zinc-500">Только артикулы, без цен и количества. Сначала то, что клиент берёт чаще, потом ходовое у других.</p>
-        <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Запросить у поставщиков</h3>
+        <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">Запросить у поставщиков</h3>
         {line('suppliers', 'Все артикулы вместе', `Артикулов: ${all.length}`, all)}
-        <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Предложить клиентам <span className="font-normal text-zinc-400">{list.length}</span></h3>
+        <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">Предложить клиентам <span className="font-normal text-zinc-400">{list.length}</span></h3>
         {list.map(o => line(o.client, o.client, `Брал раньше: ${o.own}${o.rows.length > o.own ? `, ходовых: ${o.rows.length - o.own}` : ''}`, o.rows))}
       </>}
     </div>

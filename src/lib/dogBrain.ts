@@ -379,10 +379,10 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
     return say(`${urgent.length ? column(`Срочно: ${urgent.length}`, urgent.map(f => [f.client, '', f.text, f.todo])) : 'Срочного ничего нет.'}${more && `\n${more}`}`);
   }
   if (/какое сегодня число|какая сегодня дата|который час|сколько времени/.test(t)) return say(`Сегодня ${dm(now.toISOString())}, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}.`);
-  if (/как дела|как ты|как настроен/.test(t)) return say('Отлично, слежу за сайтом. Чем помочь?');
-  if (/привет|здравств|салам|добрый|доброе|хай|алло|ты тут|ты здесь/.test(t)) return say('Гав! Я тут. Чем помочь?');
+  if (/как дела|как ты|как настроен/.test(t)) return say('Всё хорошо. Чем помочь?');
+  if (/привет|здравств|салам|добрый|доброе|хай|алло|ты тут|ты здесь/.test(t)) return say('Здравствуйте. Чем помочь?');
   if (/что ты умеешь|что умеешь|помощь|помоги|кто ты/.test(t)) return say(HELP);
-  if (/молодец|умница|хорош|красав/.test(t)) return say('Гав! Рад помочь.');
+  if (/молодец|умница|хорош|красав/.test(t)) return say('Рад помочь.');
   return say(`Не понял. Скажите по-другому.\n${HELP}`);
 }
 

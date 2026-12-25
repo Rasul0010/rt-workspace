@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Volume2, Square } from 'lucide-react';
 import { canSpeak, isMale, russianVoices, saveVoiceChoice, speak, stopSpeaking, voiceChoice, type VoiceChoice } from '../lib/dogVoice';
 
-const SAMPLE = 'Гав! Здравствуйте. Вот так я теперь говорю. Сегодня получили две оплаты, и три клиента ждут ответа.'; // without his name: he would hear it and answer
+const SAMPLE = 'Здравствуйте. Вот так я теперь говорю. Сегодня получили две оплаты, и три клиента ждут ответа.'; // without his name: he would hear it and answer
 const PHONE = /iphone|ipad|android/i.test(navigator.userAgent) || (/mac/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const nameOf = (v: SpeechSynthesisVoice) => `${v.name.replace(/\s*\((?:русский|russian)[^)]*\)+/i, '').trim()}${isMale(v) ? ', мужской' : ''}`;
 

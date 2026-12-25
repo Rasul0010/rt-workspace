@@ -184,3 +184,14 @@ main > * > * { animation: rt-page 0.32s var(--ease-out); }
 .dog-hearts path { transform-box: fill-box; transform-origin: center; animation: dog-heart 1.6s ease-out both; } .dog-hearts g:nth-child(2) path { animation-delay: 0.2s; } .dog-hearts g:nth-child(3) path { animation-delay: 0.4s; }
 @keyframes dog-sign { 0%, 100% { opacity: 0.2; } 45% { opacity: 1; } }
 @keyframes dog-heart { 0% { opacity: 0; transform: translateY(10px) scale(0.3); } 30% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: translateY(-16px); } }
+
+/* Джорджик: the window grows out of his corner, the menu out of its button, three dots while he thinks */
+@keyframes dogIn { from { opacity: 0; scale: 0.94; } to { opacity: 1; scale: 1; } }
+.dog-window { transform-origin: bottom right; animation: dogIn 0.32s var(--ease-out); }
+.dog-menu { transform-origin: top right; animation: dogIn 0.2s var(--ease-out); }
+@keyframes dogDot { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
+.dog-dots { display: flex; width: fit-content; gap: 4px; padding: 12px 14px; border-radius: 20px; background: #f0f0f2; }
+.dog-dots i { width: 7px; height: 7px; border-radius: 50%; background: #86868b; animation: dogDot 1.3s infinite; }
+.dog-dots i:nth-child(2) { animation-delay: 0.18s; }
+.dog-dots i:nth-child(3) { animation-delay: 0.36s; }
+@media (prefers-reduced-motion: reduce) { .dog-window, .dog-menu, .dog-dots i { animation: none; } }

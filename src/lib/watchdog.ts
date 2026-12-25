@@ -29,7 +29,7 @@ const PRODUCTS = 'Товары';
 const DAY = 86400000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 export const daysBetween = (iso: string, now: Date) => Math.max(0, Math.round((midnight(now) - midnight(new Date(iso))) / DAY));
-const plural = (n: number, one: string, few: string, many: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
+export const plural = (n: number, one: string, few: string, many: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
 const daysWord = (n: number) => plural(n, 'день', 'дня', 'дней');
 /** How long ago, said in days: «сегодня», «вчера», «4 дня назад». Джорджик never names a past date. */
 export const ago = (n: number) => (n <= 0 ? 'сегодня' : n === 1 ? 'вчера' : `${daysWord(n)} назад`);
@@ -239,8 +239,8 @@ export function speechOf(findings: Finding[], siteProblems: string[], daily: Dai
   const notes = findings.length - urgent.length;
   const tips = (daily?.advice ?? []).slice(0, 5);
   const row = (r: Said) => ({ id: r.id, text: `${sayCode(r.client)}. ${sayCodes(spoken(r.text))}.` });
-  if (!findings.length && !siteProblems.length && !tips.length && !day.done.length && !day.remind.length) return [{ text: 'Гав! Я всё проверил. Всё в порядке!' }];
-  const out: { text: string; id?: string }[] = [{ text: urgent.length ? `Гав! Я всё проверил. Нашёл ${plural(urgent.length, 'срочное дело', 'срочных дела', 'срочных дел')}.` : 'Гав! Я всё проверил. Срочного ничего нет.' }];
+  if (!findings.length && !siteProblems.length && !tips.length && !day.done.length && !day.remind.length) return [{ text: 'Всё в порядке.' }];
+  const out: { text: string; id?: string }[] = [{ text: urgent.length ? `${plural(urgent.length, 'срочное дело', 'срочных дела', 'срочных дел')}.` : 'Срочного нет.' }];
   for (const s of siteProblems) out.push({ text: `Внимание, сайт. ${s}.` });
   let last = '';
   for (const f of urgent.slice(0, 6)) { out.push({ id: f.id, text: `${f.client === last ? '' : `Клиент ${sayCode(f.client)}. `}${spoken(f.text)}.${f.todo ? ` ${f.todo}.` : ''}` }); last = f.client; }
@@ -248,7 +248,7 @@ export function speechOf(findings: Finding[], siteProblems: string[], daily: Dai
   if (day.remind.length) out.push({ text: 'Напоминаю.' }, ...day.remind.slice(0, 5).map(row));
   if (day.done.length) out.push({ text: 'Сегодня сделано.' }, ...day.done.slice(0, 5).map(row));
   if (day.done.length > 5) out.push({ text: `И ещё ${day.done.length - 5}, всё в списке.` });
-  if (tips.length) out.push({ text: 'Теперь мои советы.' });
+  if (tips.length) out.push({ text: 'Советы.' });
   tips.forEach((a, i) => out.push({ id: `advice:${i}`, text: `${a.client ? `${sayCode(a.client)}. ` : ''}${sayCodes(spoken(a.text))}` }));
   if (notes) out.push({ text: `${urgent.length || tips.length ? 'А также' : 'Есть'} ${plural(notes, 'замечание', 'замечания', 'замечаний')}, посмотрите, когда будет время.` });
   return out;

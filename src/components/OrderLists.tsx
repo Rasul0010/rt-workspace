@@ -27,7 +27,7 @@ export default function OrderLists({ id, owner, tick, onAsk }: { id: string; own
     <section aria-label="Прайс-листы поставщиков" className="pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5">
         <h3 className="text-[13px] font-semibold text-zinc-900">По прайс-листам: есть {v.found} из {v.lines.length}</h3>
-        {v.found > 0 && !got.confirmed && <button type="button" onClick={() => onAsk(ADD_FROM_LISTS)} className="h-8 rounded-full bg-accent-600 px-3 text-[12.5px] font-medium text-white hover:bg-accent-700">Добавить цены в заказ</button>}
+        {v.found > 0 && !got.confirmed && <button type="button" onClick={() => onAsk(ADD_FROM_LISTS)} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700">Добавить цены в заказ</button>}
       </div>
       {v.found > 0 && <>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

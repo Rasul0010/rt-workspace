@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, ChevronUp, Ear, FileSpreadsheet, Brain, Lightbulb, Maximize2, MessageCircle, Minimize2, Minus, EarOff, Plus, RefreshCw, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ChevronUp, Ear, MoreHorizontal, FileSpreadsheet, FileText, Brain, History, Lightbulb, Maximize2, MessageCircle, Minimize2, Minus, RefreshCw, SquarePen, Volume2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import DogFace, { type DogState } from './DogFace';
 import DogOffers from './DogOffers';
@@ -21,7 +21,7 @@ import { monthDue, monthId } from '../lib/monthStory';
 import { fullMonth, loadMonth } from '../lib/monthFull';
 import type { Place } from '../lib/dogActions';
 import { canSpeak, russianVoice, speak, stopSpeaking, type Phrase } from '../lib/dogVoice';
-import { byClient, inspect, speechOf, weekOf, type DailyAdvice, type Finding, type Target, type Week } from '../lib/watchdog';
+import { byClient, inspect, plural, speechOf, weekOf, type DailyAdvice, type Finding, type Target, type Week } from '../lib/watchdog';
 import { loadWatchData } from '../lib/watchdata';
 import { dayReport, type DayReport } from '../lib/dayReport';
 import type { Talk } from '../lib/dogTalks';
@@ -36,6 +36,10 @@ import { afterName, afterStop, canHear, hearHold, onlyListen, waitForName } from
 type SiteCheck = { label: string; ok: boolean | null; text: string };
 interface Report { at: Date; findings: Finding[]; day: DayReport; week: Week; site: SiteCheck[]; daily: DailyAdvice | null; dailyDay: string; /** given once a week, on Saturday */ ideas: string[]; /** the report he gives by himself */ story: Story; /** results of the week; id: only on Saturday evening and Sunday */ weekly: { id: string; story: Story }; /** ready messages to clients by the id of a remark */ letters: Record<string, Letter>; /** results of a month: from its last evening until the 7th */ month: { id: string; story: Story } | null }
 
+const ROUND = 'flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.05] text-zinc-600 transition active:scale-95 hover:bg-black/[0.09]';
+const PILL_2 = 'h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-accent-100';
+const ITEM = 'flex h-10 w-full items-center justify-between gap-3 px-4 text-left text-[15px] text-zinc-900 hover:bg-black/[0.05] disabled:opacity-40';
+const GROUP = 'mx-3 divide-y divide-black/[0.06] overflow-hidden rounded-2xl bg-[#f5f5f7]';
 const POS_KEY = 'rt_dog_pos';
 const BOX_KEY = 'rt_dog_box'; // how far his window was moved from the corner
 const VOICE_KEY = 'rt_dog_voice';
@@ -230,7 +234,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     ear.current = waitForName(text => {
       setHeard(false);
       if (stops) hush();
-      // «Джорджик, проснись» and nothing more: he wakes up and gives the report.
+      // «Джорджик, проснись» and nothing more: he wakes up and listens.
       if (resting && !text.replace(WAKES, ' ').replace(/[\s,.!?]+/g, '')) { wakeUp.current(); return; }
       callHim((afterName(text) ?? text).replace(WAKES, ' ').trim() || (lone.current ? 'слушай' : ''), stops);
     }, () => {
@@ -357,14 +361,14 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     const items = rest ? others : news();
     setChats(false); setOffers(false); setHistory(false);
     setOrder(null); setCalled(c => ({ ...c, n: 0 }));
-    if (!items.length) { setReview({ n: 0, items: [] }); setBrief(false); if (voice) say(report || failed ? (failed ? story() : [{ text: `Гав! Важного нет, всё обсудили.${others.length ? ` Не срочного: ${others.length}. Скажите: остальное.` : ''}` }]) : [{ text: 'Гав!' }], quiet); return; }
+    if (!items.length) { setReview({ n: 0, items: [] }); setBrief(false); if (voice) say(report || failed ? (failed ? story() : [{ text: `Важного нет.${others.length ? ` Остальное может подождать: ${others.length}.` : ''}` }]) : [{ text: 'Проверяю.' }], quiet); return; }
     setBrief(true);
     setReview(r => ({ n: r.n + 1, items, rest, quiet: quiet || !voice }));
   }
   const dueWeek = () => (report?.weekly.id && read(WEEK_KEY, '') !== report.weekly.id ? report.weekly : null);
   const storyWaits = () => Date.now() - storyAt(read(STORY_KEY, '')) > STORY_EVERY || !!dueWeek();
   /** The report of the day with tables, without being asked; on Saturday evening the week, at the start of a month its results. */
-  function giveStory(only: '' | 'week' | 'month' = '', woke = false) {
+  function giveStory(only: '' | 'week' | 'month' = '') {
     if (!report) return;
     if (only === 'month' && !report.month) only = '';
     const onlyWeek = only === 'week', onlyMonth = only === 'month', withDay = !only;
@@ -378,7 +382,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     if (tellLists) write(OFFERS_KEY, lists);
     const ideas = week && report.ideas.length ? `\n## Идеи недели\n${report.ideas.map(x => `- ${x.replace(/[|\n]+/g, ' ')}`).join('\n')}` : '';
     const texts = [week && week.story.text + ideas, month?.story.text, withDay && report.story.text, tellLists && 'Предложения для клиентов готовы. Скажите «предложения для клиентов».'].filter(Boolean).join('\n');
-    const said = `Гав! ${woke ? 'Я проснулся. ' : ''}${week ? `${week.story.said}\n` : ''}${month ? `${month.story.said}\n` : ''}${!withDay ? '' : `${week || month ? 'Теперь про день. ' : ''}${report.story.said}\n`}${tellLists ? 'Предложения для клиентов готовы.\n' : ''}${byName ? 'Скажите: рассказывай, и разберём по порядку.' : ''}`;
+    const said = `${week ? `${week.story.said}\n` : ''}${month ? `${month.story.said}\n` : ''}${!withDay ? '' : `${week || month ? 'Теперь про день. ' : ''}${report.story.said}\n`}${tellLists ? 'Предложения для клиентов готовы.\n' : ''}`;
     setOrder(null); setChats(false); setOffers(false); setHistory(false); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 }));
     setBrief(true); setOpen(true);
     setStory1(s => ({ n: s.n + 1, text: texts, said, quiet: !voice || !now }));
@@ -391,9 +395,10 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   }
   wakeUp.current = () => {
     helloOff.current?.(); setResting(false); setFolded(false); setMiss(''); setOpen(true);
-    if (report && !busy) { giveStory('', true); return; }
-    wants.current = 'woke'; tellAfter.current = true;
-    if (!busy) void check();
+    // Only «Слушаю.»: the report is for opening the site, not for every waking.
+    setOrder(null); setChats(false); setOffers(false); setHistory(false); setBrief(true); setReview({ n: 0, items: [] });
+    callHim('');
+    if (!report && !busy) void check();
   };
   /** «Новый чат» or a talk from the history. */
   function showTalk(t: Talk | null = null) { showChats(); setChats(false); setBrief(true); setTalk(x => ({ n: x.n + 1, on: true, talk: t })); }
@@ -403,13 +408,13 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const alarm = failed || siteBad > 0 || shown.some(f => f.level === 'urgent');
 
   const story = (): Phrase[] => failed
-    ? [{ text: 'Гав! Не смог проверить. База не ответила. Проверьте интернет.' }]
+    ? [{ text: 'Не удалось проверить. Похоже, нет интернета.' }]
     : speechOf(shown, (report?.site ?? []).filter(x => x.ok === false).map(x => `${x.label}: ${x.text}`), report?.daily ?? null, report?.day);
   // The check has just ended and the report is open → tell it.
   useEffect(() => {
     if (busy || !tellAfter.current) return;
     tellAfter.current = false;
-    if (open) { if (wants.current === 'week' || wants.current === 'month') { const w = wants.current; wants.current = ''; giveStory(w); } else if (wants.current === 'woke') { wants.current = ''; giveStory('', true); } else if (storyWaits()) giveStory(); else startReview(!navigator.userActivation?.hasBeenActive); }
+    if (open) { if (wants.current === 'week' || wants.current === 'month') { const w = wants.current; wants.current = ''; giveStory(w); } else if (storyWaits()) giveStory(); else startReview(!navigator.userActivation?.hasBeenActive); }
   }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   // The site was opened: the report, not oftener than once in 4 hours. Nothing else by himself: no greetings and no reminders.
   useEffect(() => {
@@ -442,25 +447,25 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     setResting(false); setOrder(null);
     setOpen(true);
     // Phones allow the voice only when it begins right on the tap.
-    if (report || failed) { if (voice && news().length) say([{ text: 'Гав!' }], true); startReview(); return; }
+    if (report || failed) { if (voice && news().length) say([{ text: 'Смотрите.' }], true); startReview(); return; }
     recheck();
   }
   // The first words are said right on the tap: phones allow the voice only after that.
   function recheck() {
     tellAfter.current = true;
-    if (voice) say([{ text: 'Гав! Сейчас всё проверю.' }]);
+    if (voice) say([{ text: 'Проверяю.' }]);
     void check();
   }
   function rest() {
     setResting(true);
-    if (voice) { setOpen(false); hush(); say([{ text: byName ? 'Иду спать. Скажите: Джорджик, проснись.' : 'Иду спать. Нажмите на меня, когда буду нужен.' }], true); }
+    if (voice) { setOpen(false); hush(); say([{ text: 'Хорошо.' }], true); }
     close(true);
   }
   function close(speaking = false) { helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); tellAfter.current = false; setOpen(false); setBrief(false); setCalled(c => ({ ...c, n: 0 })); setTalkBusy(''); setByVoice(false); setChats(false); setOffers(false); setHistory(false); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); setWide(false); setOrder(null); setReview({ n: 0, items: [] }); if (!speaking) hush(); }
   function toggleVoice() {
     const on = !voice;
     setVoice(on); write(VOICE_KEY, on);
-    if (!on) hush(); else if (busy) { tellAfter.current = true; say([{ text: 'Гав!' }]); } else say(story());
+    if (!on) hush(); else if (busy) { tellAfter.current = true; say([{ text: 'Голос включён.' }]); } else say(story());
   }
 
   const bubbleOn = held !== null || !!miss || deaf || heard;
@@ -543,30 +548,38 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
 
   const groups: [string, Finding[]][] = [['Срочно', shown.filter(f => f.level === 'urgent')], ['Обратить внимание', shown.filter(f => f.level === 'note')]];
 
-  const dayRows: [string, DayReport['done'], string][] = report ? [['Напоминания', report.day.remind, 'На ближайшие 7 дней нет'], ['Сделано сегодня', report.day.done, 'Пока ничего не отмечено']] : [];
+  const dayRows: [string, DayReport['done'], string][] = report ? [['Напоминания', report.day.remind, 'Нет на ближайшие 7 дней'], ['Сделано сегодня', report.day.done, 'Пока ничего']] : [];
 
   const group = ([label, list]: [string, Finding[]]) => list.length > 0 && (
                 <section key={label}>
-                  <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">{label} <span className="font-normal text-zinc-400">{list.length}</span></h3>
-                  {list.map(f => (
+                  <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">{label} <span className="font-normal text-zinc-400">{list.length}</span></h3>
+                  <div className={GROUP}>{list.map(f => (
                     <div key={f.id} data-reading={reading === f.id ? '' : undefined} className={`flex items-center transition-colors ${reading === f.id ? 'bg-accent-50' : 'hover:bg-zinc-50'}`}>
-                      <button onClick={() => { if (f.target) { close(); onOpen(f.target); } }} disabled={!f.target} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-4 text-left disabled:cursor-default">
+                      <button onClick={() => { if (f.target) { close(); onOpen(f.target); } }} disabled={!f.target} className="flex min-w-0 flex-1 items-center gap-2.5 py-3 pl-4 text-left disabled:cursor-default disabled:!opacity-100">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${f.level === 'urgent' ? 'bg-red-500' : 'bg-amber-400'}`} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13.5px] font-medium text-zinc-900">{f.client}</span>
-                          <span className="block text-[12.5px] text-zinc-500">{f.text}</span>
-                          {f.todo && <span className="block text-[12.5px] text-accent-600">{f.todo}</span>}
+                          <span className="block truncate text-[15px] font-medium leading-snug text-zinc-900">{f.client}</span>
+                          <span className="block text-[13px] leading-snug text-zinc-500">{f.text}</span>
+                          {f.todo && <span className="block text-[13px] leading-snug text-accent-600">{f.todo}</span>}
                         </span>
                         {f.target && <ChevronRight size={14} className="shrink-0 text-zinc-300" />}
                       </button>
                       <button onClick={() => { hide([...hidden, f.id]); learn(heardHidden(learned, f.id)); }} title="Больше не показывать" aria-label={`Скрыть: ${f.client}`} className="mx-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-zinc-100 hover:text-zinc-600"><X size={13} /></button>
                     </div>
-                  ))}
+                  ))}</div>
                 </section>
               );
   const aloud = (t: string, whole = false): Phrase[] => phrasesOf(t, whole ? 60 : 5).map(x => ({ text: sayCodes(x) }));
 
+  const [menu, setMenu] = useState(false); // «···»
+  useEffect(() => {
+    if (!menu) return;
+    const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement).closest?.('[data-menu]')) setMenu(false); };
+    document.addEventListener('pointerdown', off); document.addEventListener('keydown', off);
+    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', off); };
+  }, [menu]);
   const chatty = talk.on && !order && !chats && !offers && !history;
+  const inside = !!order || chats || offers || history || chatty; // not the first screen
   const doing: DogState = held !== null ? 'listen' : carried ? 'carry' : talking ? 'talk' : talkBusy || (busy ? 'check' : resting ? 'sleep' : 'idle');
   const bubble = held !== null ? held || 'Слушаю…' : miss;
   const mood = resting ? 'calm' : alarm && (failed || count) ? 'alarm' : report && !count ? 'happy' : 'calm';
@@ -574,8 +587,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   return (
     <>
       {!open && bubble && <div style={{ right: at.right, bottom: at.bottom + 94 }} className={`fixed z-[150] max-w-[260px] rounded-2xl px-3 py-2 text-[13px] font-medium shadow-[0_8px_24px_rgb(0_0_0_/_0.12)] ${held !== null ? 'bg-accent-600 text-white' : 'border border-black/[0.08] bg-white text-zinc-700'}`}>{bubble}</div>}
-      {!open && !bubble && deaf && <button type="button" onClick={() => setDeaf(false)} style={{ right: at.right, bottom: at.bottom + 94 }} className="fixed z-[35] w-[210px] rounded-2xl border border-black/[0.08] bg-white px-3 py-2 text-left text-[12.5px] text-zinc-700 shadow-[0_8px_24px_rgb(0_0_0_/_0.12)]">Не слышу вас: микрофон здесь закрыт. Откройте сайт в Chrome и разрешите микрофон</button>}
-      {!open && heard && <div style={{ right: at.right, bottom: at.bottom + 94 }} className="fixed z-[150] rounded-2xl bg-accent-600 px-3 py-2 text-[13px] font-medium text-white shadow-[0_8px_24px_rgb(0_0_0_/_0.12)]">Я тут!</div>}
+      {!open && !bubble && deaf && <button type="button" onClick={() => setDeaf(false)} style={{ right: at.right, bottom: at.bottom + 94 }} className="fixed z-[35] w-[210px] rounded-2xl border border-black/[0.08] bg-white px-3 py-2 text-left text-[12.5px] text-zinc-700 shadow-[0_8px_24px_rgb(0_0_0_/_0.12)]">Нет доступа к микрофону. Откройте сайт в Chrome и разрешите доступ</button>}
+      {!open && heard && <div style={{ right: at.right, bottom: at.bottom + 94 }} className="fixed z-[150] rounded-2xl bg-accent-600 px-3 py-2 text-[13px] font-medium text-white shadow-[0_8px_24px_rgb(0_0_0_/_0.12)]">Слушаю</div>}
       {!open && <button
         ref={dog}
         type="button"
@@ -604,113 +617,115 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
       </button>}
 
       {open && (
-        <div ref={box} data-wide={wide && !folded ? '1' : undefined} role="dialog" aria-label="Джорджик" className={`fixed z-[150] flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.16)] ${wide && !folded ? 'inset-1.5 sm:inset-3' : 'bottom-3 left-2 right-2 max-h-[85vh] sm:left-auto sm:right-5'} ${wide && !folded ? '' : folded ? 'sm:w-[340px]' : order || chatty ? 'h-[85vh] sm:h-[75vh] sm:w-[560px]' : 'sm:w-[400px]'}`}>
-          <div {...dragBox} title="Перетащите, чтобы переместить" style={{ touchAction: 'none' }} className={`relative flex shrink-0 cursor-move select-none items-center gap-1 bg-gradient-to-b from-accent-50 to-white pl-2 pr-3 ${folded ? 'py-1' : 'border-b border-zinc-100 py-2'}`}>
-            <button type="button" onPointerDown={e => { if (!e.button) { e.currentTarget.setPointerCapture(e.pointerId); pressDown(); } }} onPointerUp={pressUp} onPointerCancel={pressUp} onContextMenu={e => e.preventDefault()} onClick={() => { const skip = press.current.held; press.current.held = false; if (!skip) setPet(n => n + 1); }} title={canHear ? 'Погладить. Зажмите и говорите' : 'Погладить'} aria-label="Погладить собачку" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }} className={`select-none ${folded ? 'h-12 w-12' : 'h-[84px] w-[84px]'} shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500`}>
+        <div ref={box} data-wide={wide && !folded ? '1' : undefined} role="dialog" aria-label="Джорджик" className={`fixed z-[150] flex flex-col overflow-hidden dog-window rounded-[24px] bg-white shadow-[0_0_0_0.5px_rgb(0_0_0_/_0.12),0_24px_64px_rgb(0_0_0_/_0.18)] ${wide && !folded ? 'inset-1.5 sm:inset-3' : 'bottom-3 left-2 right-2 max-h-[85vh] sm:left-auto sm:right-5'} ${wide && !folded ? '' : folded ? 'sm:w-[340px]' : order || chatty ? 'h-[85vh] sm:h-[75vh] sm:w-[560px]' : 'sm:w-[400px]'}`}>
+          <div {...dragBox} title="Перетащите, чтобы переместить" style={{ touchAction: 'none' }} className={`relative flex shrink-0 cursor-move select-none items-center gap-2 pl-3 pr-3 ${folded ? 'py-1.5' : 'pb-2 pt-3'}`}>
+            {!folded && inside && <button type="button" onClick={() => { hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); setHistory(false); setStory1(s => ({ ...s, n: 0 })); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); }} title="Назад" aria-label="Общий разговор" className="-ml-1 flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-accent-600 transition active:opacity-50"><ChevronLeft size={26} /></button>}
+            {(folded || !(chats || offers || history)) && <button type="button" onPointerDown={e => { if (!e.button) { e.currentTarget.setPointerCapture(e.pointerId); pressDown(); } }} onPointerUp={pressUp} onPointerCancel={pressUp} onContextMenu={e => e.preventDefault()} onClick={() => { const skip = press.current.held; press.current.held = false; if (!skip) setPet(n => n + 1); }} title={canHear ? 'Удерживайте и говорите' : 'Джорджик'} aria-label="Погладить собачку" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }} className={`select-none ${folded ? 'h-11 w-11' : 'h-[60px] w-[60px]'} shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500`}>
               <DogFace mood={mood} state={doing} pet={pet} className="h-full w-full" />
-            </button>
+            </button>}
             <div className="min-w-0 flex-1">
-              <p className={`font-medium text-accent-600 ${folded ? 'text-[12px]' : 'pb-1.5 text-[13px] leading-6'}`}>{folded ? (talking ? 'Говорю…' : held !== null || talkBusy === 'listen' ? 'Слушаю…' : talkBusy ? 'Думаю…' : 'Джорджик') : 'Джорджик'}</p>
-              <p className={`font-semibold text-zinc-900 ${folded ? 'truncate text-[13px]' : 'text-[15px]'}`}>
-                {chats ? (memory ? 'Память' : 'Чаты заказов') : offers ? 'Предложения для клиентов' : history ? 'История чатов' : chatty ? talk.talk?.title ?? 'Новый чат' : order ? chatTitle(order) : failed ? 'Не смог проверить' : !report ? 'Проверяю…' : count ? `Важных дел: ${count}` : shown.length ? 'Важного нет' : 'Всё в порядке'}
+              <p className={`truncate font-semibold tracking-tight text-zinc-900 ${folded ? 'text-[15px]' : 'text-[17px] leading-6'}`}>
+                {folded ? 'Джорджик' : chats ? (memory ? 'Память' : 'Чаты заказов') : offers ? 'Предложения' : history ? 'История' : chatty ? talk.talk?.title ?? 'Новый чат' : order ? chatTitle(order) : failed ? 'Нет связи' : !report ? 'Джорджик' : count ? plural(count, 'важное дело', 'важных дела', 'важных дел') : 'Всё в порядке'}
               </p>
-              {!folded && (order || chats || offers || history || chatty) && <button type="button" onClick={() => { hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); setHistory(false); setStory1(s => ({ ...s, n: 0 })); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); }} className="flex items-center gap-1 text-[12.5px] font-medium text-accent-600"><ArrowLeft size={12} />Общий разговор</button>}
-              {!folded && order && !wide && <button type="button" onClick={() => { setPane('board'); setWide(true); }} className="mt-1 flex items-center gap-1 text-[12.5px] font-medium text-accent-600"><Maximize2 size={12} />Расчёты на весь экран</button>}
-              <p className={`text-[12px] text-zinc-400 ${folded ? 'hidden' : ''}`}>
-                {chats || offers || history || chatty ? '' : order ? (order.archived ? 'Заказ в архиве' : '') : failed ? 'База не ответила. Проверьте интернет и повторите' : busy ? 'Обхожу сайт…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
+              <p className="truncate text-[13px] leading-5 text-zinc-500">
+                {talking ? 'Говорю' : held !== null || talkBusy === 'listen' ? 'Слушаю' : talkBusy ? 'Думаю' : folded || chats || offers || history || chatty ? '' : order ? (order.archived ? 'В архиве' : '') : failed ? 'Проверьте интернет' : busy ? 'Проверяю…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
               </p>
-              {!folded && !order && !chats && !offers && !history && !chatty && !voiceNote && voice && !talking && !busy && (report || failed) && canSpeak() && <button onClick={() => say(story())} className="mt-1 text-left text-[12.5px] font-medium text-accent-600">Рассказать голосом</button>}
+              {order && !folded && !wide && <button type="button" onClick={() => { setPane('board'); setWide(true); }} aria-label="Расчёты на весь экран" className="block text-[13px] font-medium leading-5 text-accent-600 active:opacity-50">Открыть расчёты</button>}
             </div>
-            <div className={folded ? 'contents' : 'absolute right-1.5 top-1.5 flex'}>
-            {folded && talking && <button onClick={() => hush()} className="h-8 rounded-full bg-zinc-100 px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-200">Стоп</button>}
-            {!folded && canHear && <button onClick={toggleName} title={byName ? 'Отзывается на имя «Джорджик». Микрофон включён, пока сайт открыт' : 'Отзываться на имя «Джорджик»'} aria-label="Отзываться на имя" aria-pressed={byName} className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-zinc-100 ${byName ? 'text-accent-600' : 'text-zinc-400'}`}>{byName ? <Ear size={16} /> : <EarOff size={16} />}</button>}
-            {!folded && canSpeak() && <button onClick={toggleVoice} title={voice ? 'Выключить голос' : 'Включить голос'} aria-label={voice ? 'Выключить голос' : 'Включить голос'} className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-zinc-100 ${voice ? 'text-accent-600' : 'text-zinc-400'}`}>{voice ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>}
-            {!folded && <button onClick={recheck} disabled={busy} title="Проверить ещё раз" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 disabled:opacity-50"><RefreshCw size={15} className={busy ? 'animate-spin' : ''} /></button>}
-            {!folded && <button onClick={() => { setPane('board'); setWide(w => !w); }} title={wide ? 'Обычный размер' : 'На весь экран'} aria-label={wide ? 'Обычный размер' : 'На весь экран'} className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100">{wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>}
-            <button onClick={() => setFolded(f => !f)} title={folded ? 'Развернуть' : 'Свернуть. Джорджик продолжит говорить'} aria-label={folded ? 'Развернуть' : 'Свернуть'} className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100">{folded ? <ChevronUp size={17} /> : <Minus size={16} />}</button>
-            <button onClick={() => close()} title="Закрыть" className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100"><X size={15} /></button>
+            <div className="flex shrink-0 gap-1.5">
+            {folded && talking && <button onClick={() => hush()} className={PILL_2}>Стоп</button>}
+            {!folded && !order && !chats && !offers && !history && <button type="button" onClick={() => showTalk()} title="Новый чат" aria-label="Новый чат" className={ROUND}><SquarePen size={15} /></button>}
+            {!folded && <button type="button" data-menu onClick={() => setMenu(m => !m)} title="Ещё" aria-label="Ещё" aria-haspopup="menu" aria-expanded={menu} className={ROUND}><MoreHorizontal size={17} /></button>}
+            <button onClick={() => { setMenu(false); setFolded(f => !f); }} title={folded ? 'Развернуть' : 'Свернуть'} aria-label={folded ? 'Развернуть' : 'Свернуть'} className={ROUND}>{folded ? <ChevronUp size={17} /> : <Minus size={16} />}</button>
+            <button onClick={() => close()} title="Закрыть" aria-label="Закрыть" className={ROUND}><X size={16} /></button>
             </div>
           </div>
+          {menu && !folded && (
+            <div role="menu" data-menu className="dog-menu absolute right-3 top-[52px] z-20 w-[250px] overflow-hidden rounded-2xl bg-white/90 py-1 shadow-[0_0_0_0.5px_rgb(0_0_0_/_0.12),0_16px_48px_rgb(0_0_0_/_0.2)] backdrop-blur-xl">
+              {canHear && <button type="button" role="menuitemcheckbox" aria-checked={byName} aria-label="Отзываться на имя" onClick={toggleName} className={ITEM}><span>Отзываться на имя</span>{byName ? <Check size={17} className="text-accent-600" /> : <Ear size={17} className="text-zinc-400" />}</button>}
+              {canSpeak() && <button type="button" role="menuitemcheckbox" aria-checked={voice} aria-label={voice ? 'Выключить голос' : 'Включить голос'} onClick={toggleVoice} className={ITEM}><span>Голос</span>{voice ? <Check size={17} className="text-accent-600" /> : <Volume2 size={17} className="text-zinc-400" />}</button>}
+              {!inside && voice && !talking && !busy && (report || failed) && canSpeak() && <button type="button" role="menuitem" onClick={() => { setMenu(false); say(story()); }} className={ITEM}><span>Прослушать отчёт</span><Volume2 size={17} className="text-zinc-400" /></button>}
+              <div className="my-1 h-px bg-black/[0.08]" />
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); showHistory(); }} className={ITEM}><span>История чатов</span><History size={17} className="text-zinc-400" /></button>
+              <button type="button" role="menuitem" disabled={busy} onClick={() => { setMenu(false); recheck(); }} className={ITEM}><span>Проверить ещё раз</span><RefreshCw size={16} className={`text-zinc-400 ${busy ? 'animate-spin' : ''}`} /></button>
+              <button type="button" role="menuitem" aria-label={wide ? 'Обычный размер' : 'На весь экран'} onClick={() => { setMenu(false); setPane('board'); setWide(w => !w); }} className={ITEM}><span>{wide ? 'Обычный размер' : 'На весь экран'}</span>{wide ? <Minimize2 size={16} className="text-zinc-400" /> : <Maximize2 size={16} className="text-zinc-400" />}</button>
+            </div>
+          )}
 
           <div className={folded ? 'hidden' : 'contents'}>
           {(voiceNote || miss) && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-red-500">{voiceNote || miss}</p>}
-          {!order && !chats && !offers && !history && !chatty && brief && report && !failed && <button onClick={() => setBrief(false)} className="shrink-0 px-4 py-2 text-left text-[12.5px] font-medium text-accent-600">Показать отчёт</button>}
+          {!inside && (
+            <div className="mx-auto grid w-full max-w-[924px] shrink-0 grid-cols-5 gap-1.5 px-3 pb-2 pt-1">
+              {([['Отчёт', 'Показать отчёт', FileText, () => setBrief(b => !b)], ['Чаты', 'Чаты заказов', MessageCircle, () => showChats()], ['Память', 'Память', Brain, () => showChats(true)], ['Клиентам', 'Предложения для клиентов', FileSpreadsheet, showOffers], ['Идеи', 'Идеи', Lightbulb, () => callHim('Дай идеи, как упростить работу', false, true)]] as const).map(([name, label, Icon, go], i) => {
+                const on = !i && !brief && !!report && !failed;
+                return <button key={name} type="button" onClick={go} disabled={!i && (!report || failed)} title={label} aria-label={label} aria-pressed={i ? undefined : on} className={`flex h-[58px] flex-col items-center justify-center gap-1 rounded-2xl transition active:scale-[0.96] disabled:opacity-40 ${on ? 'bg-accent-600 text-white' : 'bg-[#f5f5f7] text-accent-600 hover:bg-[#ececee]'}`}><Icon size={19} strokeWidth={1.9} /><span className="text-[11px] font-medium leading-none">{name}</span></button>;
+              })}
+            </div>
+          )}
           {!order && !chats && !offers && !history && !chatty && !brief && report && !failed && (
             <div ref={list} className="min-h-[140px] flex-1 overflow-y-auto pb-2">
               {report.daily && (
                 <section>
-                  <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Советы ИИ <span className="font-normal text-zinc-400">{report.dailyDay.slice(8, 10)}.{report.dailyDay.slice(5, 7)}</span></h3>
-                  <p className="px-4 pb-1 text-[13px] text-zinc-700">{report.daily.summary}</p>
-                  {report.daily.advice.map((a, i) => (
+                  <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">Советы <span className="font-normal text-zinc-400">{report.dailyDay.slice(8, 10)}.{report.dailyDay.slice(5, 7)}</span></h3>
+                  <p className="px-4 pb-2 text-[14px] leading-snug text-zinc-700">{report.daily.summary}</p>
+                  <div className={GROUP}>{report.daily.advice.map((a, i) => (
                     <button key={i} data-reading={reading === `advice:${i}` ? '' : undefined} disabled={!a.target} onClick={() => { if (a.target) { close(); onOpen(a.target); } }}
-                      className={`flex w-full items-center gap-2.5 px-4 py-2 text-left transition-colors disabled:cursor-default ${reading === `advice:${i}` ? 'bg-accent-50' : 'hover:bg-zinc-50'}`}>
+                      className={`flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors disabled:cursor-default disabled:!opacity-100 ${reading === `advice:${i}` ? 'bg-accent-50' : 'hover:bg-zinc-50'}`}>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13.5px] font-medium text-zinc-900">{a.client || 'Общее'} <span className="text-[11.5px] font-normal text-zinc-400">{a.when === 'today' ? 'сегодня' : 'на неделе'}</span></span>
-                        <span className="block text-[12.5px] text-zinc-500">{a.text}</span>
+                        <span className="block text-[15px] font-medium leading-snug text-zinc-900">{a.client || 'Общее'} <span className="text-[11.5px] font-normal text-zinc-400">{a.when === 'today' ? 'сегодня' : 'на неделе'}</span></span>
+                        <span className="block text-[13px] leading-snug text-zinc-500">{a.text}</span>
                       </span>
                       {a.target && <ChevronRight size={14} className="shrink-0 text-zinc-300" />}
                     </button>
-                  ))}
+                  ))}</div>
                 </section>
               )}
               {askKind && (
                 <div className="mx-3 mt-3 rounded-xl bg-accent-50 px-3 py-2.5 text-[13px] text-zinc-800">
-                  <p>Вы уже несколько раз скрыли: «{kindName(askKind)}». Больше об этом не говорить?</p>
+                  <p>Больше не сообщать: «{kindName(askKind)}»?</p>
                   <div className="mt-2 flex gap-1.5">
-                    <button type="button" onClick={() => learn({ ...learned, muted: [...learned.muted, askKind] })} className="h-8 rounded-full bg-accent-600 px-3 text-[12.5px] font-medium text-white hover:bg-accent-700">Не говорить</button>
-                    <button type="button" onClick={() => learn({ ...learned, no: { ...learned.no, [askKind]: learned.n[askKind] } })} className="h-8 rounded-full bg-white px-3 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-100">Говорить</button>
+                    <button type="button" onClick={() => learn({ ...learned, muted: [...learned.muted, askKind] })} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700">Не сообщать</button>
+                    <button type="button" onClick={() => learn({ ...learned, no: { ...learned.no, [askKind]: learned.n[askKind] } })} className="h-9 rounded-full bg-white px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-zinc-50">Оставить</button>
                   </div>
                 </div>
               )}
               {report.ideas.length > 0 && <>
-                <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Идеи недели</h3>
+                <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">Идеи недели</h3>
                 {report.ideas.map(x => <p key={x} className="px-4 py-1 text-[12.5px] text-zinc-600">{x}</p>)}
               </>}
-              {count > 0 && <button type="button" onClick={() => markAll(news().flatMap(i => i.id.split('\n')))} className="px-4 pt-2 text-left text-[12.5px] font-medium text-accent-600">Важное обсудили, убрать число {count}</button>}
+              {count > 0 && <button type="button" onClick={() => markAll(news().flatMap(i => i.id.split('\n')))} className="px-4 pt-2 text-left text-[12.5px] font-medium text-accent-600">Отметить всё просмотренным</button>}
               {group(groups[0])}
               {dayRows.map(([label, rows, none]) => (
                 <section key={label}>
-                  <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">{label} {rows.length > 0 && <span className="font-normal text-zinc-400">{rows.length}</span>}</h3>
+                  <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">{label} {rows.length > 0 && <span className="font-normal text-zinc-400">{rows.length}</span>}</h3>
                   {!rows.length && <p className="px-4 pb-1 text-[12.5px] text-zinc-400">{none}</p>}
-                  {rows.map(r => (
+                  {rows.length > 0 && <div className={GROUP}>{rows.map(r => (
                     <button key={r.id} data-reading={reading === r.id ? '' : undefined} disabled={!r.target} onClick={() => { if (r.target) { close(); onOpen(r.target); } }}
-                      className={`flex w-full items-center gap-2.5 px-4 py-1.5 text-left transition-colors disabled:cursor-default ${reading === r.id ? 'bg-accent-50' : 'hover:bg-zinc-50'}`}>
+                      className={`flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors disabled:cursor-default disabled:!opacity-100 ${reading === r.id ? 'bg-accent-50' : 'hover:bg-zinc-50'}`}>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-medium text-zinc-900">{r.client}</span>
-                        <span className="block text-[12.5px] text-zinc-500">{r.text}</span>
+                        <span className="block truncate text-[15px] font-medium leading-snug text-zinc-900">{r.client}</span>
+                        <span className="block text-[13px] leading-snug text-zinc-500">{r.text}</span>
                       </span>
                       {r.target && <ChevronRight size={14} className="shrink-0 text-zinc-300" />}
                     </button>
-                  ))}
+                  ))}</div>}
                 </section>
               ))}
               {group(groups[1])}
               {all.length > shown.length && (
-                <button onClick={() => { hide(hidden.filter(id => !all.some(f => f.id === id))); learn(NOTHING); }} className="px-4 py-2 text-[12.5px] font-medium text-accent-600">Вернуть скрытые: {all.length - shown.length}</button>
+                <button onClick={() => { hide(hidden.filter(id => !all.some(f => f.id === id))); learn(NOTHING); }} className="px-4 py-2 text-[12.5px] font-medium text-accent-600">Показать скрытые: {all.length - shown.length}</button>
               )}
-              <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">Сайт</h3>
-              {report.site.map(s => (
-                <p key={s.label} className="flex items-center gap-2.5 px-4 py-1 text-[13px] text-zinc-700">
+              <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">Сайт</h3>
+              <div className={GROUP}>{report.site.map(s => (
+                <p key={s.label} className="flex items-center gap-2.5 px-4 py-2.5 text-[14px] text-zinc-900">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${s.ok === null ? 'bg-zinc-300' : s.ok ? 'bg-emerald-500' : 'bg-red-500'}`} />{s.label}
                   <span className="ml-auto text-right text-[12.5px] text-zinc-400">{s.text}</span>
                 </p>
-              ))}
-              <h3 className="px-4 pb-1 pt-3 text-[12px] font-semibold text-zinc-500">За 7 дней</h3>
-              <p className="px-4 pb-1 text-[13px] text-zinc-700">
+              ))}</div>
+              <h3 className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-zinc-500">За 7 дней</h3>
+              <p className="px-4 pb-2 text-[14px] leading-snug text-zinc-700">
                 Новых запросов {report.week.requests}, заказов {report.week.orders}. Подтверждено {report.week.confirmed}, оплачено {report.week.paid}, доставлено {report.week.delivered}.
               </p>
-            </div>
-          )}
-          {!order && !chats && !offers && !history && (
-            <div className="flex shrink-0 flex-wrap gap-x-4 border-t border-zinc-100 px-4 py-1 text-[13px] font-medium text-accent-600">
-              <button type="button" onClick={() => showTalk()} className="flex items-center gap-1.5 py-1.5 hover:underline"><Plus size={14} />Новый чат</button>
-              {!chatty && <>
-              <button type="button" onClick={() => showChats()} className="flex items-center gap-1.5 py-1.5 hover:underline"><MessageCircle size={14} />Чаты заказов</button>
-              <button type="button" onClick={() => showChats(true)} className="flex items-center gap-1.5 py-1.5 hover:underline"><Brain size={14} />Память</button>
-              <button type="button" onClick={showOffers} className="flex items-center gap-1.5 py-1.5 hover:underline"><FileSpreadsheet size={14} />Предложения для клиентов</button>
-              <button type="button" onClick={() => callHim('Дай идеи, как упростить работу', false, true)} className="flex items-center gap-1.5 py-1.5 hover:underline"><Lightbulb size={14} />Идеи</button>
-              </>}
-              <button type="button" onClick={showHistory} className="py-1.5 text-[11.5px] font-normal text-zinc-400 hover:underline">История чатов</button>
             </div>
           )}
           {wide && order && (
