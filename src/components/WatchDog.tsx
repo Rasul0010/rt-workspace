@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, ChevronUp, Ear, MoreHorizontal, FileSpreadsheet, FileText, Brain, History, Lightbulb, Maximize2, MessageCircle, Minimize2, Minus, RefreshCw, SquarePen, Volume2, X } from 'lucide-react';
+import { DESK, asksForDesk, deskPart } from '../lib/dogDesk';
+import { deskNow } from '../lib/dogLocal';
+import { LayoutGrid, Check, ChevronLeft, ChevronRight, ChevronUp, Ear, MoreHorizontal, FileSpreadsheet, FileText, Brain, History, Lightbulb, Maximize2, MessageCircle, Minimize2, Minus, RefreshCw, SquarePen, Volume2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import DogFace, { type DogState } from './DogFace';
 import DogOffers from './DogOffers';
@@ -106,6 +108,15 @@ async function checkSite(): Promise<SiteCheck[]> {
 }
 
 /** call: n grows when the dog's notification is tapped → what (today, week, offers) opens by itself. */
+const NO_STORY = { n: 0, text: '', said: '', quiet: true }, NO_REVIEW = { n: 0, items: [] as ReviewItem[] }, NO_CALL = { n: 0, text: '', stop: false };
+/** «## Текущие оплаты · 3» → «3». */
+const deskCount = (t: Talk) => t.lines[0].text.split('\n')[0].split(' · ')[1] ?? '';
+/** One line of a part for the ear: how many and the totals. */
+const deskLine = (part: string) => {
+  const rows = part.split('\n'), n = rows[0].split(' · ')[1], total = rows.filter(r => r.startsWith('| Итого')).map(r => r.split('|').map(x => x.trim()).filter(Boolean).pop());
+  return n ? `${n}${total.length ? `, итого ${total.join(' и ')}` : ''}.` : rows[1] ?? '';
+};
+
 export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner: string; onOpen: (t: NonNullable<Target>) => void; onGo: (p: Place, force?: boolean) => boolean; onShow: (t: NonNullable<Target>) => boolean; call: { n: number; what: string } }) {
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
@@ -171,6 +182,10 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const [memory, setMemory] = useState(false); // … opened on «Память»
   const [history, setHistory] = useState(false); // the list of the talks
   const [talk, setTalk] = useState<{ n: number; on: boolean; talk: Talk | null }>({ n: 0, on: false, talk: null }); // on: «Новый чат» or one from the history
+  const [desk, setDesk] = useState<{ n: number; talks: Talk[] } | null>(null); // the report: a chat for each part around him
+  const [corner, setCorner] = useState(-1); // the chat that is named or touched; -1 = the middle
+  const speaker = useRef(-1); // whose answer is read aloud
+  useEffect(() => { if (!wide) setDesk(null); }, [wide]);
   const [folded, setFolded] = useState(false); // only the top line is seen, the talk goes on
   const [resting, setRestingState] = useState(() => read(SLEEP_KEY, false)); // he sleeps
   const setResting = useCallback((on: boolean) => { setRestingState(on); write(SLEEP_KEY, on); }, []);
@@ -404,7 +419,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   function showTalk(t: Talk | null = null) { showChats(); setChats(false); setBrief(true); setTalk(x => ({ n: x.n + 1, on: true, talk: t })); }
   function showHistory() { showChats(); setChats(false); setHistory(true); }
   function showOffers() { showChats(); setChats(false); setOffers(true); }
-  function showChats(memory = false) { setMemory(memory); setOffers(false); setHistory(false); setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setTalkBusy(''); setChats(true); }
+  function showChats(memory = false) { setDesk(null); setMemory(memory); setOffers(false); setHistory(false); setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setReview({ n: 0, items: [] }); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setTalkBusy(''); setChats(true); }
   const alarm = failed || siteBad > 0 || shown.some(f => f.level === 'urgent');
 
   const story = (): Phrase[] => failed
@@ -429,7 +444,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   useEffect(() => () => helloOff.current?.(), []);
   useEffect(() => { if (open) warmRows(owner); }, [open, owner]);
   // «Чат» in an order.
-  const orderChat = useCallback((o: OrderRef) => { setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setResting(false); setCalled(c => ({ ...c, n: 0 })); setReview({ n: 0, items: [] }); setChats(false); setOffers(false); setHistory(false); setOrder({ id: o.id, client: o.client, number: o.number, confirmed: o.confirmed, archived: o.archived }); setBrief(true); setOpen(true); }, [hush, setResting]);
+  const orderChat = useCallback((o: OrderRef) => { setDesk(null); setFolded(false); hush(); helloOff.current?.(); setStory1(s => ({ ...s, n: 0 })); setResting(false); setCalled(c => ({ ...c, n: 0 })); setReview({ n: 0, items: [] }); setChats(false); setOffers(false); setHistory(false); setOrder({ id: o.id, client: o.client, number: o.number, confirmed: o.confirmed, archived: o.archived }); setBrief(true); setOpen(true); }, [hush, setResting]);
   useEffect(() => onOrderChat(orderChat), [orderChat]);
   // Notification tapped: the browser may forbid the voice until a tap in the app; then the button
   // «Рассказать» is there instead of an error.
@@ -569,6 +584,31 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
               );
   const aloud = (t: string, whole = false): Phrase[] => phrasesOf(t, whole ? 60 : 5).map(x => ({ text: sayCodes(x) }));
 
+  /** «Дай отчёт»: four chats around him; then «бухгалтерия», «доставки», «дальше» → that chat is read aloud. */
+  function askDesk(task: string, from: number) {
+    const read = (parts: string[], first: number, whole: boolean) => (done?: () => void) => {
+      if (!voice) { done?.(); return; }
+      speaker.current = from;
+      say(parts.flatMap((p, i) => (whole ? aloud(p, true) : [{ text: `${DESK[first + i].name}. ${deskLine(p)}` }]).map(x => ({ text: sayCodes(x.text), id: `desk:${first + i}` }))), false, done);
+    };
+    if (asksForDesk(task)) return deskNow(owner).then(parts => {
+      if (openNow.current) {
+        const at = new Date().toISOString();
+        setDesk(d => ({ n: (d?.n ?? 0) + 1, talks: parts.map((text, i) => ({ id: crypto.randomUUID(), title: DESK[i].name, at, lines: [{ role: 'assistant' as const, text, story: true }] })) }));
+        setCorner(-1); setBrief(true); setFolded(false); setWide(true); setStory1(s => ({ ...s, n: 0 })); setTalk(t => (t.on ? { ...t, on: false } : t));
+      }
+      return { text: 'Отчёт готов. Назовите раздел или спросите в его чате.', say: read(parts, 0, false) };
+    });
+    const i = desk ? deskPart(task, from < 0 ? corner : from) : -1;
+    if (!desk || i < 0) return null;
+    setCorner(i);
+    return Promise.resolve({ text: `${DESK[i].name}.`, say: read([desk.talks[i].lines[0].text], i, true) });
+  }
+  // The page is under the chats: he folds, so it is seen; the chats stay.
+  const goFrom = (p: Place, force?: boolean) => { const ok = onGo(p, force); if (ok && desk) setFolded(true); return ok; };
+  const showFrom = (t: NonNullable<Target>) => { const ok = onShow(t); if (ok && desk) setFolded(true); return ok; };
+  const leaveDesk = () => { hush(); setDesk(null); setWide(false); };
+
   const [menu, setMenu] = useState(false); // «···»
   useEffect(() => {
     if (!menu) return;
@@ -577,7 +617,8 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', off); };
   }, [menu]);
   const chatty = talk.on && !order && !chats && !offers && !history;
-  const inside = !!order || chats || offers || history || chatty; // not the first screen
+  const onDesk = desk && wide && !order && !chats && !offers && !history ? desk : null;
+  const inside = !!order || chats || offers || history || chatty || !!onDesk; // not the first screen
   const doing: DogState = held !== null ? 'listen' : carried ? 'carry' : talking ? 'talk' : talkBusy || (busy ? 'check' : resting ? 'sleep' : 'idle');
   const bubble = held !== null ? held || 'Слушаю…' : miss;
   const mood = resting ? 'calm' : alarm && (failed || count) ? 'alarm' : report && !count ? 'happy' : 'calm';
@@ -617,13 +658,13 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
       {open && (
         <div ref={box} data-wide={wide && !folded ? '1' : undefined} role="dialog" aria-label="Джорджик" className={`fixed z-[150] flex flex-col overflow-hidden dog-window rounded-[24px] bg-white shadow-[0_0_0_0.5px_rgb(0_0_0_/_0.12),0_24px_64px_rgb(0_0_0_/_0.18)] ${wide && !folded ? 'inset-1.5 sm:inset-3' : 'bottom-3 left-2 right-2 max-h-[85vh] sm:left-auto sm:right-5'} ${wide && !folded ? '' : folded ? 'sm:w-[340px]' : order || chatty ? 'h-[85vh] sm:h-[75vh] sm:w-[560px]' : 'sm:w-[400px]'}`}>
           <div {...dragBox} title="Перетащите, чтобы переместить" style={{ touchAction: 'none' }} className={`relative flex shrink-0 cursor-move select-none items-center gap-2 pl-3 pr-3 ${folded ? 'py-1.5' : 'pb-2 pt-3'}`}>
-            {!folded && inside && <button type="button" onClick={() => { hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); setHistory(false); setStory1(s => ({ ...s, n: 0 })); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); }} title="Назад" aria-label="Общий разговор" className="-ml-1 flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-accent-600 transition active:opacity-50"><ChevronLeft size={26} /></button>}
-            {(folded || !(chats || offers || history)) && <button type="button" onPointerDown={e => { if (!e.button) { e.currentTarget.setPointerCapture(e.pointerId); pressDown(); } }} onPointerUp={pressUp} onPointerCancel={pressUp} onContextMenu={e => e.preventDefault()} onClick={() => { const skip = press.current.held; press.current.held = false; if (!skip) setPet(n => n + 1); }} title={canHear ? 'Удерживайте и говорите' : 'Джорджик'} aria-label="Погладить собачку" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }} className={`select-none ${folded ? 'h-11 w-11' : 'h-[60px] w-[60px]'} shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500`}>
+            {!folded && inside && <button type="button" onClick={() => { if (onDesk) { leaveDesk(); return; } hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); setHistory(false); setStory1(s => ({ ...s, n: 0 })); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); }} title="Назад" aria-label="Общий разговор" className="-ml-1 flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-accent-600 transition active:opacity-50"><ChevronLeft size={26} /></button>}
+            {(folded || !(chats || offers || history)) && <button type="button" onPointerDown={e => { if (!e.button) { e.currentTarget.setPointerCapture(e.pointerId); pressDown(); } }} onPointerUp={pressUp} onPointerCancel={pressUp} onContextMenu={e => e.preventDefault()} onClick={() => { const skip = press.current.held; press.current.held = false; if (!skip) setPet(n => n + 1); }} title={canHear ? 'Удерживайте и говорите' : 'Джорджик'} aria-label="Погладить собачку" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }} className={`select-none ${onDesk && !folded ? 'lg:hidden' : ''} ${folded ? 'h-11 w-11' : 'h-[60px] w-[60px]'} shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500`}>
               <DogFace mood={mood} state={doing} pet={pet} className="h-full w-full" />
             </button>}
             <div className="min-w-0 flex-1">
               <p className={`truncate font-semibold tracking-tight text-zinc-900 ${folded ? 'text-[15px]' : 'text-[17px] leading-6'}`}>
-                {folded ? 'Джорджик' : chats ? (memory ? 'Память' : 'Чаты заказов') : offers ? 'Предложения' : history ? 'История' : chatty ? talk.talk?.title ?? 'Новый чат' : order ? chatTitle(order) : failed ? 'Нет связи' : !report ? 'Джорджик' : count ? plural(count, 'важное дело', 'важных дела', 'важных дел') : 'Всё в порядке'}
+                {folded ? 'Джорджик' : chats ? (memory ? 'Память' : 'Чаты заказов') : offers ? 'Предложения' : history ? 'История' : onDesk ? 'Отчёт' : chatty ? talk.talk?.title ?? 'Новый чат' : order ? chatTitle(order) : failed ? 'Нет связи' : !report ? 'Джорджик' : count ? plural(count, 'важное дело', 'важных дела', 'важных дел') : 'Всё в порядке'}
               </p>
               <p className="truncate text-[13px] leading-5 text-zinc-500">
                 {talking ? 'Говорю' : held !== null || talkBusy === 'listen' ? 'Слушаю' : talkBusy ? 'Думаю' : folded || chats || offers || history || chatty ? '' : order ? (order.archived ? 'В архиве' : '') : failed ? 'Проверьте интернет' : busy ? 'Проверяю…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
@@ -644,6 +685,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
               {canSpeak() && <button type="button" role="menuitemcheckbox" aria-checked={voice} aria-label={voice ? 'Выключить голос' : 'Включить голос'} onClick={toggleVoice} className={ITEM}><span>Голос</span>{voice ? <Check size={17} className="text-accent-600" /> : <Volume2 size={17} className="text-zinc-400" />}</button>}
               {!inside && voice && !talking && !busy && (report || failed) && canSpeak() && <button type="button" role="menuitem" onClick={() => { setMenu(false); say(story()); }} className={ITEM}><span>Прослушать отчёт</span><Volume2 size={17} className="text-zinc-400" /></button>}
               <div className="my-1 h-px bg-black/[0.08]" />
+              {!order && <button type="button" role="menuitem" onClick={() => { setMenu(false); if (chats || offers || history) showTalk(); callHim('Дай отчёт', false, true); }} className={ITEM}><span>Отчёт по направлениям</span><LayoutGrid size={16} className="text-zinc-400" /></button>}
               <button type="button" role="menuitem" onClick={() => { setMenu(false); showHistory(); }} className={ITEM}><span>История чатов</span><History size={17} className="text-zinc-400" /></button>
               <button type="button" role="menuitem" disabled={busy} onClick={() => { setMenu(false); recheck(); }} className={ITEM}><span>Проверить ещё раз</span><RefreshCw size={16} className={`text-zinc-400 ${busy ? 'animate-spin' : ''}`} /></button>
               <button type="button" role="menuitem" aria-label={wide ? 'Обычный размер' : 'На весь экран'} onClick={() => { setMenu(false); setPane('board'); setWide(w => !w); }} className={ITEM}><span>{wide ? 'Обычный размер' : 'На весь экран'}</span>{wide ? <Minimize2 size={16} className="text-zinc-400" /> : <Maximize2 size={16} className="text-zinc-400" />}</button>
@@ -730,12 +772,22 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
             <div className="flex shrink-0 gap-1.5 px-3 pt-2 lg:hidden">{(['board', 'chat'] as const).map(p => <button key={p} type="button" onClick={() => setPane(p)} aria-pressed={pane === p} className={`h-8 flex-1 rounded-full text-[13px] font-medium ${pane === p ? 'bg-accent-600 text-white' : 'bg-zinc-100 text-zinc-600'}`}>{p === 'board' ? 'Расчёты' : 'Чат'}</button>)}</div>
           )}
           {chats ? <DogChats key={String(memory)} memory={memory} voice={{ talking, onHush: hush, onBusy: setTalkBusy, onSay: (t, done) => { if (voice) say(aloud(t, true), false, done); else done?.(); } }} owner={owner} onPick={o => { orderChat(o); onGo({ section: 'order', focus: o.id, confirmed: o.confirmed }); }} /> : offers ? <DogOffers owner={owner} /> : history ? <DogHistory owner={owner} onPick={showTalk} /> : (
-          <div className={wide ? 'flex min-h-0 flex-1' : 'contents'}>
+          <>
+          {onDesk && <div role="tablist" aria-label="Чаты отчёта" className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 pt-1 lg:hidden">{[-1, 0, 1, 2, 3].map(i => <button key={i} type="button" role="tab" aria-selected={corner === i} onClick={() => setCorner(i)} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${corner === i ? 'bg-accent-600 text-white' : reading === `desk:${i}` ? 'bg-accent-50 text-accent-600' : 'bg-[#f5f5f7] text-zinc-700'}`}>{i < 0 ? 'Джорджик' : DESK[i].name}{i >= 0 && deskCount(onDesk.talks[i]) && <span className="ml-1.5 opacity-60">{deskCount(onDesk.talks[i])}</span>}</button>)}</div>}
+          <div className={onDesk ? 'flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-3 lg:px-3 lg:pb-3' : wide ? 'flex min-h-0 flex-1' : 'contents'}>
           {wide && order && <div className={`min-w-0 flex-1 overflow-auto lg:block ${pane === 'board' ? '' : 'hidden'}`}><OrderBoard key={order.id} id={order.id} owner={owner} tick={`${talkBusy}|${called.n}`} onAsk={t => { setPane('chat'); hush(); callHim(t, false, true); }} /></div>}
-          <div className={!wide ? 'contents' : order ? `min-h-0 w-full flex-col border-zinc-100 lg:flex lg:w-[420px] lg:shrink-0 lg:border-l ${pane === 'chat' ? 'flex' : 'hidden'}` : 'mx-auto flex min-h-0 w-full max-w-[900px] flex-col'}>
-          <DogTalk wide={wide} held={held} others={others.length} onOffers={showOffers} onWide={on => { setPane('board'); setFolded(false); setWide(on); }} folded={folded} onChats={showChats} story={story1} talk={talk.talk} chatty={chatty} onNewTalk={() => showTalk()} onHistory={showHistory} key={order?.id ?? `all${talk.n}`} order={order} review={review} onReviewed={markTold} onReview={rest => startReview(false, rest)} onRest={rest} onClose={() => close()} onChat={() => { const o = openOrder(); if (o) orderChat(o); return !!o; }} owner={owner} onGo={onGo} onShow={onShow} onTalk={spoken => { setBrief(true); if (spoken) setByVoice(true); }} talking={talking} onBusy={setTalkBusy} onHush={hush} called={called} onSay={(t, done, whole) => { if (voice) say(aloud(t, whole), false, done); else done?.(); }} onRead={t => say(aloud(t))} onOpen={t => { close(); onOpen(t); }} />
+          <div className={onDesk ? `min-h-0 flex-1 flex-col lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex ${corner < 0 ? 'flex' : 'hidden'}` : !wide ? 'contents' : order ? `min-h-0 w-full flex-col border-zinc-100 lg:flex lg:w-[420px] lg:shrink-0 lg:border-l ${pane === 'chat' ? 'flex' : 'hidden'}` : 'mx-auto flex min-h-0 w-full max-w-[900px] flex-col'}>
+          {onDesk && <div className="hidden shrink-0 justify-center pb-2 pt-4 lg:flex"><DogFace mood={mood} state={doing} pet={pet} className="h-44 w-40" /></div>}
+          <DogTalk key={order?.id ?? `all${talk.n}`} desk={onDesk ? -1 : undefined} onDesk={askDesk} wide={wide} held={held} others={others.length} onOffers={showOffers} onWide={on => { setPane('board'); setFolded(false); setWide(on); }} folded={folded} onChats={showChats} story={story1} talk={talk.talk} chatty={chatty} onNewTalk={() => showTalk()} onHistory={showHistory} order={order} review={review} onReviewed={markTold} onReview={rest => startReview(false, rest)} onRest={rest} onClose={() => close()} onChat={() => { const o = openOrder(); if (o) orderChat(o); return !!o; }} owner={owner} onGo={goFrom} onShow={showFrom} onTalk={spoken => { setCorner(-1); setBrief(true); if (spoken) setByVoice(true); }} talking={talking && (!onDesk || speaker.current < 0)} onBusy={setTalkBusy} onHush={hush} called={called} onSay={(t, done, whole) => { speaker.current = -1; if (voice) say(aloud(t, whole), false, done); else done?.(); }} onRead={t => { speaker.current = -1; say(aloud(t)); }} onOpen={t => { close(); onOpen(t); }} />
           </div>
+          {onDesk && DESK.map((d, i) => (
+            <section key={`${onDesk.n}:${i}`} aria-label={`Чат: ${d.name}`} onPointerDown={() => setCorner(i)} className={`min-h-0 flex-1 flex-col overflow-hidden lg:flex lg:rounded-[20px] lg:border lg:transition-shadow ${d.place} ${corner === i ? 'flex' : 'hidden'} ${corner === i || reading === `desk:${i}` ? 'lg:border-accent-500 lg:ring-1 lg:ring-accent-500' : 'lg:border-black/[0.08]'}`}>
+              <h3 className="hidden shrink-0 items-baseline px-4 pt-3 text-[13px] font-medium text-zinc-500 lg:flex">{d.name}</h3>
+              <DogTalk desk={i} hint={d.ask} onDesk={askDesk} wide held={null} others={0} onOffers={showOffers} onWide={on => { if (!on) leaveDesk(); }} folded={folded} onChats={showChats} story={NO_STORY} talk={onDesk.talks[i]} chatty={false} onNewTalk={() => showTalk()} onHistory={showHistory} order={null} review={NO_REVIEW} onReviewed={markTold} onReview={r => startReview(false, r)} onRest={rest} onClose={() => close()} onChat={() => { const o = openOrder(); if (o) orderChat(o); return !!o; }} owner={owner} onGo={goFrom} onShow={showFrom} onTalk={spoken => { setCorner(i); if (spoken) setByVoice(true); }} talking={talking && speaker.current === i} onBusy={setTalkBusy} onHush={hush} called={NO_CALL} onSay={(t, done, whole) => { speaker.current = i; if (voice) say(aloud(t, whole), false, done); else done?.(); }} onRead={t => { speaker.current = i; say(aloud(t)); }} onOpen={t => { close(); onOpen(t); }} />
+            </section>
+          ))}
           </div>
+          </>
           )}
           </div>
         </div>

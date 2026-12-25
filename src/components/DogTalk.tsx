@@ -43,7 +43,15 @@ const EVERY = /^(?:(?:да|сделай|давай|подтверждаю|под
 const STOP = /^(?:джордж\S*[\s,]+)?(?:(?:стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи)(?![а-яё])[\s,.!]*)+/i;
 const BYE = /^(?:вс[её][\s,]+)?(?:спасибо|пока|до свидания|свободен)(?:[\s,.!]+(?:спасибо|пока|джордж\S*|вс[её]))*[\s.!]*$/i;
 
+let openMic: (() => void) | null = null; // several chats on the screen, one microphone
+
 interface Props {
+  /** the report is on the whole screen: -1 = the talk in the middle, 0…3 = the chat of this part */
+  desk?: number;
+  /** what to write in the empty field, for a chat of a part */
+  hint?: string;
+  /** the report or a part of it was asked for; null = something else */
+  onDesk: (task: string, from: number) => Promise<{ text: string; say: (done?: () => void) => void }> | null;
   owner: string;
   /** say aloud, then call done (at once when the voice is off) */
   onSay: (text: string, done?: () => void, /** every row, not only the first five */ whole?: boolean) => void;
@@ -232,7 +240,7 @@ export default function DogTalk(props: Props) {
     setItem(i);
     const n = total.current - queue.current.length, t = `${before ? `${before}.\n` : ''}${n === 1 ? `${review.rest ? 'Не срочного' : 'Важного'}: ${total.current}.\n` : ''}${tell(i)}\nЧто делаем?`;
     setLines(l => [...l, { role: 'assistant', text: t }]);
-    if (i.target && matchMedia('(min-width: 640px)').matches) onShow(i.target); // a phone shows only the talk
+    if (i.target && props.desk === undefined && matchMedia('(min-width: 640px)').matches) onShow(i.target); // a phone shows only the talk
     answer(t, spoken);
   }
   function readRest(spoken: boolean) {
@@ -253,7 +261,7 @@ export default function DogTalk(props: Props) {
     alive.current = true;
     const quiet = () => { if (document.visibilityState === 'hidden') drop(); };
     document.addEventListener('visibilitychange', quiet);
-    return () => { alive.current = false; mic.current?.abort(); mic.current = null; document.removeEventListener('visibilitychange', quiet); };
+    return () => { alive.current = false; mic.current?.abort(); mic.current = null; if (openMic === mine.current) openMic = null; document.removeEventListener('visibilitychange', quiet); };
   }, []);
   useEffect(() => { // The question goes to the top, so a long answer is read from its beginning.
     if (lines.length) (end.current?.parentElement?.querySelector('[data-last]') ?? end.current)?.scrollIntoView({ block: lines.some(l => l.role === 'user' || l.story) ? 'start' : 'nearest' }); }, [lines, busy, props.folded]);
@@ -283,24 +291,28 @@ export default function DogTalk(props: Props) {
   }, [called.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { now.current.onBusy(listening ? 'listen' : busy ? 'think' : ''); }, [listening, busy]);
-  useEffect(() => { if (props.held !== null) dropNow.current(); }, [props.held !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (props.held !== null) { dropNow.current(); openMic?.(); } }, [props.held !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function drop() { mic.current?.abort(); mic.current = null; setListening(false); }
+  const mine = useRef(() => dropNow.current());
+  function drop() { mic.current?.abort(); mic.current = null; if (openMic === mine.current) openMic = null; setListening(false); }
   const answer = (t: string, spoken: boolean) => onSay(t, spoken ? () => listen(true) : undefined);
 
   /** auto: he listens by himself after his answer; silence then just ends the talk. */
   function listen(auto = false) {
     if (!canHear || !alive.current || now.current.held !== null || mic.current || working.current || document.visibilityState === 'hidden') return;
+    if (openMic && openMic !== mine.current) { openMic(); setTimeout(() => listen(auto), 250); return; }
     if (onHush()) { setTimeout(() => listen(auto), 250); return; }
     setNote('');
     try {
       mic.current = hearOnce(setText, (heard, error) => {
         mic.current = null;
+        if (openMic === mine.current) openMic = null;
         setListening(false);
         if (heard) { void send(heard, true); return; }
         if (error === 'aborted' || (auto && (error === 'no-speech' || !error))) return;
         setNote(error === 'not-allowed' || error === 'service-not-allowed' ? 'Нет доступа к микрофону. Нажмите микрофон на клавиатуре' : !error || error === 'no-speech' ? 'Не расслышал. Скажите ещё раз' : 'Диктовка здесь не работает. Нажмите микрофон на клавиатуре');
       });
+      openMic = mine.current;
       setListening(true);
     } catch { mic.current = null; setNote('Диктовка здесь не работает. Нажмите микрофон на клавиатуре'); }
   }
@@ -329,6 +341,20 @@ export default function DogTalk(props: Props) {
     setText(''); setNote(''); setFiles([]);
     onTalk(spoken);
     const reply = (t: string) => { setLines(l => [...l, { role: 'assistant', text: t }]); keep(all.current.length - 1); };
+    const desk = !order && !sent.length ? now.current.onDesk(task, props.desk ?? -1) : null;
+    if (desk) {
+      endReview();
+      working.current = true; setBusy(true);
+      let told: Awaited<typeof desk> | null = null;
+      try { told = await desk; } catch (e) { if (alive.current) setNote((e as Error).message); }
+      working.current = false; setBusy(false);
+      const stop = cut.current as { text: string } | null; cut.current = null;
+      if (!told || !alive.current) return;
+      reply(told.text);
+      if (stop) { if (stop.text) void send(stop.text, true); else setTimeout(() => listen(true), 250); return; }
+      told.say(spoken ? () => listen(true) : undefined);
+      return;
+    }
     const choice = waiting.length > 1 && /выберите|на какой|какой (?:из|нужен|заказ|запрос)/i.test(all.current[lastLine].text);
     const nth = waiting.length > 1 && !sent.length && task.split(/\s+/).length <= 3 ? ORDINAL.find(([r]) => r.test(task))?.[1] : undefined;
     if (!sent.length && nth !== undefined && nth < waiting.length) { await doCards(lastLine, [waiting[nth]], spoken); return; }
@@ -388,7 +414,7 @@ export default function DogTalk(props: Props) {
         if (onShow(targetOf(r.actions[0])!)) setLines(l => l.map((x, i) => (i === l.length - 1 ? { ...x, cards: [] } : x)));
       } else {
         const place = r.actions.map(placeOf).find(Boolean);
-        if (place && !(place.section === 'order' && openOrder()?.id === place.focus)) onGo(place);
+        if (place && props.desk === undefined && !(place.section === 'order' && openOrder()?.id === place.focus)) onGo(place);
       }
       }
     } catch (e) {
@@ -591,8 +617,8 @@ export default function DogTalk(props: Props) {
         <input ref={picker} type="file" multiple accept={FILE_TYPES} className="hidden" aria-label="Файлы для Джорджика" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; void attach(l); }} />
         <button type="button" onClick={() => picker.current?.click()} disabled={busy || reading} title="Фото или файл" aria-label="Фото или файл" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-zinc-600 transition active:scale-95 hover:bg-black/[0.08] disabled:opacity-50"><Plus size={19} /></button>
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-black/[0.12] bg-white pr-1 transition-colors focus-within:border-black/[0.22]">
-        <input value={props.held ?? text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label="Задание для Джорджика"
-          placeholder={listening || props.held !== null ? 'Слушаю…' : 'Спросите Джорджика'} className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
+        <input value={props.held ?? text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); else openMic?.(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label={props.hint ?? 'Задание для Джорджика'}
+          placeholder={listening || props.held !== null ? 'Слушаю…' : props.hint ?? 'Спросите Джорджика'} className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
         {canHear && (listening || props.talking || !filled) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
           className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition active:scale-95 disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
         {(filled || !canHear) && !listening && <button type="submit" disabled={busy || reading || !filled} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}

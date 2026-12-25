@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 import { inspect, type WatchData } from './watchdog';
 import { loadWatchData } from './watchdata';
 import { asksForReport, findClient, findOpen, think, type FoundProduct } from './dogBrain';
-import { mayBeTable, paidAnswer, partAsked, salesTable, type Advised } from './dayStory';
+import { currentStory, mayBeTable, paidAnswer, partAsked, salesTable, type Advised } from './dayStory';
 import { monthAsked } from './monthStory';
 import { fullMonth, loadMonth } from './monthFull';
 import { weekAnswer } from './weekStory';
@@ -50,6 +50,14 @@ async function findProducts(article: string): Promise<FoundProduct[]> {
 async function tipsNow(): Promise<Advised[]> {
   const { data } = await supabase.from('dog_reports').select('day, ai').gte('day', new Date(Date.now() - 20 * 36e5).toISOString().slice(0, 10)).order('day', { ascending: false }).limit(1);
   return ((data?.[0] as { ai?: { advice?: Advised[] } | null } | undefined)?.ai?.advice ?? []);
+}
+
+/** «Дай отчёт»: the four parts, each for a chat of its own. */
+export async function deskNow(owner: string): Promise<string[]> {
+  try {
+    const [data, tips] = await Promise.all([rows(owner), tipsNow()]);
+    return currentStory(data, inspect(data).filter(speaksHere()), new Date(), tips).parts;
+  } catch { throw new Error('Не удалось прочитать данные. Проверьте интернет'); }
 }
 
 export async function askLocal(text: string, history: ChatLine[], owner: string): Promise<DogReply> {
