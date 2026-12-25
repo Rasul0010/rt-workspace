@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
-import { askDog, describe, doesItself, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
+import { askDog, wakeDog, describe, doesItself, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
 import { FILE_TYPES, MAX_PARTS, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
 import { firstSentence } from '../lib/dogStream';
 import { pressButton, scrollPage, type Move } from '../lib/dogNav';
@@ -12,7 +12,7 @@ import { canHear, hearOnce, onlyListen } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
 import DogLetter from './DogLetter';
-import { letterFor, ownWords, saysWhatsApp, tellsClient, wantsLetter, type Letter } from '../lib/dogLetter';
+import { letterFor, opensWith, ownWords, saysWhatsApp, tellsClient, wantsLetter, type Letter } from '../lib/dogLetter';
 import { findClient } from '../lib/dogBrain';
 import { forgetRows, watchRows } from '../lib/dogLocal';
 import { lastUndo, undo, UNDO, withUndo } from '../lib/dogUndo';
@@ -394,7 +394,7 @@ export default function DogTalk(props: Props) {
       const r = await askDog(task, history, owner, { files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
       if (!alive.current) return;
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
-      if (!cut.current && doesItself(task, r, sent.length)) {
+      if (!cut.current && !r.letter && doesItself(task, r, sent.length)) {
         const base = r.reply.replace(/\s*[^.!?\n]*\?\s*$/, '').trim();
         setLines(l => [...l, { role: 'assistant', text: base || 'Записываю.', cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
         const li = all.current.length - 1, done: string[] = [];
@@ -405,7 +405,7 @@ export default function DogTalk(props: Props) {
         if (!alive.current) return;
         if (itemNow.current && !cut.current && all.current[li].cards?.every(c => c.state === 'done')) { working.current = false; setBusy(false); setPartial(''); next(spoken, told); return; }
       } else {
-      setLines(l => [...l, { role: 'assistant', text: r.actions.some(a => EDITS.includes(a.type) && !canEdit(a.id)) ? `${r.reply}\n${PRESS_EDIT}` : r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
+      setLines(l => [...l, { ...(r.letter ? { letter: { kind: 'free' as const, text: r.letter.text, client: r.letter.to } } : {}), role: 'assistant', text: r.actions.some(a => EDITS.includes(a.type) && !canEdit(a.id)) ? `${r.reply}\n${PRESS_EDIT}` : r.reply, cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
       keep(all.current.length - 1);
       said = r.reply;
       if (r.actions.some(a => EDITS.includes(a.type) && !canEdit(a.id))) said += `\n${PRESS_EDIT}`;
@@ -473,6 +473,7 @@ export default function DogTalk(props: Props) {
     setLines(l => [...l, { role: 'assistant', text: t, letter: { ...letter, client } }]); keep(all.current.length - 1); answer(t, spoken);
   }
   /** «Напиши хеликс про оплату»: written here from the rows; false = something else was asked. */
+  useEffect(() => wakeDog(), []);
   const waAsk = useRef(''); // «напиши в ватсап» without a client: waits for the code
   async function writeLetter(said: string, spoken: boolean): Promise<boolean> {
     const asked = waAsk.current; waAsk.current = '';
@@ -485,11 +486,12 @@ export default function DogTalk(props: Props) {
     try {
       const d = await watchRows(owner), codes = d.clients.map(c => c.code), hit = findClient(task.toLowerCase(), codes);
       if (asked && task !== said && !hit) return false; // something else was said instead of the code
+      if (!hit && (/поставщик/i.test(task) || (wa && opensWith(task) && ownWords(task, task)))) return false; // to a supplier or somebody else: the AI knows them
       const who = hit?.code ?? order?.client ?? about?.client ?? '';
       if (!alive.current) return false;
       if (wa && !who) {
         waAsk.current = task;
-        const t = 'Кому написать в WhatsApp? Назовите код клиента. Я подготовлю сообщение, а отправите вы сами. Переписку в WhatsApp я не читаю.';
+        const t = 'Кому написать в WhatsApp? Назовите клиента, поставщика или имя. Я подготовлю сообщение, а отправите вы сами. Переписку в WhatsApp я не читаю.';
         setLines(x => [...x, { role: 'assistant', text: t }]); keep(all.current.length - 1); answer(t, spoken);
         return true;
       }

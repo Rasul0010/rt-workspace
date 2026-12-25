@@ -50,6 +50,7 @@ export const wantsLetter = (t: string) => WANTS.test(t) && !/поставщик|
 const WA = /(?:^|[^а-яёa-z])((?:в|во|на|по|через)\s+)?(whats?\s?app?|wats?app?|(?:в[ао]|уо|уа)т?[сц]\s?[аэ]пп?[а-яё]{0,2})(?![а-яёa-z])/i;
 export const saysWhatsApp = (t: string) => WA.test(t);
 const VERB = /^(?:(?:джордж\S*|ну|а|давай|пожалуйста|можешь|хочу|надо|нужно)[\s,]+)*(?:напиши|написать|отправь|отправить|пошли|послать|скинь|скинуть|сообщи|сообщить|передай|передать|открой|открыть|зайди|зайти)(?:те)?(?![а-яё])/i;
+export const opensWith = (t: string) => VERB.test(t);
 /** «Напиши TJ-10, что груз приехал»: the words themselves go to the client. rest: the task without the client. '' when nothing was said. */
 export function ownWords(task: string, rest: string): string {
   const said = task.match(/(?:[\s,]что(?:бы)?\s+|:\s*)(.+)$/is)?.[1] ?? rest.replace(WA, ' ').replace(VERB, ' ').replace(/^[\s,.]*(?:(?:клиент[а-яё]*|сообщени[а-яё]*|письм[а-яё]*|ему|ей|им|чат|с|к|в|от меня|пожалуйста)(?![а-яё])[\s,.]*)+/i, '');

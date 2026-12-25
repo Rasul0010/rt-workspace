@@ -39,7 +39,7 @@ export interface DogAction {
 export interface DogLine { article: string; brand: string; description: string; quantity: number; supplier: string; buy: number; sale: number }
 /** Section of the site to show, and what to show in it. */
 export type Place = { section: 'products' | 'requests' | 'clients' | 'suppliers' | 'orders' | 'accountant' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
-export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move; /** what the AI took for it, USD */ cost?: number; /** he looked on the web */ web?: boolean }
+export interface DogReply { /** ready message to anyone: a client, a supplier, a friend */ letter?: { to: string; text: string }; reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move; /** what the AI took for it, USD */ cost?: number; /** he looked on the web */ web?: boolean }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
 const PRICE = { AED: 'price_aed', USD: 'price_usd', TJS: 'price_tjs' } as const;
@@ -50,6 +50,13 @@ const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
 
 let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 /** The AI answers; without it Джорджик answers with his own head (dogBrain). */
+let warmed = 0;
+/** The chat was opened: wakes the server, so the first answer comes sooner. Nothing goes to the AI. */
+export function wakeDog() {
+  if (Date.now() - warmed < 60000) return;
+  warmed = Date.now();
+  void supabase.functions.invoke('dog', { body: { action: 'warm' } }).catch(() => undefined);
+}
 export async function askDog(text: string, talk: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
   const history = talk.map(h => ({ ...h, text: withoutProfit(h.text) })); // the profit never goes to the AI
   const files = about.files ?? [], web = !files.length && wantsWeb(text);

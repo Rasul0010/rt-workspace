@@ -27,6 +27,7 @@ const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Max-Age': '7200', // the browser does not ask for leave before every question
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
@@ -135,6 +136,7 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const body = await req.json().catch(() => ({}));
+    if (body.action === 'warm') return json({ ok: true }); // the chat was opened: the server is awake before the first question
     if (body.action === 'watch') {
       return json({ skipped: 'off' }); // no reminders by himself; an old job may still call
     }
