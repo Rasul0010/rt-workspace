@@ -1,5 +1,9 @@
 // For which cars a supplier has parts. Kept among his kinds as «cars:japanese», so the base needs no new column. Pure.
 
+/** What parts he sells: of the car maker or of other makers. */
+export const PARTS: { id: string; label: string }[] = [{ id: 'genuine', label: 'Genuine' }, { id: 'aftermarket', label: 'Aftermarket' }];
+export const partsOf = (kinds: string[]) => PARTS.filter(p => kinds.includes(p.id)).map(p => p.label);
+
 export interface Cars { id: string; label: string; /** found by the search too */ makes: string; /** a part of the European ones */ europe?: boolean }
 export const CARS: Cars[] = [
   { id: 'cars:japanese', label: 'Японские', makes: 'Toyota, Lexus, Nissan, Infiniti, Honda, Acura, Mazda, Mitsubishi, Subaru, Suzuki, Isuzu, Daihatsu, Hino' },

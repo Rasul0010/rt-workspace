@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { BadgeCheck, Check, ChevronRight, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
-import { CARS, allCars, carWords, carsOf, flipCar, hasCars, setAllCars } from '../lib/carMakes';
+import { CARS, PARTS, partsOf, allCars, carWords, carsOf, flipCar, hasCars, setAllCars } from '../lib/carMakes';
 import { plural } from '../lib/watchdog';
 import { takeFocus } from '../lib/focus';
 import { GROUP, GROUP_TITLE } from '../lib/sheet';
@@ -14,6 +14,8 @@ import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalle
 const Mark = ({ size = 17 }: { size?: number }) => <BadgeCheck size={size} role="img" aria-label="Проверенный" className="ml-1 inline shrink-0 fill-accent-600 text-white" />;
 const NO_PLACE = 'no-place';
 const kindsOf = (s: Supplier) => KINDS.filter(k => s.kinds.includes(k.id)).map(k => k.label).join(', ');
+/** Under the place in the list. */
+const tagsOf = (s: Supplier) => [...partsOf(s.kinds), kindsOf(s)].filter(Boolean).join(', ');
 const chip = (on: boolean) => `h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900 hover:bg-white/70'}`;
 const Face = ({ name, size = 'sm' }: { name: string; size?: 'sm' | 'lg' }) => { const w = name.trim().split(/[\s.,-]+/).filter(Boolean); return <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#a5abb8] to-[#858b99] font-semibold text-white ${size === 'lg' ? 'h-[84px] w-[84px] text-[34px]' : 'h-11 w-11 text-[16px]'}`}>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase() || '+'}</span>; };
 
@@ -39,7 +41,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
     return () => { on = false; clearTimeout(again); };
   }, [owner]);
   const s = q.trim().toLowerCase();
-  const shown = useMemo(() => (list ?? []).filter(x => (!s || [x.company, x.nick, x.address, x.service, x.note, carWords(x.kinds), ...x.brands, ...x.places, ...x.sellers.flatMap(p => [p.name, p.phone, p.email])].join(' ').toLowerCase().includes(s))
+  const shown = useMemo(() => (list ?? []).filter(x => (!s || [x.company, x.nick, x.address, x.service, x.note, carWords(x.kinds), ...partsOf(x.kinds), ...x.brands, ...x.places, ...x.sellers.flatMap(p => [p.name, p.phone, p.email])].join(' ').toLowerCase().includes(s))
     && (!brandOnly || x.brands.some(b => sameName(b, brandOnly)))
     && (!carOnly || hasCars(x.kinds, carOnly))
     && only.every(o => (o === NO_PLACE && !x.places.length) || x.places.includes(o) || x.kinds.includes(o))), [list, s, only, brandOnly, carOnly]);
@@ -64,7 +66,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
       <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
         {brands.length > 0 && <select value={brands.some(b => sameName(b.name, brandOnly)) ? brandOnly : ''} onChange={e => setBrandOnly(e.target.value)} aria-label="Бренд" className={`h-9 max-w-[190px] shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[14px] font-medium outline-none ${brandOnly ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`}><option value="">Все бренды</option>{brands.map(b => <option key={b.name} value={b.name}>{b.name} ({b.n})</option>)}</select>}
         <select value={carOnly} onChange={e => setCarOnly(e.target.value)} aria-label="Автомобили" className={`h-9 max-w-[190px] shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[14px] font-medium outline-none ${carOnly ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`}><option value="">Все автомобили</option>{CARS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
-        {[{ id: TRUSTED, label: 'Проверенные' }, ...PLACES.map(p => ({ id: p, label: p })), ...((list ?? []).some(x => !x.places.length) || only.includes(NO_PLACE) ? [{ id: NO_PLACE, label: 'Без места' }] : []), ...KINDS].map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={chip(only.includes(o.id))}>{o.label}</button>)}
+        {[{ id: TRUSTED, label: 'Проверенные' }, ...PLACES.map(p => ({ id: p, label: p })), ...((list ?? []).some(x => !x.places.length) || only.includes(NO_PLACE) ? [{ id: NO_PLACE, label: 'Без места' }] : []), ...PARTS, ...KINDS].map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={chip(only.includes(o.id))}>{o.label}</button>)}
       </div>
 
       {error ? <p className="py-16 text-center text-sm text-zinc-500">{error}</p> : !list ? (
@@ -75,9 +77,9 @@ export default function SuppliersPage({ owner }: { owner: string }) {
             <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="group relative flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-black/[0.05] hover:bg-black/[0.02]">
               <Face name={x.company} />
               <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)]">
-                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{sub && <span className="block truncate text-[14px] text-zinc-500 lg:hidden">{sub}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{x.places.join(', ') || 'Место не указано'}</span>{x.nick && <span className="hidden truncate text-[14px] text-zinc-500 lg:block">{x.nick}</span>}</span>
+                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{sub && <span className="block truncate text-[14px] text-zinc-500 lg:hidden">{sub}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', ') || 'Место не указано', ...partsOf(x.kinds)].join(' · ')}</span>{x.nick && <span className="hidden truncate text-[14px] text-zinc-500 lg:block">{x.nick}</span>}</span>
                 <span className="hidden min-w-0 lg:block">{s0 && <><span className="block truncate text-[15px] text-zinc-900">{s0.name || s0.phone || s0.email}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</span>{s0.name && (s0.phone || s0.email) && <span className="block truncate text-[13px] text-zinc-500">{s0.phone || s0.email}</span>}</>}</span>
-                <span className="hidden min-w-0 lg:block"><span className="block truncate text-[15px] text-zinc-900">{x.places.join(', ') || <span className="text-zinc-400">Место не указано</span>}</span>{kindsOf(x) && <span className="block truncate text-[13px] text-zinc-500">{kindsOf(x)}</span>}</span>
+                <span className="hidden min-w-0 lg:block"><span className="block truncate text-[15px] text-zinc-900">{x.places.join(', ') || <span className="text-zinc-400">Место не указано</span>}</span>{tagsOf(x) && <span className="block truncate text-[13px] text-zinc-500">{tagsOf(x)}</span>}</span>
                 <span className="hidden min-w-0 truncate text-[15px] text-zinc-500 lg:block" title={x.brands.join(', ')}>{x.brands.join(', ')}</span>
               </span>
               <ChevronRight size={17} className="shrink-0 text-zinc-300" />
@@ -190,6 +192,7 @@ function Card({ owner, supplier, fresh, onClose, onChanged, onDeleted }: { owner
           </div>
         ))}</Group>}
         <Group title="Где находится"><div role="group" aria-label="Где находится" className="flex gap-2 p-3">{PLACES.map(p => { const on = supplier.places.includes(p); return <button key={p} type="button" aria-pressed={on} disabled={marking} onClick={() => void change({ places: on ? supplier.places.filter(x => x !== p) : [...supplier.places, p] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p}</button>; })}</div>{supplier.address && row('Адрес', supplier.address)}</Group>
+        <Group title="Запчасти"><div role="group" aria-label="Запчасти" className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={supplier.kinds.includes(p.id)} disabled={marking} onClick={() => void change({ kinds: supplier.kinds.includes(p.id) ? supplier.kinds.filter(k => k !== p.id) : [...supplier.kinds, p.id] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${supplier.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
         {supplier.brands.length > 0 && <Group title="Бренды"><div className="flex flex-wrap gap-1.5 p-3.5">{supplier.brands.map(b => <span key={b} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{b}</span>)}</div></Group>}
         {carsOf(supplier.kinds).length > 0 && <Group title="Автомобили"><div className="flex flex-wrap gap-1.5 p-3.5">{(allCars(supplier.kinds) ? [{ id: 'all', label: 'Все марки', makes: '' }] : carsOf(supplier.kinds)).map(c => <span key={c.id} title={c.makes} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{c.label}</span>)}</div></Group>}
         {about && <Group>{kinds && row('Тип', kinds)}{supplier.service && row('Сервис', supplier.service)}{supplier.note && row('Заметка', supplier.note)}</Group>}
@@ -241,6 +244,7 @@ function Edit({ owner, supplier, onDone, onDeleted }: { owner: string; supplier:
           </div>
         </section>
         <Group title="Где находится"><div className="flex gap-2 p-3">{PLACES.map(p => <button key={p} type="button" aria-pressed={v.places.includes(p)} onClick={() => set({ places: flip(v.places, p) })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${v.places.includes(p) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p}</button>)}</div><Field label="Адрес"><input value={v.address} onChange={e => set({ address: e.target.value })} placeholder="Улица, склад" aria-label="Адрес" className={BARE} /></Field></Group>
+        <Group title="Запчасти"><div className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={v.kinds.includes(p.id)} onClick={() => set({ kinds: flip(v.kinds, p.id) })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${v.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
         <Group title="Бренды">
           {v.brands.length > 0 && <div className="flex flex-wrap gap-1.5 p-3.5">{v.brands.map(b => <span key={b} className="flex h-8 items-center gap-1 rounded-full bg-[#f2f2f7] pl-3 pr-1.5 text-[14px] font-medium text-zinc-900">{b}<button type="button" onClick={() => set({ brands: v.brands.filter(x => x !== b) })} aria-label={`Убрать бренд ${b}`} className="rounded-full p-1 text-zinc-400 hover:text-zinc-700"><X size={13} /></button></span>)}</div>}
           <div className="flex px-4"><input value={brand} onChange={e => { const t = e.target.value; setAsk(''); if (/[,;]/.test(t)) { set({ brands: withBrand(t) }); setBrand(''); } else setBrand(t); }} onKeyDown={e => { if (e.key === 'Enter' && brand.trim()) { e.preventDefault(); set({ brands: withBrand(brand) }); setBrand(''); } }} placeholder="Добавить бренд" aria-label="Добавить бренд" className={BARE} /></div>
