@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { CARS } from './carMakes';
 
 // Section «Поставщики»: the companies we buy from, with their sellers, places, brands and service.
 
@@ -75,7 +76,7 @@ export async function keepSupplier(owner: string, d: SupplierDraft): Promise<{ s
   }
   const all: SupplierEdit = {
     company: old?.company ?? d.company, nick: old?.nick || (d.nick ?? '').trim().slice(0, 60), sellers, places: join(old?.places ?? [], d.places.filter(p => PLACES.includes(p))), address: old?.address || d.address, brands: join(old?.brands ?? [], d.brands),
-    kinds: join(old?.kinds ?? [], d.kinds.filter(k => KINDS.some(x => x.id === k))), service: old?.service || d.service, note: old?.note || (d.note ?? ''),
+    kinds: join(old?.kinds ?? [], d.kinds.filter(k => [...KINDS, ...CARS].some(x => x.id === k))), service: old?.service || d.service, note: old?.note || (d.note ?? ''),
   };
   if (old) return { supplier: await saveSupplier(owner, old.id, all), added: false };
   const { data, error } = await supabase.from('suppliers').insert([{ ...all, owner, company: all.company.trim(), address: all.address.trim(), service: all.service.trim(), note: all.note.trim() }]).select(COLS).single();
