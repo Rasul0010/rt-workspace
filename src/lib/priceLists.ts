@@ -9,7 +9,7 @@ import { cents } from './orderMath';
 type Db = { from: (table: string) => any };
 export interface ListOffer { supplier: string; list: string; date: string; article: string; brand: string; description: string; price: number; currency: string; stock: number | null }
 export type Offers = Record<string, ListOffer[]>;
-interface ListRow { id: string; name: string; currency: string; created_at: string; supplier: string; nick: string }
+interface ListRow { id: string; name: string; currency: string; created_at: string; /** as in the orders: the nickname, without one the company */ supplier: string; company: string }
 interface PriceRow { id: number; list_id: string; key: string; article: string; brand: string; description: string; price: number | string; stock: number | string | null }
 
 /** The dirham is fixed to the dollar; other currencies are not compared. */
@@ -29,7 +29,7 @@ export async function readyLists(db: Db, owner: string): Promise<ListRow[]> {
   ]);
   if (lists.error || companies.error) return [];
   const names = new Map(((companies.data ?? []) as { id: string; company: string; nick: string }[]).map(c => [c.id, c]));
-  return ((lists.data ?? []) as (ListRow & { supplier_id: string })[]).flatMap(l => { const s = names.get(l.supplier_id); return s ? [{ id: l.id, name: l.name, currency: l.currency, created_at: l.created_at, supplier: s.company, nick: s.nick }] : []; });
+  return ((lists.data ?? []) as (ListRow & { supplier_id: string })[]).flatMap(l => { const s = names.get(l.supplier_id); return s ? [{ id: l.id, name: l.name, currency: l.currency, created_at: l.created_at, supplier: (s.nick ?? '').trim() || s.company, company: s.company }] : []; });
 }
 
 const COLS = 'id, list_id, key, article, brand, description, price, stock';
@@ -65,7 +65,7 @@ export async function offersFor(db: Db, owner: string, articles: string[], lists
 export interface PriceQuery { articles?: string[]; supplier?: string; brand?: string; in_stock?: boolean; limit?: number }
 /** A question to the price lists: by articles (also by the beginning of one), or what a supplier has. */
 export async function askLists(db: Db, owner: string, q: PriceQuery) {
-  const every = await readyLists(db, owner), name = (q.supplier ?? '').trim().toLowerCase(), lists = every.filter(l => !name || l.supplier.toLowerCase().includes(name) || l.nick.toLowerCase().includes(name));
+  const every = await readyLists(db, owner), name = (q.supplier ?? '').trim().toLowerCase(), lists = every.filter(l => !name || l.supplier.toLowerCase().includes(name) || l.company.toLowerCase().includes(name));
   const about = [...new Map(lists.map(l => [l.id, `${l.supplier}: «${l.name}» от ${l.created_at.slice(0, 10)}, ${l.currency}`])).values()].slice(0, 40);
   if (!lists.length) return { error: every.length ? `у поставщика «${q.supplier}» прайс-листа нет` : 'прайс-листов пока нет', suppliers: [...new Set(every.map(l => l.supplier))] };
   const brand = (q.brand ?? '').trim().toLowerCase(), fits = (o: ListOffer) => (!brand || o.brand.toLowerCase().includes(brand)) && (!q.in_stock || o.stock === null || o.stock > 0);

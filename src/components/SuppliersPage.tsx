@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronRight, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
+import { BadgeCheck, Check, ChevronRight, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
 import { plural } from '../lib/watchdog';
 import { takeFocus } from '../lib/focus';
 import { GROUP, GROUP_TITLE } from '../lib/sheet';
 import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
-import { KINDS, PLACES, addBrands, addSupplier, deleteSupplier, isCalled, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
+import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
+/** The blue mark of a trusted supplier. */
+const Mark = ({ size = 17 }: { size?: number }) => <BadgeCheck size={size} role="img" aria-label="Проверенный" className="ml-1 inline shrink-0 fill-accent-600 text-white" />;
 const kindsOf = (s: Supplier) => KINDS.filter(k => s.kinds.includes(k.id)).map(k => k.label).join(', ');
 const chip = (on: boolean) => `h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900 hover:bg-white/70'}`;
 const Face = ({ name, size = 'sm' }: { name: string; size?: 'sm' | 'lg' }) => { const w = name.trim().split(/[\s.,-]+/).filter(Boolean); return <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#a5abb8] to-[#858b99] font-semibold text-white ${size === 'lg' ? 'h-[84px] w-[84px] text-[34px]' : 'h-11 w-11 text-[16px]'}`}>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase() || '+'}</span>; };
@@ -57,7 +59,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
       </div>
       <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
         {brands.length > 0 && <select value={brands.some(b => sameName(b.name, brandOnly)) ? brandOnly : ''} onChange={e => setBrandOnly(e.target.value)} aria-label="Бренд" className={`h-9 max-w-[190px] shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[14px] font-medium outline-none ${brandOnly ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`}><option value="">Все бренды</option>{brands.map(b => <option key={b.name} value={b.name}>{b.name} ({b.n})</option>)}</select>}
-        {[...PLACES.map(p => ({ id: p, label: p })), ...KINDS].map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={chip(only.includes(o.id))}>{o.label}</button>)}
+        {[{ id: TRUSTED, label: 'Проверенные' }, ...PLACES.map(p => ({ id: p, label: p })), ...KINDS].map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={chip(only.includes(o.id))}>{o.label}</button>)}
       </div>
 
       {error ? <p className="py-16 text-center text-sm text-zinc-500">{error}</p> : !list ? (
@@ -68,7 +70,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
             <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="group relative flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-black/[0.05] hover:bg-black/[0.02]">
               <Face name={x.company} />
               <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
-                <span className="min-w-0"><span className="block truncate text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}</span>{sub && <span className="block truncate text-[14px] text-zinc-500 lg:hidden">{sub}</span>}{x.nick && <span className="hidden truncate text-[14px] text-zinc-500 lg:block">{x.nick}</span>}</span>
+                <span className="min-w-0"><span className="block truncate text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{sub && <span className="block truncate text-[14px] text-zinc-500 lg:hidden">{sub}</span>}{x.nick && <span className="hidden truncate text-[14px] text-zinc-500 lg:block">{x.nick}</span>}</span>
                 <span className="hidden min-w-0 lg:block">{s0 && <><span className="block truncate text-[15px] text-zinc-900">{s0.name || s0.phone || s0.email}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</span>{s0.name && (s0.phone || s0.email) && <span className="block truncate text-[13px] text-zinc-500">{s0.phone || s0.email}</span>}</>}</span>
                 <span className="hidden min-w-0 lg:block"><span className="block truncate text-[15px] text-zinc-900">{x.places.join(', ') || x.address}</span>{kindsOf(x) && <span className="block truncate text-[13px] text-zinc-500">{kindsOf(x)}</span>}</span>
                 <span className="hidden min-w-0 truncate text-[15px] text-zinc-500 lg:block" title={x.brands.join(', ')}>{x.brands.join(', ')}</span>
@@ -147,11 +149,18 @@ const telOf = (s: string) => `tel:${s.replace(/[^+\d]/g, '')}`;
 /** The card is read first, like a contact; «Изменить» turns it into a form. */
 function Card({ owner, supplier, fresh, onClose, onChanged, onDeleted }: { owner: string; supplier: Supplier; /** just made: the form is open at once */ fresh: boolean; onClose: () => void; onChanged: (s: Supplier) => void; onDeleted: () => void }) {
   const [editing, setEditing] = useState(fresh);
+  const [marking, setMarking] = useState(false);
   const [loading, setLoading] = useState(false); // a price list is being written
   const [error, setError] = useState('');
   if (editing) return <Edit owner={owner} supplier={supplier} onDone={s => { if (s) onChanged(s); setEditing(false); }} onDeleted={onDeleted} />;
   // Brands of a loaded price list are kept at once, so the supplier is found by them.
   const fromList = (found: string[]) => { addBrands(owner, supplier.id, found).then(s => { if (s) onChanged(s); }, e => setError((e as Error).message)); };
+  const mark = async () => {
+    const { id, updated_at, ...now } = supplier; void updated_at;
+    setMarking(true); setError('');
+    try { onChanged(await saveSupplier(owner, id, { ...now, kinds: isTrusted(supplier) ? now.kinds.filter(k => k !== TRUSTED) : [...now.kinds, TRUSTED] })); } catch (e) { setError((e as Error).message); }
+    setMarking(false);
+  };
   const close = () => { if (!loading) onClose(); };
   const phone = supplier.sellers.find(s => s.phone)?.phone, mail = supplier.sellers.find(s => /@/.test(s.email))?.email;
   const action = (name: string, Icon: typeof Phone, href?: string) => { const c = 'flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl bg-white text-[12px] font-medium'; return href ? <a href={href} className={`${c} text-accent-600 transition active:scale-[0.97]`}><Icon size={20} />{name}</a> : <span aria-disabled className={`${c} text-zinc-300`}><Icon size={20} />{name}</span>; };
@@ -163,8 +172,9 @@ function Card({ owner, supplier, fresh, onClose, onChanged, onDeleted }: { owner
       right={<button type="button" onClick={close} disabled={loading} title="Закрыть" aria-label="Закрыть" className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.06] text-zinc-600 transition active:scale-95 hover:bg-black/[0.1] disabled:opacity-40"><X size={16} /></button>}>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
         <div>
-          <div className="flex flex-col items-center text-center"><Face name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}</h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
-          <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}{action('Написать', Mail, mail && `mailto:${mail.trim()}`)}</div>
+          <div className="flex flex-col items-center text-center"><Face name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}</h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
+          <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}{action('Написать', Mail, mail && `mailto:${mail.trim()}`)}
+            <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void mark()} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition active:scale-[0.97] ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
         {supplier.sellers.length > 0 && <Group title="Продавцы">{supplier.sellers.map((s, i) => (
           <div key={i} className="px-4 py-3">

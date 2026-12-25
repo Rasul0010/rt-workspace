@@ -3,6 +3,7 @@ import { ArrowLeft, Plus, Trash2, Search, X, Check, FileSpreadsheet, FileText as
 import * as XLSX from 'xlsx-js-style';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import SupplierInput from './SupplierInput';
 import { downloadBlob } from '../lib/download';
 import { parseExpenseLabels, serializeExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, offerKey, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL, ORDER_TYPES, proformaOrderType, orderTypeLabel, type OrderType } from '../lib/expenseLabels';
 import {
@@ -1935,9 +1936,8 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
                             </td>
                             <td className={`relative px-3 py-1 ${costAlign} ${idx % 2 ? 'bg-red-100/70' : 'bg-red-50/60'}`}>
                               <div className={OFFER_LINE}>
-                                <input type="text" value={item.supplier}
-                                  onChange={e => updateItem(item._key, { supplier: e.target.value })}
-                                  placeholder="Поставщик"
+                                <SupplierInput owner={owner} value={item.supplier}
+                                  onChange={v => updateItem(item._key, { supplier: v })}
                                   className="w-full min-w-0 h-6 text-xs font-semibold text-red-600 bg-red-100/60 border border-red-100 rounded-md px-2 focus:outline-none focus:ring-1 focus:ring-red-300 placeholder-red-200" />
                                 {/* «+» right after the supplier: add another supplier's price */}
                                 <button type="button" onClick={() => setOffers(item._key, l => [...l, { supplier: '', price: 0 }])}
@@ -1948,8 +1948,8 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
                                 <div className={OFFER_BLOCK + ' -mx-3 px-3'}>
                                   {offers.map((o, oi) => (
                                     <div key={oi} className={OFFER_LINE}>
-                                      <input type="text" value={o.supplier} placeholder="Поставщик"
-                                        onChange={e => { const v = e.target.value; setOffers(item._key, l => { l[oi] = { ...l[oi], supplier: v }; return l; }); }}
+                                      <SupplierInput owner={owner} value={o.supplier} label="Другой поставщик"
+                                        onChange={v => { setOffers(item._key, l => { l[oi] = { ...l[oi], supplier: v }; return l; }); }}
                                         className="w-full min-w-0 h-6 text-xs text-gray-600 bg-white border border-gray-200 rounded-md px-2 focus:outline-none focus:ring-1 focus:ring-red-300 placeholder-gray-300" />
                                       <button type="button" onClick={() => setOffers(item._key, l => l.filter((_, j) => j !== oi))}
                                         title="Удалить вариант" className="flex-shrink-0 w-3 text-gray-300 hover:text-red-600"><X size={12} /></button>

@@ -7,9 +7,15 @@ export interface Supplier { id: string; company: string; /** what we call them o
 export type SupplierEdit = Omit<Supplier, 'id' | 'updated_at'>;
 export const PLACES = ['Dubai-Mainland', 'Jebel-Ali / Freezone'];
 export const KINDS: { id: string; label: string }[] = [{ id: 'dealer', label: 'Дилер' }, { id: 'reseller', label: 'Перепродаёт' }];
+/** Checked and trusted: kept among the kinds, shown as a blue mark at the name. */
+export const TRUSTED = 'trusted';
+export const isTrusted = (s: Pick<Supplier, 'kinds'>) => s.kinds.includes(TRUSTED);
 export const sameName = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
 /** The company under its full name or under its nickname. */
 export const isCalled = (s: Pick<Supplier, 'company' | 'nick'>, name: string) => !!name.trim() && (sameName(s.company, name) || sameName(s.nick, name));
+
+/** How the supplier is written in the orders: the nickname, without one the company. */
+export const codeOf = (s: Pick<Supplier, 'company' | 'nick'>) => s.nick.trim() || s.company.trim();
 
 const COLS = 'id, company, nick, sellers, places, address, brands, kinds, service, note, updated_at';
 const say = (e: { code?: string }) => new Error(e.code === '23505' ? 'Такая компания уже сохранена' : e.code === 'PGRST205' || e.code === '42P01' ? 'Раздел ещё не включён в базе' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');

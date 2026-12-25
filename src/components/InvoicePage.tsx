@@ -10,6 +10,7 @@ import {
 import * as XLSX from 'xlsx-js-style';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import SupplierInput from './SupplierInput';
 import { downloadBlob } from '../lib/download';
 import { setOrderGroup } from '../lib/orderGroup';
 import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
@@ -2695,8 +2696,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
               {/* «Delivered by» — who delivered (name, phone, car…). Site only: not in the proforma, invoice, PDF or Excel */}
               <div title="Видно только на сайте — в проформу и счёт не попадает">
                 <label className={invLabelCls}>Delivered by</label>
-                <input value={delivery.deliverer} disabled={locked} onChange={e => setDelivery(d => ({ ...d, deliverer: e.target.value }))}
-                  placeholder="Поставщик" className={invInputCls} />
+                <SupplierInput owner={owner} value={delivery.deliverer} disabled={locked} label="Delivered by" onChange={v => setDelivery(d => ({ ...d, deliverer: v }))} className={invInputCls} />
               </div>
               {/* «Доставлено» — saved at once (no «Сохранить» needed), locked until «Изменить» */}
               <div>
