@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileSpreadsheet, Upload, X } from 'lucide-react';
+import { PlusCircle, FileSpreadsheet, X } from 'lucide-react';
+import { ADD_ROW, GROUP, GROUP_TITLE } from '../lib/sheet';
 import { MAX_LIST, PRICE_FIELDS, currencyIn, dropList, guess, itemsOf, listsOf, saveList, type Columns, type PriceField, type PriceListHead } from '../lib/priceImport';
 
 const day = (v: string) => new Date(v).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -26,7 +27,7 @@ export default function PriceLists({ owner, supplier, onBusy, onBrands }: { owne
       if (rows.length > MAX_LIST + 25) throw new Error(`Строк больше ${many(MAX_LIST)}. Разделите файл`);
       const g = guess(rows);
       setDraft({ name: file.name, rows, head: g.head, map: g.map, currency: currencyIn(rows), brand: '' });
-    } catch (e) { setError((e as Error).message || 'Не смог прочитать файл'); }
+    } catch (e) { setError((e as Error).message || 'Не удалось прочитать файл'); }
     setNote(''); setBusy(false);
   }
   async function save() {
@@ -42,21 +43,22 @@ export default function PriceLists({ owner, supplier, onBusy, onBrands }: { owne
   const pill = 'h-8 rounded-full px-3.5 text-[13px] font-medium';
   return (
     <div>
-      <span className="mb-1 block text-[12.5px] text-zinc-500">Прайс-листы и наличие</span>
+      <h3 className={GROUP_TITLE}>Прайс-листы и наличие</h3>
+      <div className={GROUP}>
       {(lists ?? []).map(l => (
-        <div key={l.id} className="flex items-center gap-2.5 border-b border-zinc-100 py-2 last:border-b-0">
-          <FileSpreadsheet size={16} className="shrink-0 text-emerald-600" />
-          <span className="min-w-0 flex-1"><span className="block truncate text-[13px] text-zinc-900">{l.name || 'Прайс-лист'}</span><span className="block text-[12px] text-zinc-500">{day(l.created_at)} · {many(l.rows)} поз. · {l.currency}</span></span>
+        <div key={l.id} className="flex items-center gap-3 py-2.5 pl-4 pr-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-emerald-500 text-white"><FileSpreadsheet size={18} /></span>
+          <span className="min-w-0 flex-1"><span className="block truncate text-[15px] text-zinc-900">{l.name || 'Прайс-лист'}</span><span className="block text-[13px] text-zinc-500">{day(l.created_at)} · {many(l.rows)} поз. · {l.currency}</span></span>
           {sure === l.id ? <button type="button" disabled={busy} onClick={() => { setSure(''); dropList(owner, l.id).then(() => setLists(x => (x ?? []).filter(y => y.id !== l.id)), e => setError((e as Error).message)); }} className="h-7 shrink-0 rounded-full bg-red-50 px-2.5 text-[12px] font-medium text-red-600">Удалить</button>
             : <button type="button" onClick={() => setSure(l.id)} title="Удалить прайс-лист" aria-label={`Удалить прайс-лист ${l.name}`} className="shrink-0 rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"><X size={14} /></button>}
         </div>
       ))}
       <input ref={picker} type="file" accept=".xlsx,.xls,.csv,.pdf" className="hidden" aria-label="Файл прайс-листа" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void open(f); }} />
-      {!draft && <button type="button" disabled={busy || !lists} onClick={() => picker.current?.click()} className={`${pill} mt-1.5 flex items-center gap-1.5 bg-black/[0.05] text-zinc-700 hover:bg-black/[0.08] disabled:opacity-50`}><Upload size={14} />Загрузить прайс-лист</button>}
+      {!draft && <button type="button" disabled={busy || !lists} onClick={() => picker.current?.click()} className={ADD_ROW}><PlusCircle size={20} />Загрузить прайс-лист</button>}
       {draft && (
-        <div className="mt-2 rounded-xl border border-zinc-200 p-3">
-          <p className="truncate text-[13px] font-medium text-zinc-900">{draft.name} <span className="font-normal text-zinc-500">· {many(draft.rows.length - draft.head - 1)} строк</span></p>
-          <p className="text-[12px] text-zinc-500">Проверьте, что в какой колонке</p>
+        <div className="p-4">
+          <p className="truncate text-[15px] font-semibold text-zinc-900">{draft.name} <span className="font-normal text-zinc-500">· {many(draft.rows.length - draft.head - 1)} строк</span></p>
+          <p className="text-[13px] text-zinc-500">Проверьте, что в какой колонке</p>
           <div className="mt-2 overflow-x-auto">
             <table className="border-collapse text-[12px]">
               <thead><tr>{Array.from({ length: width }, (_, i) => <th key={i} className="pb-1.5 pr-1.5"><select value={draft.map[i] ?? ''} onChange={e => choose(i, e.target.value as PriceField | '')} aria-label={`Колонка ${i + 1}`} className={`h-8 w-full min-w-[104px] rounded-lg border px-1.5 text-[12px] font-medium ${draft.map[i] ? 'border-accent-500 bg-accent-50 text-accent-600' : 'border-zinc-200 bg-white text-zinc-400'}`}><option value="">Не брать</option>{PRICE_FIELDS.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}</select></th>)}</tr></thead>
@@ -73,8 +75,9 @@ export default function PriceLists({ owner, supplier, onBusy, onBrands }: { owne
           </div>
         </div>
       )}
-      {note && <p role="status" className="mt-2 text-[12.5px] text-zinc-500">{note}</p>}
-      {error && <p className="mt-2 text-[12.5px] text-red-600">{error}</p>}
+      </div>
+      {note && <p role="status" className="px-4 pt-2 text-[13px] text-zinc-500">{note}</p>}
+      {error && <p className="px-4 pt-2 text-[13px] text-red-600">{error}</p>}
     </div>
   );
 }
