@@ -48,7 +48,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
   const missing = names.filter(n => !(list ?? []).some(x => isCalled(x, n)));
   const toggle = (id: string) => setOnly(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id]));
   return (
-    <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
+    <div className="w-full px-4 pb-28 pt-6 sm:px-6">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900 sm:text-[36px]">Поставщики</h1>
@@ -74,8 +74,8 @@ export default function SuppliersPage({ owner }: { owner: string }) {
           {shown.map(x => { const s0 = x.sellers[0], sub = [x.nick, x.brands.slice(0, 4).join(', ')].filter(Boolean).join(' · '); return (
             <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="group relative flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-black/[0.05] hover:bg-black/[0.02]">
               <Face name={x.company} />
-              <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
-                <span className="min-w-0"><span className="block truncate text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{sub && <span className="block truncate text-[14px] text-zinc-500 lg:hidden">{sub}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{x.places.join(', ') || 'Место не указано'}</span>{x.nick && <span className="hidden truncate text-[14px] text-zinc-500 lg:block">{x.nick}</span>}</span>
+              <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)]">
+                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{sub && <span className="block truncate text-[14px] text-zinc-500 lg:hidden">{sub}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{x.places.join(', ') || 'Место не указано'}</span>{x.nick && <span className="hidden truncate text-[14px] text-zinc-500 lg:block">{x.nick}</span>}</span>
                 <span className="hidden min-w-0 lg:block">{s0 && <><span className="block truncate text-[15px] text-zinc-900">{s0.name || s0.phone || s0.email}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</span>{s0.name && (s0.phone || s0.email) && <span className="block truncate text-[13px] text-zinc-500">{s0.phone || s0.email}</span>}</>}</span>
                 <span className="hidden min-w-0 lg:block"><span className="block truncate text-[15px] text-zinc-900">{x.places.join(', ') || <span className="text-zinc-400">Место не указано</span>}</span>{kindsOf(x) && <span className="block truncate text-[13px] text-zinc-500">{kindsOf(x)}</span>}</span>
                 <span className="hidden min-w-0 truncate text-[15px] text-zinc-500 lg:block" title={x.brands.join(', ')}>{x.brands.join(', ')}</span>
