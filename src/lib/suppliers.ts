@@ -7,7 +7,7 @@ export interface Seller { name: string; phone: string; email: string }
 export interface Supplier { id: string; company: string; /** what we call them ourselves */ nick: string; sellers: Seller[]; places: string[]; address: string; brands: string[]; kinds: string[]; service: string; note: string; updated_at: string }
 export type SupplierEdit = Omit<Supplier, 'id' | 'updated_at'>;
 export const PLACES = ['Dubai-Mainland', 'Jebel-Ali / Freezone'];
-export const KINDS: { id: string; label: string }[] = [{ id: 'dealer', label: 'Дилер' }, { id: 'reseller', label: 'Перепродаёт' }, { id: 'factory', label: 'Завод' }];
+export const KINDS: { id: string; label: string }[] = [{ id: 'dealer', label: 'Дилер' }, { id: 'reseller', label: 'Перепродаёт' }, { id: 'factory', label: 'Производитель' }];
 /** Checked and trusted: kept among the kinds, shown as a blue mark at the name. */
 export const TRUSTED = 'trusted';
 export const isTrusted = (s: Pick<Supplier, 'kinds'>) => s.kinds.includes(TRUSTED);
