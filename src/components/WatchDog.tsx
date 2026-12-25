@@ -441,14 +441,12 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     if (call.what === 'week' || call.what === 'month') { if (!busy && report && (call.what === 'week' || report.month)) { giveStory(call.what); return; } wants.current = call.what; }
     if (busy || !last.current) { tellAfter.current = true; if (!busy) void check(); } else if (storyWaits() && call.what !== 'now') giveStory(); else startReview(!navigator.userActivation?.hasBeenActive);
   }, [call.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A press on him: only «Слушаю.» He tells the matters when asked: «дай отчёт», «по порядку». */
   function openReport() {
-    setFolded(false);
-    helloOff.current?.();
-    setResting(false); setOrder(null);
-    setOpen(true);
-    // Phones allow the voice only when it begins right on the tap.
-    if (report || failed) { if (voice && news().length) say([{ text: 'Смотрите.' }], true); startReview(); return; }
-    recheck();
+    setFolded(false); setOrder(null); setReview({ n: 0, items: [] });
+    openNow.current = true; // the common talk, also when an order is on the page
+    callHim('');
+    if (!report && !busy) void check();
   }
   // The first words are said right on the tap: phones allow the voice only after that.
   function recheck() {

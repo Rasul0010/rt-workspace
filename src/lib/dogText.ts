@@ -34,16 +34,25 @@ function line(l: string): Block {
   return { kind: 'row', name, value, sub, todo };
 }
 
+const days = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'день' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'дня' : 'дней'}`;
 /** For the ear: short phrases, at most max rows under a heading, currencies in words. */
 export function phrasesOf(text: string, max = 5): string[] {
   const out: string[] = [];
-  let rows = 0;
+  let rows = 0, head = '';
+  const parts = blocks(text).filter(b => b.kind === 'title').length;
   const skipped = () => { if (rows > max) out.push(`И ещё ${rows - max}, всё на экране.`); rows = 0; };
   for (const b of blocks(text)) {
     if (b.kind === 'title' && b.text === SOURCES) break; // addresses are only read with the eyes
     if (b.kind === 'row') { if (++rows <= max) out.push([[b.name, b.value].filter(Boolean).join(', '), b.sub, b.todo].filter(Boolean).join('. ') + '.'); continue; }
     if (b.kind === 'text' && rows > max && /^И ещё \d+\.$/.test(b.text)) { rows += Number(b.text.match(/\d+/)![0]); continue; }
     skipped();
+    if (b.kind === 'title' && / · \d+$/.test(b.text)) { head = b.text.replace(' · ', ': '); continue; }
+    if (b.kind === 'table' && head) { // a part of the report: the number and the sum; asked for alone, also its rows
+      const [names, ...all] = b.rows, sum = all.filter(r => r[0] === 'Итого').map(r => r[r.length - 1]).join(' и '), list = all.filter(r => r[0] !== 'Итого');
+      out.push(`${head}${sum ? `, итого ${sum}` : ''}.`); head = '';
+      if (parts === 1) { for (const r of list.slice(0, max)) out.push(`${r[0]}, ${r.slice(1).map((c, i) => (names[i + 1] === 'Дней' ? days(Number(c)) : c.replace(/[.\s]+$/, ''))).filter(c => c !== '—').join(', ')}.`); if (list.length > max) out.push(`И ещё ${list.length - max}, всё на экране.`); }
+      continue;
+    }
     if (b.kind === 'table') { out.push(`Таблица на экране, строк ${b.rows.length - 1}.`); continue; }
     out.push(/[.!?]$/.test(b.text) ? b.text : `${b.text}.`);
   }

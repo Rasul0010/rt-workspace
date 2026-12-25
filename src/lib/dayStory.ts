@@ -47,7 +47,8 @@ const part = (title: string, head: string[], rows: string[][], none: string, tot
   ...(rows.length ? [row(...head), ...rows.slice(0, SHOWN).map(r => row(...r)), ...totals.map(r => row(...r))] : [none]), ...(rows.length > SHOWN ? [`И ещё ${rows.length - SHOWN}.`] : []),
 ];
 /** «Дай отчёт»: four tables one under another — what is to be paid, to be delivered, what is confirmed, what to remember. */
-export function currentStory(d: WatchData, findings: Finding[], now = new Date()): { text: string; said: string[]; more: number } {
+export interface Advised { client: string; text: string; when?: string }
+export function currentStory(d: WatchData, findings: Finding[], now = new Date(), tips: Advised[] = []): { parts: string[]; more: string; said: string[] } {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const since = (v: string) => { const x = new Date(v); return Math.max(0, Math.round((midnight - new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()) / DAY)); };
   const at = (o: WatchData['orders'][number]) => o.confirmed_at || o.created_at, name = (o: WatchData['orders'][number]) => (o.client_code ?? '').trim() || 'Без кода';
@@ -59,26 +60,38 @@ export function currentStory(d: WatchData, findings: Finding[], now = new Date()
   const kind = (o: WatchData['orders'][number]) => { const k = kindOfOrder(o, d.requests.find(r => r.proforma_id === o.id)); return k ? KIND_NAME[k] : '—'; };
   // «Запрос «фильтры»: через 2 дня» → what and when apart. A day asked for in the memory stays two weeks after it has passed.
   const past = findings.filter(f => f.id.startsWith('memory:')), coming = dayReport(d, now).remind.filter(r => !past.some(f => f.id === `memory:${r.id.split(':m')[1]}`));
-  const remind = [...past.map(f => [f.client, f.text.replace(/^Вы просили напомнить: /, ''), 'пора']), ...coming.map(r => { const i = r.text.lastIndexOf(': '); return [r.client, r.text.slice(0, i), r.text.slice(i + 2)]; })];
+  const remind = [...past.map(f => [f.client, f.text.replace(/^Вы просили напомнить: /, ''), 'пора']), ...coming.map(r => { const i = r.text.lastIndexOf(': '); return [r.client, r.text.slice(0, i), r.text.slice(i + 2)]; }),
+    ...tips.slice(0, 5).map(t => [t.client || 'Совет', t.text, t.when === 'week' ? 'на неделе' : 'сегодня'])];
   const more = todoOf(findings).filter(f => f.level === 'urgent' && !/^(delivered-unpaid|unpaid|undelivered|due|memory):/.test(f.id));
-  const text = [
-    ...part('Текущие оплаты', ['Клиент', 'Дней', 'Осталось'], unpaid.map((o, i) => [name(o), String(since(at(o))), `${num(cents(dues[i].amount))} ${o.currency}`]), 'Все заказы оплачены.', total(dues)),
-    ...part('Текущие доставки', ['Клиент', 'Дней', 'Вид'], away.map(o => [name(o), String(since(at(o))), kind(o)]), 'Всё доставлено.'),
-    ...part('Подтверждённые за 7 дней', ['Клиент', 'Дата', 'Сумма'], fresh.map(o => [name(o), short(at(o)), `${num(o.total_amount ?? 0)} ${o.currency}`]), 'Новых подтверждений нет.', total(sold)),
-    ...part('Напоминания', ['Клиент', 'Что', 'Когда'], remind, 'На ближайшие 7 дней ничего нет.'),
-    ...(more.length ? [`Ещё требуют внимания: ${more.length}. Скажите «остальное».`] : []),
-  ].join('\n');
+  const parts = [
+    part('Текущие оплаты', ['Клиент', 'Дней', 'Осталось'], unpaid.map((o, i) => [name(o), String(since(at(o))), `${num(cents(dues[i].amount))} ${o.currency}`]), 'Все заказы оплачены.', total(dues)),
+    part('Текущие доставки', ['Клиент', 'Дней', 'Вид'], away.map(o => [name(o), String(since(at(o))), kind(o)]), 'Всё доставлено.'),
+    part('Подтверждённые за 7 дней', ['Клиент', 'Дата', 'Сумма'], fresh.map(o => [name(o), short(at(o)), `${num(o.total_amount ?? 0)} ${o.currency}`]), 'Новых подтверждений нет.', total(sold)),
+    part('Напоминания и предложения', ['Клиент', 'Что', 'Когда'], remind, 'На ближайшие 7 дней ничего нет.'),
+  ].map(p => p.join('\n'));
   const said = [
     unpaid.length ? `Ждём оплату по ${unpaid.length % 10 === 1 && unpaid.length % 100 !== 11 ? `${unpaid.length} заказу` : `${unpaid.length} заказам`}, ${sums(dues)}.` : 'Все заказы оплачены.',
     away.length ? `Осталось доставить: ${plural(away.length, 'заказ', 'заказа', 'заказов')}.` : 'Всё доставлено.',
     fresh.length ? `За неделю подтвердили ${plural(fresh.length, 'заказ', 'заказа', 'заказов')}.` : 'За неделю новых подтверждений нет.',
-    remind.length ? `Напоминаний: ${remind.length}.` : 'Напоминаний нет.',
+    remind.length ? `Напоминаний и предложений: ${remind.length}.` : 'Напоминаний нет.',
   ];
-  return { text, said, more: more.length };
+  return { parts, said, more: more.length ? `Ещё требуют внимания: ${more.length}. Скажите «по порядку».` : '' };
+}
+
+const ASKS = [/^(?:оплат[а-я]*|долги)$/, /^доставк[а-я]*$/, /^(?:подтвержд[а-я]*(?: заказ[а-я]*)?|заказ(?:ы|ам|ах|ами))$/, /^(?:напоминани[а-я]*|предложени[а-я]*|совет[а-я]*)(?: и предложени[а-я]*)?$/];
+const HEADS = ['Текущие оплаты', 'Текущие доставки', 'Подтверждённые за 7 дней', 'Напоминания и предложения'];
+/** After the report: «оплаты», «расскажи про доставки», «дальше» → which part of it; -1 = something else. */
+export function partAsked(text: string, history: { role: string; text: string }[]): number {
+  const t = low(text).replace(/^(?:(?:джордж\S*|а|и|ну|так|теперь|давай|дай|покажи|расскажи|скажи|открой|мне|что|там|про|по|с|со|о|об|все|текущ\S*|мои|раздел)\s+)+/, '');
+  const last = [...history].reverse().find(h => h.role === 'assistant')?.text ?? '', told = HEADS.filter(h => last.includes(`## ${h}`));
+  if (told.length && /^(?:дальше|далее|следующ\S*|продолж\S*)$/.test(t)) { const next = told.length > 1 ? 0 : HEADS.indexOf(told[0]) + 1; return next < HEADS.length ? next : -1; }
+  // «Заказы» alone is a question only after the report; elsewhere it may be anything.
+  const i = ASKS.findIndex(r => r.test(t));
+  return i === 2 && /^заказ/.test(t) && !told.length ? -1 : i;
 }
 
 /** The whole day: money, orders, what waits, what to do. back: 0 = today, 1 = yesterday. */
-export function dayStory(d: WatchData, findings: Finding[], now = new Date(), back = 0, tips: { client: string; text: string }[] = []): Story {
+export function dayStory(d: WatchData, findings: Finding[], now = new Date(), back = 0, tips: Advised[] = []): Story {
   const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back), day = iso(at);
   const on = (v: string | null | undefined) => !!v && iso(new Date(v)) === day;
   const money = (l: WatchData['orders']) => sums(l.map(o => ({ amount: o.total_amount ?? 0, currency: o.currency })));
@@ -109,8 +122,8 @@ export function dayStory(d: WatchData, findings: Finding[], now = new Date(), ba
   const urgent = [...new Set(wait.filter(f => f.level === 'urgent').map(f => f.client))];
   const push = [...some.slice(0, 4).map(([k, n, s]) => `${k}: ${n}${s && k === 'Получено оплат' ? `, ${s}` : ''}`), urgent.length ? `Срочно: ${urgent.slice(0, 4).join(', ')}${urgent.length > 4 ? ` и ещё ${urgent.length - 4}` : ''}` : 'Срочного нет'].join('. ');
   if (back) return { text: out.join('\n'), said: said.join('\n'), push }; // a day that has passed: only what was done in it
-  const c = currentStory(d, findings, now), today = some.map(([k, n, s]) => `${k.toLowerCase()} ${n}${s && k === 'Получено оплат' ? ` на ${s}` : ''}`).join(', ');
-  return { text: [out[0], today ? `${today[0].toUpperCase()}${today.slice(1)}.` : 'Сегодня пока без изменений.', c.text].join('\n'), said: c.said.join('\n'), push };
+  const c = currentStory(d, findings, now, tips), today = some.map(([k, n, s]) => `${k.toLowerCase()} ${n}${s && k === 'Получено оплат' ? ` на ${s}` : ''}`).join(', ');
+  return { text: [out[0], today ? `${today[0].toUpperCase()}${today.slice(1)}.` : 'Сегодня пока без изменений.', ...c.parts, c.more].filter(Boolean).join('\n'), said: c.said.join('\n'), push };
 }
 
 export const low = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[?!.,]+(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();

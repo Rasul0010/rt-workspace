@@ -1,8 +1,8 @@
 import { supabase } from './supabase';
 import { inspect, type WatchData } from './watchdog';
 import { loadWatchData } from './watchdata';
-import { findClient, findOpen, think, type FoundProduct } from './dogBrain';
-import { mayBeTable, paidAnswer, salesTable } from './dayStory';
+import { asksForReport, findClient, findOpen, think, type FoundProduct } from './dogBrain';
+import { mayBeTable, paidAnswer, partAsked, salesTable, type Advised } from './dayStory';
 import { monthAsked } from './monthStory';
 import { fullMonth, loadMonth } from './monthFull';
 import { weekAnswer } from './weekStory';
@@ -46,10 +46,16 @@ async function findProducts(article: string): Promise<FoundProduct[]> {
   return (data ?? []) as FoundProduct[];
 }
 
+/** The advice of this morning or of yesterday. */
+async function tipsNow(): Promise<Advised[]> {
+  const { data } = await supabase.from('dog_reports').select('day, ai').gte('day', new Date(Date.now() - 20 * 36e5).toISOString().slice(0, 10)).order('day', { ascending: false }).limit(1);
+  return ((data?.[0] as { ai?: { advice?: Advised[] } | null } | undefined)?.ai?.advice ?? []);
+}
+
 export async function askLocal(text: string, history: ChatLine[], owner: string): Promise<DogReply> {
   try {
     const count = /сколько.*(товар|артикул)/i.test(text) ? supabase.from('products').select('id', { count: 'exact', head: true }) : null;
-    const [data, total] = await Promise.all([rows(owner), count]);
-    return await think(text, history, { data, findings: inspect(data).filter(speaksHere()), productsTotal: total?.count ?? null, findProducts });
+    const [data, total, tips] = await Promise.all([rows(owner), count, asksForReport(text) || partAsked(text, history) >= 0 ? tipsNow() : []]);
+    return await think(text, history, { data, findings: inspect(data).filter(speaksHere()), tips, productsTotal: total?.count ?? null, findProducts });
   } catch { throw new Error('Не удалось прочитать данные. Проверьте интернет'); }
 }

@@ -7,13 +7,13 @@ import { ago, clientFacts, daysBetween, type Finding, type WatchData } from './w
 import { dayReport, todoOf, type DayRow } from './dayReport';
 import { column, type Row } from './dogText';
 import { BLANK } from './dogBlank';
-import { dayStory } from './dayStory';
+import { currentStory, dayStory, partAsked, type Advised } from './dayStory';
 
 // Джорджик's own head: understands ordinary questions and tasks without the AI, free and on the device.
 // Pure: the rows come from the caller. When the AI is connected it answers first (see dogActions.askDog).
 
 export type FoundProduct = Pick<Product, 'id' | 'article' | 'brand' | 'description' | 'price_aed' | 'price_usd' | 'price_tjs'>;
-export interface BrainData { data: WatchData; findings: Finding[]; productsTotal: number | null; findProducts: (article: string) => Promise<FoundProduct[]> }
+export interface BrainData { /** advice of the morning, already paid for */ tips?: Advised[]; data: WatchData; findings: Finding[]; productsTotal: number | null; findProducts: (article: string) => Promise<FoundProduct[]> }
 
 const low = (s: string) => s.toLowerCase().replace(/ё/g, 'е');
 const plain = (s: string) => low(s).replace(/[^a-zа-я\d]/g, '');
@@ -209,6 +209,8 @@ export function findOpen(text: string, data: WatchData, now = new Date()): DogRe
 }
 
 export async function think(text: string, history: ChatLine[], b: BrainData, now = new Date()): Promise<DogReply> {
+  const part = partAsked(text, history);
+  if (part >= 0) return { reply: currentStory(b.data, b.findings, now, b.tips).parts[part], actions: [] };
   // An answer to his question («Какой бренд?» → «тайхо») completes the task before it.
   let task = text;
   for (let i = history.length - 1; i > 0 && history[i].role === 'assistant' && GLUE[history[i].text] && history[i - 1].role === 'user'; i -= 2) task = history[i - 1].text + GLUE[history[i].text] + task;
@@ -229,7 +231,7 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
   /* The day: what was done, what to do, what to be reminded of */
   const back = /позавчера/.test(t) ? 2 : /вчера/.test(t) ? 1 : 0, dayName = ['Сегодня', 'Вчера', 'Позавчера'][back];
   const { wantsAll, wantsDone, wantsTodo, wantsRemind, wantsErrors } = dayWish(t);
-  if (wantsAll && !code && !wantsErrors) return say(dayStory(data, b.findings, now, back).text);
+  if (wantsAll && !code && !wantsErrors) return say(dayStory(data, b.findings, now, back, b.tips).text);
   if (wantsDone || wantsTodo || wantsRemind || wantsErrors) {
     const r = dayReport(data, now, back), mine = <T extends { client: string }>(l: T[]) => (code ? l.filter(x => same(x.client, code)) : l);
     const rows = (l: DayRow[]): Row[] => l.map(x => { const [, what, sum] = x.text.match(/^(.*?)(?:: ([\d\s\u00a0.,]+ [A-Z]{3}))?$/) ?? ['', x.text, '']; return [x.client, sum, what]; });

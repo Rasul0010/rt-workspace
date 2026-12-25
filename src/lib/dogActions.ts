@@ -2,6 +2,7 @@ import { withoutProfit } from './monthFull';
 import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
 import { askLocal, clientCodes, forgetRows, openNow, tableNow } from './dogLocal';
+import { partAsked } from './dayStory';
 import { asksForDay, asksForReport, clearQuestion } from './dogBrain';
 import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
@@ -61,6 +62,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
       return { reply, actions: [], ...(wish.do === 'forget' ? { move: { do: 'chats' as const, memory: true } } : {}) };
     }
     if (about.order && wantsLists(text)) return fromLists(about.order, owner);
+    if (!about.chat && !web && partAsked(text, history) >= 0) return askLocal(text, history, owner);
     const codes = needsCodes(text) ? await clientCodes(owner) : [];
     const move = moveOf(text, codes);
     if (move) return { reply: move.do === 'go' ? move.said : '', actions: [], move };
