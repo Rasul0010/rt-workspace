@@ -1,0 +1,30 @@
+// A link that opens WhatsApp with the message ready; the user presses «send» there himself.
+// The number goes only to WhatsApp, never to the AI.
+
+const CODES: [RegExp, string, /** digits after the code */ number][] = [
+  [/эмират|оаэ|дубай|uae|emirates|dubai|^ae$/i, '971', 9], [/таджик|tajik|^tj$/i, '992', 9], [/узбек|uzbek|^uz$/i, '998', 9], [/кирг|кырг|kyrgyz|^kg$/i, '996', 9],
+  [/казах|kazakh|^kz$/i, '7', 10], [/росси|russia|^ru$/i, '7', 10], [/афган|afghan|^af$/i, '93', 9], [/туркмен|turkmen|^tm$/i, '993', 8],
+  [/^cn$/i, '86', 11], [/^tr$/i, '90', 10], [/^ir$/i, '98', 10], [/^pk$/i, '92', 10], [/^in$/i, '91', 10], [/^sa$/i, '966', 9], [/^by$/i, '375', 9], [/^ua$/i, '380', 9],
+];
+/** One number as WhatsApp takes it: digits with the country code. '' when the country is not clear. */
+export function waNumber(raw: string, country = ''): string {
+  const d = raw.replace(/\D/g, '');
+  if (/^\s*\+/.test(raw)) return d.length >= 9 && d.length <= 15 ? d : '';
+  if (/^00[1-9]/.test(d)) return d.length >= 11 ? d.slice(2) : '';
+  const home = CODES.find(([r]) => r.test(country.trim()));
+  // Written as a mobile of the Emirates. A client from another country may have such a number at home: not guessed, a message must not go to a stranger.
+  if (/^05\d{8}$/.test(d)) return !country.trim() || home?.[1] === '971' ? `971${d.slice(1)}` : '';
+  if (home) {
+    const [, code, n] = home, own = d.replace(/^0/, '');
+    if (d.startsWith(code) && d.length === code.length + n) return d;
+    if (own.length === n) return code + own;
+    if (code === '7' && /^8\d{10}$/.test(d)) return `7${d.slice(1)}`;
+  }
+  return CODES.some(([, code, n]) => code.length === 3 && d.startsWith(code) && d.length === code.length + n) ? d : '';
+}
+/** Every number of a client: one in a row, or with commas between them. */
+export const waNumbers = (phones: string | null | undefined, country?: string | null) => [...new Set((phones ?? '').split(/[\n,;/]+/).map(p => waNumber(p, country ?? '')).filter(Boolean))];
+/** Opens the WhatsApp app itself, on a computer and on a phone. Without a number it asks to whom to send. */
+export const waLink = (number: string, text: string) => `whatsapp://send?${number ? `phone=${number}&` : ''}text=${encodeURIComponent(text)}`;
+/** The same in the browser, for a device without the app. */
+export const waWeb = (number: string, text: string) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;

@@ -573,7 +573,7 @@ export default function DogTalk(props: Props) {
           {lines.map((l, li) => (
             <div key={li} data-last={li === lastRow ? '' : undefined}>
               {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-[20px] bg-accent-600 px-3.5 py-2 text-[15px] leading-[1.35] text-white">{l.text}{l.files?.map((f, i) => <span key={i} className="flex items-center gap-1 text-[13px] text-white/80"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={readLine} />}
-              {l.letter && <DogLetter client={l.letter.client} letter={l.letter} />}
+              {l.letter && <DogLetter owner={owner} client={l.letter.client} letter={l.letter} />}
               {l.cards?.map((c, ci) => {
                 const d = describe(c), goods = linesOf(c);
                 return (
