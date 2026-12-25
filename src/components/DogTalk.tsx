@@ -102,10 +102,10 @@ const NUMBER = /^[\d\s\u00a0.,+%×—-]*(?: ?[A-Z]{3})?$/;
 const Table = ({ rows }: { rows: string[][] }) => {
   const right = rows[0].map((_, i) => i > 0 && rows.slice(1).every(r => NUMBER.test(r[i] ?? ''))); // numbers under one another, words from the left
   return (
-  <div className="my-2 overflow-x-auto rounded-2xl bg-[#f5f5f7]">
-    <table className="w-full border-collapse text-[13px] tabular-nums">
-      <thead><tr>{rows[0].map((c, i) => <th key={i} className={`whitespace-nowrap px-3 pb-1.5 pt-2.5 text-[12px] font-medium text-zinc-500 ${right[i] ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
-      <tbody>{rows.slice(1).map((r, n) => <tr key={n} className="border-t border-black/[0.06]">{rows[0].map((_, i) => <td key={i} className={`px-3 py-2 align-top ${right[i] ? 'whitespace-nowrap text-right' : 'text-left'} ${i ? 'text-zinc-700' : 'font-medium text-zinc-900'}`}>{r[i] ?? ''}</td>)}</tr>)}</tbody>
+  <div className="mb-3 overflow-x-auto">
+    <table className="w-full border-collapse text-[14px] tabular-nums">
+      <thead><tr>{rows[0].map((c, i) => <th key={i} className={`whitespace-nowrap pb-1.5 pr-4 text-[12px] font-normal text-zinc-400 last:pr-0 ${right[i] ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
+      <tbody>{rows.slice(1).map((r, n) => <tr key={n} className={`border-t border-black/[0.07] ${/^Итого/.test(r[0]) ? 'font-semibold [&>td]:text-zinc-900' : ''}`}>{rows[0].map((_, i) => <td key={i} className={`py-2 pr-4 align-top last:pr-0 ${right[i] ? 'whitespace-nowrap text-right' : 'text-left'} ${i ? 'text-zinc-700' : 'font-medium text-zinc-900'}`}>{r[i] ?? ''}</td>)}</tr>)}</tbody>
     </table>
   </div>
   );
@@ -115,7 +115,7 @@ const Table = ({ rows }: { rows: string[][] }) => {
 const Answer = memo(function Answer({ text, onRead }: { text: string; onRead?: (t: string) => void }) {
   return (
     <div className="break-words text-[15px] leading-[1.45] text-zinc-900">
-      {blocks(text).map((b, i) => b.kind === 'title' ? <p key={i} className={`pb-1 text-[16px] font-semibold tracking-tight text-zinc-900 ${i ? 'pt-4' : ''}`}>{b.text}</p>
+      {blocks(text).map((b, i) => b.kind === 'title' ? <p key={i} className={`pb-1 text-[16px] font-semibold tracking-tight text-zinc-900 ${i ? 'pt-5' : ''}`}>{b.text.split(' · ')[0]}{/ · \d+$/.test(b.text) ? <span className="ml-1.5 font-normal text-zinc-400">{b.text.split(' · ')[1]}</span> : b.text.includes(' · ') && ` · ${b.text.split(' · ').slice(1).join(' · ')}`}</p>
         : b.kind === 'table' ? <Table key={i} rows={b.rows} /> : b.kind === 'text' ? <p key={i} className="py-0.5">{b.text}</p>
           : (
             <div key={i} className="border-t border-zinc-100 py-1.5">

@@ -2,7 +2,7 @@ import { withoutProfit } from './monthFull';
 import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
 import { askLocal, clientCodes, forgetRows, openNow, tableNow } from './dogLocal';
-import { asksForDay, clearQuestion } from './dogBrain';
+import { asksForDay, asksForReport, clearQuestion } from './dogBrain';
 import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
 import type { DogFile } from './dogFiles';
@@ -68,6 +68,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
     if (opens) return opens;
     if (!web && codes.length && opensOne(text, codes)) return askLocal(text, history, owner); // «открой заказ хеликс»
     if ((!about.chat || /(?:отч[её]т|итог).*недел/i.test(text)) && !web) { const table = await tableNow(text, owner).catch(() => null); if (table) return { reply: table, actions: [] }; }
+    if (!about.chat && !web && asksForReport(text)) return askLocal(text, history, owner);
     if (!about.focus && !web) {
       if (!about.chat && (Date.now() < noAiUntil || asksForDay(text))) return askLocal(text, history, owner);
       // Clear questions are counted here at once; what his own head did not get goes to the AI.

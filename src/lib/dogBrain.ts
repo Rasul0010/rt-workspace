@@ -153,9 +153,10 @@ const same = (a: string | null | undefined, b: string) => plain((a ?? '').replac
 const note = (c: string | null) => (c ?? '').replace(/ ⟦[^⟧]*⟧/g, '').replace(/^\s*\d{3,}(?:\/\d+)?\s*[-–=:]?\s*/, '').trim().slice(0, 40);
 
 /** Which parts of the day's report are asked for. */
-function dayWish(t: string) {
+function dayWish(said: string) {
+  const t = said.replace(/[?!.,]+(?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:джордж\S*|ну|а|так) /, ''); // dictation puts a full stop
   const setsTask = /(постав|созда|добав)\S*.*напомин/.test(t);
-  const wantsAll = /(полн|общ|весь|дневн)\S* отчет|отчет.*(за|на) (сегодня|день|вчера|позавчера)|(ежедневн\S*|сегодняшн\S*|вчерашн\S*) отчет|^(дай |покажи |скажи |мне )*отчет$|итог\S* дня|(за|на) (сегодня|день|вчера) отчет/.test(t);
+  const wantsAll = /(полн|общ|весь|дневн)\S* отчет|отчет.*(за|на) (сегодня|день|вчера|позавчера)|(ежедневн\S*|сегодняшн\S*|вчерашн\S*) отчет|^(дай |дайте |покажи |скажи |сделай |мне |текущий |пожалуйста )*отчет( пожалуйста)?$|итог\S* дня|(за|на) (сегодня|день|вчера) отчет/.test(t);
   const wantsDone = wantsAll || /что\s.*(сдела(но|л|ли)|был[оа]\s*(сегодня|вчера|$)|произошло)|итог/.test(t);
   const wantsTodo = wantsAll || /(что|чего|кому).*(надо|нужно|делать|осталось сделать)|задач|дела на|план на|список дел/.test(t);
   const wantsRemind = wantsAll || (!setsTask && /(как|есть|покаж|список|мои|сколько)\S*\s.*напоминани|о чем.*напомн|^напоминания/.test(t));
@@ -168,6 +169,9 @@ export const asksForDay = (text: string) => {
   const t = low(text).trim(), w = dayWish(t);
   return !/совет|рекоменд|подскаж|предлож/.test(t) && (w.wantsDone || w.wantsTodo || w.wantsRemind || w.wantsErrors);
 };
+
+/** «Дай отчёт» is the whole report, also while he goes through the things of one client. */
+export const asksForReport = (text: string) => asksForDay(text) && dayWish(low(text)).wantsAll;
 
 /** Short questions that are only counted: answered at once, without waiting for the AI. */
 export function clearQuestion(text: string): boolean {
@@ -225,7 +229,7 @@ export async function think(text: string, history: ChatLine[], b: BrainData, now
   /* The day: what was done, what to do, what to be reminded of */
   const back = /позавчера/.test(t) ? 2 : /вчера/.test(t) ? 1 : 0, dayName = ['Сегодня', 'Вчера', 'Позавчера'][back];
   const { wantsAll, wantsDone, wantsTodo, wantsRemind, wantsErrors } = dayWish(t);
-  if (wantsAll && !code && !wantsErrors) return say([dayStory(data, b.findings, now, back).text, ...dayReport(data, now).remind.slice(0, 1).map(() => { const l = dayReport(data, now).remind; return column(`Напоминания: ${l.length}`, l.map(x => [x.client, '', x.text])); })].join('\n'));
+  if (wantsAll && !code && !wantsErrors) return say(dayStory(data, b.findings, now, back).text);
   if (wantsDone || wantsTodo || wantsRemind || wantsErrors) {
     const r = dayReport(data, now, back), mine = <T extends { client: string }>(l: T[]) => (code ? l.filter(x => same(x.client, code)) : l);
     const rows = (l: DayRow[]): Row[] => l.map(x => { const [, what, sum] = x.text.match(/^(.*?)(?:: ([\d\s\u00a0.,]+ [A-Z]{3}))?$/) ?? ['', x.text, '']; return [x.client, sum, what]; });
