@@ -119,7 +119,7 @@ export function describe(a: DogAction): { title: string; text: string; button: s
     case 'add_payment': return { title: `Частичная оплата ${a.client}: ${price}`, text: list(a.text, isDay(a.date) ? dm(a.date) : ''), button: 'Сделать' };
     case 'create_supplier': {
       const c = a.card!;
-      return { title: `${c.known ? 'Дополнить поставщика' : 'Создать поставщика'} ${c.company}`, text: list(...c.sellers.map(s => [s.name, s.phone, s.email].filter(Boolean).join(', ')), c.places.join(' и '), c.address, c.brands.length ? `бренды: ${c.brands.join(', ')}` : '', c.kinds.map(k => KINDS.find(x => x.id === k)?.label ?? '').filter(Boolean).join(', '), c.service, c.note ?? ''), button: 'Сделать' };
+      return { title: `${c.known ? 'Дополнить поставщика' : 'Создать поставщика'} ${c.company}`, text: list(c.nick ? `никнейм: ${c.nick}` : '', ...c.sellers.map(s => [s.name, s.phone, s.email].filter(Boolean).join(', ')), c.places.join(' и '), c.address, c.brands.length ? `бренды: ${c.brands.join(', ')}` : '', c.kinds.map(k => KINDS.find(x => x.id === k)?.label ?? '').filter(Boolean).join(', '), c.service, c.note ?? ''), button: 'Сделать' };
     }
     case 'create_client': return { title: `Создать клиента ${a.client}`, text: list(a.name, a.phones, a.country), button: 'Сделать' };
     case 'open_order': return { title: `Заказ клиента ${a.client}`, text: a.text, button: 'Открыть' };

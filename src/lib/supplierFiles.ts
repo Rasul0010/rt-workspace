@@ -1,3 +1,4 @@
+import { openPdf } from './bigPdf';
 import { supabase } from './supabase';
 
 // Brochures, licences and photos of a supplier. Kept in a private place: opened by a link that works for ten minutes.
@@ -5,7 +6,7 @@ import { supabase } from './supabase';
 const BUCKET = 'supplier-files';
 export const FILE_KINDS = [{ id: 'brochure', label: 'Брошюра' }, { id: 'license', label: 'Лицензия' }, { id: 'photo', label: 'Фото' }, { id: 'card', label: 'Визитка' }, { id: 'other', label: 'Другое' }];
 export interface SupplierFile { id: string; kind: string; name: string; path: string; size: number; created_at: string }
-export const MAX_FILE = 25 * 1024 * 1024;
+export const MAX_FILE = 50 * 1024 * 1024; // the most the free plan of Supabase takes; a bigger PDF is made lighter
 const COLS = 'id, kind, name, path, size, created_at';
 const kindOf = (f: File) => /licen[sc]e|лиценз|trade.?lic|\bvat\b|\btrn\b/i.test(f.name) ? 'license' : /card|визит/i.test(f.name) ? 'card' : /brochure|catalog|брошюр|каталог|profile/i.test(f.name) ? 'brochure' : f.type.startsWith('image/') ? 'photo' : 'other';
 
@@ -14,8 +15,17 @@ export async function filesOf(owner: string, supplier: string): Promise<Supplier
   if (error) throw new Error('Не удалось загрузить файлы');
   return (data ?? []) as SupplierFile[];
 }
-export async function addFile(owner: string, supplier: string, file: File): Promise<SupplierFile> {
-  if (file.size > MAX_FILE) throw new Error(`${file.name}: файл больше 25 МБ`);
+async function lighter(file: File, onStep?: (s: string) => void): Promise<File> {
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') throw new Error(`${file.name}: файл больше 50 МБ. Сжать сам могу только PDF`);
+  const doc = await openPdf(file);
+  try {
+    const b = await doc.light(Array.from({ length: doc.pages }, (_, i) => i + 1), { side: 2000, limit: MAX_FILE * 0.9, onStep: (n, all) => onStep?.(`Сжимаю: страница ${n} из ${all}`) });
+    if (b.size > MAX_FILE) throw new Error(`${file.name}: слишком много страниц, разделите файл`);
+    return new File([b], file.name, { type: 'application/pdf' });
+  } finally { doc.close(); }
+}
+export async function addFile(owner: string, supplier: string, given: File, onStep?: (s: string) => void): Promise<SupplierFile> {
+  const file = given.size > MAX_FILE ? await lighter(given, onStep) : given;
   const ext = (file.name.match(/\.([a-z\d]{1,8})$/i)?.[1] ?? 'bin').toLowerCase(), path = `${supplier}/${crypto.randomUUID()}.${ext}`;
   const up = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined });
   if (up.error) throw new Error(`${file.name}: не загрузился. Проверьте интернет`);

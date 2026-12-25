@@ -5,7 +5,7 @@ import { takeFocus } from '../lib/focus';
 import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
-import { KINDS, PLACES, addBrands, addSupplier, deleteSupplier, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
+import { KINDS, PLACES, addBrands, addSupplier, deleteSupplier, isCalled, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
 const INPUT = 'w-full rounded-[10px] border border-transparent bg-black/[0.05] px-3 py-2 text-[16px] outline-none transition-all placeholder:text-zinc-400 focus:border-accent-500 focus:bg-white focus:ring-4 focus:ring-accent-500/15 sm:text-[13px]';
 const COLS = 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.3fr)_110px_minmax(0,1.2fr)_16px]';
@@ -33,12 +33,12 @@ export default function SuppliersPage({ owner }: { owner: string }) {
     return () => { on = false; clearTimeout(again); };
   }, [owner]);
   const s = q.trim().toLowerCase();
-  const shown = useMemo(() => (list ?? []).filter(x => (!s || [x.company, x.address, x.service, x.note, ...x.brands, ...x.places, ...x.sellers.flatMap(p => [p.name, p.phone, p.email])].join(' ').toLowerCase().includes(s))
+  const shown = useMemo(() => (list ?? []).filter(x => (!s || [x.company, x.nick, x.address, x.service, x.note, ...x.brands, ...x.places, ...x.sellers.flatMap(p => [p.name, p.phone, p.email])].join(' ').toLowerCase().includes(s))
     && (!brandOnly || x.brands.some(b => sameName(b, brandOnly)))
     && only.every(o => x.places.includes(o) || x.kinds.includes(o))), [list, s, only, brandOnly]);
   const brands = useMemo(() => { const by = new Map<string, { name: string; n: number }>(); for (const x of list ?? []) for (const b of x.brands) { const k = b.trim().toLowerCase(), v = by.get(k); if (v) v.n++; else by.set(k, { name: b.trim(), n: 1 }); } return [...by.values()].sort((a, b) => a.name.localeCompare(b.name)); }, [list]);
   const put = (x: Supplier) => setList(l => [...(l ?? []).filter(y => y.id !== x.id), x].sort((a, b) => a.company.localeCompare(b.company, 'ru')));
-  const missing = names.filter(n => !(list ?? []).some(x => sameName(x.company, n)));
+  const missing = names.filter(n => !(list ?? []).some(x => isCalled(x, n)));
   const toggle = (id: string) => setOnly(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id]));
   return (
     <div className="mx-auto w-full max-w-[1500px] px-3 pb-10 pt-5 sm:px-6">
@@ -52,7 +52,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-80">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Компания, продавец, бренд, телефон" aria-label="Найти поставщика" className={`${INPUT} pl-9 pr-8`} />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Компания, никнейм, бренд, телефон" aria-label="Найти поставщика" className={`${INPUT} pl-9 pr-8`} />
           {q && <button type="button" onClick={() => setQ('')} title="Очистить поиск" aria-label="Очистить поиск" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-400 hover:text-zinc-700"><X size={14} /></button>}
         </div>
         {brands.length > 0 && <select value={brands.some(b => sameName(b.name, brandOnly)) ? brandOnly : ''} onChange={e => setBrandOnly(e.target.value)} aria-label="Бренд" className={`h-9 max-w-[200px] rounded-[10px] border px-2.5 text-[13px] outline-none focus:border-accent-500 ${brandOnly ? 'border-accent-500 bg-white font-medium text-zinc-900' : 'border-transparent bg-black/[0.05] text-zinc-600'}`}><option value="">Все бренды</option>{brands.map(b => <option key={b.name} value={b.name}>{b.name} ({b.n})</option>)}</select>}
@@ -66,7 +66,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
           <div className={`hidden items-center gap-x-4 border-b border-zinc-100 px-5 py-3 text-[12px] font-medium text-zinc-400 lg:grid ${COLS}`}><span>Компания</span><span>Продавец</span><span>Где находится</span><span>Бренды</span><span>Тип</span><span>Сервис</span><span /></div>
           {shown.map(x => (
             <button key={x.id} type="button" onClick={() => setOpen(x)} className={`group grid w-full grid-cols-1 items-center gap-x-4 gap-y-1 border-t border-zinc-100 px-5 py-3.5 text-left text-[13px] text-zinc-600 first:border-t-0 hover:bg-zinc-50 ${COLS}`}>
-              <span className="min-w-0 truncate text-[15px] font-semibold text-zinc-900">{x.company}</span>
+              <span className="min-w-0"><span className="block truncate text-[15px] font-semibold text-zinc-900">{x.company}</span>{x.nick && <span className="block truncate text-[12.5px] text-zinc-500">{x.nick}</span>}</span>
               <span className="min-w-0">{x.sellers.length ? <><span className="block truncate text-zinc-800">{x.sellers[0].name || x.sellers[0].phone || x.sellers[0].email}{x.sellers.length > 1 && <span className="text-zinc-400"> и ещё {x.sellers.length - 1}</span>}</span><span className="block truncate text-[12px] text-zinc-400">{[x.sellers[0].name && x.sellers[0].phone, x.sellers[0].email].filter(Boolean).join(' · ')}</span></> : dash}</span>
               <span className={`min-w-0 truncate ${x.places.length || x.address ? '' : 'hidden lg:block'}`} title={x.address || undefined}>{x.places.join(', ') || x.address || dash}</span>
               <span className={`min-w-0 truncate ${x.brands.length ? '' : 'hidden lg:block'}`} title={x.brands.join(', ')}>{x.brands.join(', ') || dash}</span>
@@ -110,19 +110,21 @@ function Window({ title, sub, onClose, children }: { title: string; sub?: string
 
 function NewSupplier({ owner, list, onClose, onOpen, onSaved }: { owner: string; list: Supplier[]; onClose: () => void; onOpen: (s: Supplier) => void; onSaved: (s: Supplier) => void }) {
   const [name, setName] = useState('');
+  const [nick, setNick] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const have = list.find(x => sameName(x.company, name));
+  const have = list.find(x => isCalled(x, name));
   async function save() {
     if (!name.trim() || busy || have) return;
     setBusy(true); setError('');
-    try { onSaved(await addSupplier(owner, name)); } catch (e) { setError((e as Error).message); setBusy(false); }
+    try { onSaved(await addSupplier(owner, name, nick)); } catch (e) { setError((e as Error).message); setBusy(false); }
   }
   return (
     <Window title="Новый поставщик" sub="Сначала сохраните компанию, остальное добавите в её карточке" onClose={onClose}>
       <form onSubmit={e => { e.preventDefault(); void save(); }}>
         <div className="px-5 py-4">
           <label className="block text-[12.5px] text-zinc-500">Название компании<input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={200} className={`${INPUT} mt-1 text-zinc-900`} /></label>
+          <label className="mt-3 block text-[12.5px] text-zinc-500">Никнейм<input value={nick} onChange={e => setNick(e.target.value)} maxLength={60} placeholder="Как называете между собой" className={`${INPUT} mt-1 text-zinc-900`} /></label>
           {have && <p className="mt-2 text-[12.5px] text-zinc-600">Уже сохранена. <button type="button" onClick={() => onOpen(have)} className="font-medium text-accent-600 hover:underline">Открыть</button></p>}
           {error && <p className="mt-2 text-[12.5px] text-red-600">{error}</p>}
         </div>
@@ -157,10 +159,11 @@ function Card({ owner, supplier, onClose, onChanged, onSaved, onDeleted }: { own
   const fromList = (found: string[]) => { addBrands(owner, supplier.id, found).then(s => { if (!s) return; onChanged(s); setFirst(f => ({ ...f, brands: s.brands })); setV(x => ({ ...x, brands: [...x.brands, ...s.brands.filter(b => !first.brands.some(y => sameName(y, b)) && !x.brands.some(y => sameName(y, b)))] })); }, e => setError((e as Error).message)); };
   const label = 'mb-1 block text-[12.5px] text-zinc-500';
   return (
-    <Window title={v.company || 'Поставщик'} onClose={close}>
+    <Window title={v.company || 'Поставщик'} sub={v.nick || undefined} onClose={close}>
       <form onSubmit={e => { e.preventDefault(); save(); }} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <label className="block"><span className={label}>Название компании</span><input value={v.company} onChange={e => set({ company: e.target.value })} maxLength={200} className={INPUT} /></label>
+          <label className="block"><span className={label}>Никнейм</span><input value={v.nick} onChange={e => set({ nick: e.target.value })} maxLength={60} placeholder="Как называете между собой" className={INPUT} /></label>
           <div>
             <span className={label}>Продавцы и контакты</span>
             <div className="space-y-2">

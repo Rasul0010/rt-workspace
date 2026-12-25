@@ -13,6 +13,7 @@ create table if not exists public.suppliers (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.suppliers add column if not exists nick text not null default '' check (length(nick) <= 60); -- what we call them ourselves
 create unique index if not exists suppliers_company on public.suppliers (owner, lower(btrim(company)));
 alter table public.suppliers enable row level security;
 drop policy if exists "admin suppliers" on public.suppliers;
@@ -79,7 +80,7 @@ create policy "admin supplier files" on public.supplier_files for all to authent
   with check ((select public.is_staff() and public.app_role() = 'admin') and owner = 'admin');
 revoke all on public.supplier_files from anon;
 revoke truncate on public.supplier_files from authenticated;
-insert into storage.buckets (id, name, public, file_size_limit) values ('supplier-files', 'supplier-files', false, 26214400) on conflict (id) do nothing;
+insert into storage.buckets (id, name, public, file_size_limit) values ('supplier-files', 'supplier-files', false, 52428800) on conflict (id) do update set file_size_limit = excluded.file_size_limit;
 drop policy if exists "admin supplier storage" on storage.objects;
 create policy "admin supplier storage" on storage.objects for all to authenticated
   using (bucket_id = 'supplier-files' and (select public.is_staff() and public.app_role() = 'admin'))

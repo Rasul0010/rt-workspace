@@ -1,6 +1,8 @@
 // Files and photos for Джорджик: made small in the browser and sent with the question. They are
-// not stored anywhere; what he found in them stays in the chat. A big table goes whole (bigTable.ts).
+// not stored anywhere; what he found in them stays in the chat. A big table goes whole (bigTable.ts), a big PDF
+// goes as light pictures of its pages, a long one as its words (bigPdf.ts): the size of the file itself does not matter.
 
+import { openPdf } from './bigPdf';
 import { asTable, brief, MAX_ROWS, pack, toText } from './bigTable';
 
 export type DogFile = { kind: 'table'; name: string; rows: number; brief: string; data: string } | { kind: 'image'; name: string; media: 'image/jpeg'; data: string } | { kind: 'pdf'; name: string; data: string } | { kind: 'text'; name: string; text: string };
@@ -36,12 +38,32 @@ async function table(name: string, rows: string[][]): Promise<DogFile> {
   return { kind: 'table', name, rows: t.rows.length, brief: JSON.stringify(brief(t)), data: await pack(toText(t)) };
 }
 
-export async function readFile(file: File): Promise<DogFile[]> {
+const PLAIN = 6_000_000, PAGES = 40; // a PDF up to this goes as it is; more pages as pictures would cost dollars
+const LIGHT = 4_600_000; // bytes of a light PDF, with room for the letters around it
+
+async function pdf(file: File, onStep?: (s: string) => void): Promise<DogFile[]> {
+  const whole = async (): Promise<DogFile[]> => [{ kind: 'pdf', name: file.name, data: await base64(file) }];
+  let doc;
+  try { doc = await openPdf(file); } catch (e) { if (file.size <= PLAIN && !/парол/.test((e as Error).message)) return whole(); throw e; }
+  try {
+    const all = doc.pages, light = async (pages: number[], name: string, numbered = false): Promise<DogFile> => ({ kind: 'pdf', name, data: await base64(await doc.light(pages, { side: SIDE, limit: LIGHT, numbered, onStep: (n, of) => onStep?.(`Готовлю страницу ${n} из ${of}`) })) });
+    if (all <= PAGES) return file.size <= PLAIN ? await whole() : [await light(Array.from({ length: all }, (_, i) => i + 1), file.name)];
+    const rows: string[][] = [['Страница', 'Текст']], bare: number[] = [];
+    for (let n = 1; n <= all; n++) {
+      if (n % 10 === 1) onStep?.(`Читаю страницу ${n} из ${all}`);
+      const lines = await doc.words(n);
+      if (lines.join('').length < 40) bare.push(n);
+      for (const l of lines) for (let i = 0; i < l.length; i += 190) rows.push([String(n), l.slice(i, i + 190)]);
+    }
+    const out: DogFile[] = rows.length > 1 ? [await table(`${file.name}, текст всех ${all} страниц`, rows)] : [];
+    if (bare.length) out.push(await light(bare.slice(0, PAGES), `${file.name}, ${bare.length > PAGES ? `первые ${PAGES} из ${bare.length} страниц` : `страницы (${bare.length})`} без текста`, true));
+    return out;
+  } finally { doc.close(); }
+}
+
+export async function readFile(file: File, onStep?: (s: string) => void): Promise<DogFile[]> {
   if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(file.name)) return [await photo(file)];
-  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
-    if (file.size > 6_000_000) throw new Error(`${file.name}: файл больше 6 МБ`);
-    return [{ kind: 'pdf', name: file.name, data: await base64(file) }];
-  }
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return pdf(file, onStep);
   if (/\.(xlsx?|csv)$/i.test(file.name)) {
     const { readSheets } = await import('./productsExcel');
     const sheets = await readSheets(file).catch(() => { throw new Error(`Не смог прочитать ${file.name}`); });

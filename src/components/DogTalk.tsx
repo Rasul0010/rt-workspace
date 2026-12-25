@@ -164,6 +164,7 @@ export default function DogTalk(props: Props) {
   const dropNow = useRef<() => void>(() => undefined);
   const end = useRef<HTMLDivElement>(null);
   const [files, setFiles] = useState<DogFile[]>([]);
+  const [step, setStep] = useState('');
   const [reading, setReading] = useState(false); // a file is being made ready
   const picker = useRef<HTMLInputElement>(null);
 
@@ -518,10 +519,10 @@ export default function DogTalk(props: Props) {
     setNote(''); setReading(true);
     const out = [...files], bad: string[] = [];
     for (const f of list) {
-      try { const x = await readFile(f); if (out.length + x.length > MAX_PARTS) { bad.push(`Не больше ${MAX_PARTS} файлов и листов за раз`); break; } if ([...out, ...x].reduce((s, y) => s + sizeOf(y), 0) > MAX_TOTAL) bad.push(`${f.name}: вместе слишком много, отправьте отдельно`); else out.push(...x); } catch (e) { bad.push((e as Error).message); }
+      try { const x = await readFile(f, setStep); if (out.length + x.length > MAX_PARTS) { bad.push(`Не больше ${MAX_PARTS} файлов и листов за раз`); break; } if ([...out, ...x].reduce((s, y) => s + sizeOf(y), 0) > MAX_TOTAL) bad.push(`${f.name}: вместе слишком много, отправьте отдельно`); else out.push(...x); } catch (e) { bad.push((e as Error).message); }
     }
     if (!alive.current) return;
-    setFiles(out); setReading(false);
+    setFiles(out); setReading(false); setStep('');
     if (bad.length) setNote(bad.join('. '));
   }
 
@@ -581,7 +582,7 @@ export default function DogTalk(props: Props) {
       {(files.length > 0 || reading) && (
         <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pt-2">
           {files.map((f, i) => <span key={i} className="flex h-7 max-w-[200px] items-center gap-1 rounded-full bg-zinc-100 pl-3 pr-1 text-[12px] text-zinc-700"><span className="truncate">{f.name}{f.kind === 'table' ? ` · ${f.rows.toLocaleString('ru-RU')} строк` : ''}</span><button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Убрать ${f.name}`} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-zinc-200"><X size={11} /></button></span>)}
-          {reading && <span className="text-[12px] text-zinc-400">Готовлю файл…</span>}
+          {reading && <span className="text-[12px] text-zinc-400">{step || 'Готовлю файл…'}</span>}
         </div>
       )}
       {note && <p className="px-4 pt-2 text-[12px] text-red-500">{note}</p>}

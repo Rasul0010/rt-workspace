@@ -21,7 +21,7 @@ export default function SupplierFiles({ owner, supplier, onBusy }: { owner: stri
     const bad: string[] = [];
     for (const [i, f] of list.entries()) {
       setNote(`Загружаю ${i + 1} из ${list.length}`);
-      try { const x = await addFile(owner, supplier, f); setFiles(l => [x, ...(l ?? [])]); void previews([x]).then(p => setPics(o => ({ ...o, ...p })), () => undefined); } catch (e) { bad.push((e as Error).message); }
+      try { const x = await addFile(owner, supplier, f, s => setNote(s)); setFiles(l => [x, ...(l ?? [])]); void previews([x]).then(p => setPics(o => ({ ...o, ...p })), () => undefined); } catch (e) { bad.push((e as Error).message); }
     }
     setNote(''); onBusy(false); setError(bad.join('. '));
   }
@@ -30,7 +30,7 @@ export default function SupplierFiles({ owner, supplier, onBusy }: { owner: stri
   function save(f: SupplierFile) { linkTo(f, true).then(u => { const a = document.createElement('a'); a.href = u; a.click(); }, fail); }
   return (
     <div onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); void add([...e.dataTransfer.files]); }} className={over ? 'rounded-xl ring-2 ring-accent-500 ring-offset-4' : ''}>
-      <span className="mb-1 block text-[12.5px] text-zinc-500">Файлы: брошюра, лицензия, фото</span>
+      <span className="mb-1 block text-[12.5px] text-zinc-500">Файлы: брошюра, лицензия, фото. До 50 МБ, PDF больше сожму сам</span>
       {(files ?? []).map(f => (
         <div key={f.id} className="flex items-center gap-2.5 border-b border-zinc-100 py-2 last:border-b-0">
           <button type="button" onClick={() => open(f)} title="Открыть" className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
