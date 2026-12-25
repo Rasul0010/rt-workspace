@@ -275,7 +275,8 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     switch (tab) {
       case 'accountant': return <AccountantPage key={`acc-${refreshKey}`} onBack={goBack} owner={owner} />;
       case 'clients':    return <ClientsPage key={`cli-${refreshKey}`} owner={owner} />;
-      case 'suppliers':  return <SuppliersPage key={`sup-${refreshKey}`} owner={owner} />;
+      case 'suppliers':  return <SuppliersPage key={`sup-${refreshKey}`} owner={owner}
+        onOpenOrder={o => { requestOpenProforma(o.id); navigate(o.confirmed ? 'invoice' : 'smeta'); }} />;
       case 'products':   return <ProductsPage key={`prod-${refreshKey}`} owner={owner} />;
       case 'orders':     return <OrdersPage key={`orders-${refreshKey}`} owner={owner}
         onOpen={p => { requestOpenProforma(p.id); navigate(p.confirmed ? 'invoice' : 'smeta'); }}

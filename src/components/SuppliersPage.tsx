@@ -8,6 +8,7 @@ import { GROUP, GROUP_TITLE } from '../lib/sheet';
 import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
+import SupplierStatement, { type OpenOrder } from './SupplierStatement';
 import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
 /** The blue mark of a trusted supplier. */
@@ -20,7 +21,7 @@ const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium t
 const Face = ({ name, size = 'sm' }: { name: string; size?: 'sm' | 'lg' }) => { const w = name.trim().split(/[\s.,-]+/).filter(Boolean); return <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#a5abb8] to-[#858b99] font-semibold text-white ${size === 'lg' ? 'h-[84px] w-[84px] text-[34px]' : 'h-11 w-11 text-[16px]'}`}>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase() || '+'}</span>; };
 
 /** Section «Поставщики»: first the company is saved, then its card takes sellers, contacts, place, brands and service. */
-export default function SuppliersPage({ owner }: { owner: string }) {
+export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<Supplier[] | null>(null);
   const [error, setError] = useState('');
   const [names, setNames] = useState<string[]>([]);
@@ -124,7 +125,7 @@ export default function SuppliersPage({ owner }: { owner: string }) {
         </div>
       )}
       {adding && <NewSupplier owner={owner} list={list ?? []} onClose={() => setAdding(false)} onOpen={x => { setAdding(false); setFresh(false); setOpen(x); }} onSaved={x => { put(x); setAdding(false); setFresh(true); setOpen(x); }} />}
-      {open && <Card key={open.id} owner={owner} supplier={open} fresh={fresh} onClose={() => setOpen(null)} onChanged={x => { put(x); setOpen(o => (o?.id === x.id ? x : o)); }} onDeleted={() => { setList(l => (l ?? []).filter(y => y.id !== open.id)); setOpen(null); }} />}
+      {open && <Card key={open.id} owner={owner} onOpenOrder={onOpenOrder} supplier={open} fresh={fresh} onClose={() => setOpen(null)} onChanged={x => { put(x); setOpen(o => (o?.id === x.id ? x : o)); }} onDeleted={() => { setList(l => (l ?? []).filter(y => y.id !== open.id)); setOpen(null); }} />}
     </div>
   );
 }
@@ -183,7 +184,7 @@ function NewSupplier({ owner, list, onClose, onOpen, onSaved }: { owner: string;
 const EMPTY: Seller = { name: '', phone: '', email: '' };
 const telOf = (s: string) => `tel:${s.replace(/[^+\d]/g, '')}`;
 /** The card is read first, like a contact; «Изменить» turns it into a form. */
-function Card({ owner, supplier, fresh, onClose, onChanged, onDeleted }: { owner: string; supplier: Supplier; /** just made: the form is open at once */ fresh: boolean; onClose: () => void; onChanged: (s: Supplier) => void; onDeleted: () => void }) {
+function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDeleted }: { owner: string; onOpenOrder?: OpenOrder; supplier: Supplier; /** just made: the form is open at once */ fresh: boolean; onClose: () => void; onChanged: (s: Supplier) => void; onDeleted: () => void }) {
   const [editing, setEditing] = useState(fresh);
   const [marking, setMarking] = useState(false);
   const [allBrands, setAllBrands] = useState(false);
@@ -214,6 +215,7 @@ function Card({ owner, supplier, fresh, onClose, onChanged, onDeleted }: { owner
           <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}{action('Написать', Mail, mail && `mailto:${mail.trim()}`)}
             <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition active:scale-[0.97] ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
+        <SupplierStatement owner={owner} supplier={supplier} onOpenOrder={onOpenOrder} />
         {supplier.sellers.length > 0 && <Group title="Продавцы">{supplier.sellers.map((s, i) => (
           <div key={i} className="px-4 py-3">
             {s.name && <p className="text-[16px] font-medium leading-snug text-zinc-900">{s.name}</p>}
