@@ -39,7 +39,7 @@ export interface DogAction {
 export interface DogLine { article: string; brand: string; description: string; quantity: number; supplier: string; buy: number; sale: number }
 /** Section of the site to show, and what to show in it. */
 export type Place = { section: 'products' | 'requests' | 'clients' | 'suppliers' | 'orders' | 'accountant' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
-export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move; /** what the AI took for it, USD */ cost?: number }
+export interface DogReply { reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move; /** what the AI took for it, USD */ cost?: number; /** he looked on the web */ web?: boolean }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
 const PRICE = { AED: 'price_aed', USD: 'price_usd', TJS: 'price_tjs' } as const;
@@ -53,7 +53,7 @@ let noAiUntil = 0; // the AI is not connected: do not ask it before every answer
 export async function askDog(text: string, talk: ChatLine[], owner: string, about: About = {}, onText?: (t: string) => void): Promise<DogReply> {
   const history = talk.map(h => ({ ...h, text: withoutProfit(h.text) })); // the profit never goes to the AI
   const files = about.files ?? [], web = !files.length && wantsWeb(text);
-  const paid = (r: DogReply) => { if (r.cost) addSpend(owner, files.length ? 'фото и файлы' : web ? 'проверка в интернете' : about.chat ? 'чаты заказов' : 'вопросы', r.cost); return r; };
+  const paid = (r: DogReply) => { if (r.cost) addSpend(owner, files.length ? 'фото и файлы' : web || r.web ? 'проверка в интернете' : about.chat ? 'чаты заказов' : 'вопросы', r.cost); return r; };
   if (!files.length) {
     if (asksSpend(text)) return { reply: spendReport(), actions: [] };
     const wish = memoryWish(text, history);

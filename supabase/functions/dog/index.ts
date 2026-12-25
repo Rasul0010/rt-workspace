@@ -156,14 +156,22 @@ Deno.serve(async req => {
       const history = (Array.isArray(body.history) ? body.history : []).slice(-12).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 6000) }));
       const go = (onText?: (t: string) => void) => ask(new Anthropic({ apiKey: key, timeout: files.length ? 130_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about, onText);
       const web = wantsWeb(text) && !files.length && body.teach !== true, goWeb = (onText?: (t: string) => void) => askWeb(new Anthropic({ apiKey: key, timeout: 120_000, maxRetries: 1 }), db, OWNER, text, history, about.order, onText);
-      if (body.stream !== true) return json(await (web ? goWeb() : go()));
+      // Not in our data: he looks on the web by himself.
+      const goAny = async (onText?: (t: string) => void) => {
+        const { look, ...r } = await go(onText);
+        if (!look) return r;
+        onText?.('Ищу в интернете…');
+        try { const found = await askWeb(new Anthropic({ apiKey: key, timeout: 100_000, maxRetries: 0 }), db, OWNER, look, [], null, onText); return { ...found, cost: (r.cost ?? 0) + (found.cost ?? 0) }; }
+        catch (e) { console.error('web', String(e).slice(0, 200)); return { ...r, reply: 'Не получилось поискать в интернете. Попробуйте ещё раз.' }; }
+      };
+      if (body.stream !== true) return json(await (web ? goWeb() : goAny()));
       // The site shows and says the answer while it is being written (src/lib/dogStream.ts).
       const enc = new TextEncoder();
       let open = true;
       return new Response(new ReadableStream({
         async start(c) {
           const send = (x: unknown) => { if (open) try { c.enqueue(enc.encode(`data: ${JSON.stringify(x)}\n\n`)); } catch { open = false; } };
-          try { let last = ''; send({ done: await (web ? goWeb : go)(t => { if (t !== last) { last = t; send({ t }); } }) }); } catch (e) { send({ error: String(e) }); }
+          try { let last = ''; send({ done: await (web ? goWeb : goAny)(t => { if (t !== last) { last = t; send({ t }); } }) }); } catch (e) { send({ error: String(e) }); }
           if (open) { open = false; c.close(); }
         },
         cancel() { open = false; },
