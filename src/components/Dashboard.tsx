@@ -173,8 +173,8 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
 
   // Notification tap / bell item → that section, opened on the exact item.
   const [dogCall, setDogCall] = useState({ n: 0, what: '' });
-  // «Бухгалтерия» is closed for Джорджик: there he is not on the page at all, so he neither sees nor hears.
-  const noDog = tab === 'delivery' && !showSettings;
+  // «Бухгалтер» and «Бухгалтерия» are closed for Джорджик: there he is not on the page at all, so he neither sees nor hears.
+  const noDog = PROTECTED_TABS.includes(tab) && !showSettings;
   useEffect(() => { if (noDog) setDogCall({ n: 0, what: '' }); }, [noDog]);
   function openTarget(kind: FocusKind, target: string) {
     if (kind === 'dog') { if (noDog) navigate('requests'); setDogCall(c => ({ n: c.n + 1, what: target })); return; }
@@ -259,9 +259,9 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     setPendingTab(null);
   }
 
-  /** byDog: past «Бухгалтерия», where he may not go. */
+  /** byDog: past «Бухгалтер» and «Бухгалтерия», where he may not go. */
   function goBack(byDog: unknown = false) { // also gets the click event of the button
-    const back = byDog === true ? history.filter(t => t !== 'delivery') : history;
+    const back = byDog === true ? history.filter(t => !PROTECTED_TABS.includes(t)) : history;
     if (back.length === 0) return;
     setHistory(back.slice(0, -1));
     setTab(back[back.length - 1]);

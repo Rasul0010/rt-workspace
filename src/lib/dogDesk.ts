@@ -5,7 +5,7 @@ import { HEADS, low, partAsked } from './dayStory';
 
 /** place: the corner on a computer. The order is the same as of the report's parts. */
 export const DESK = [
-  { name: 'Бухгалтерия', ask: 'Спросите про оплаты', place: 'lg:col-start-3 lg:row-start-1' },
+  { name: 'Оплаты', ask: 'Спросите про оплаты', place: 'lg:col-start-3 lg:row-start-1' },
   { name: 'Доставки', ask: 'Спросите про доставки', place: 'lg:col-start-1 lg:row-start-1' },
   { name: 'Заказы', ask: 'Спросите про заказы', place: 'lg:col-start-1 lg:row-start-2' },
   { name: 'Напоминания', ask: 'Спросите про напоминания', place: 'lg:col-start-3 lg:row-start-2' },
@@ -21,8 +21,7 @@ export const asksForDesk = (text: string) => {
 /** «С чего начать?», «что делать первым?» */
 export const asksForStart = (text: string) => /^(?:(?:джордж\S*|а|и|ну|так|скажи|мне|тогда) )*(?:с чего (?:мне |нам |лучше )*(?:начать|начинать|начнем)|что (?:мне |нам |надо |нужно )*(?:делать|сделать) (?:первым|сначала|в первую очередь))/.test(low(text));
 
-/** Which chat is named: «бухгалтерия», «доставки», «дальше»; from: where he is now, -1 = the middle. */
+/** Which chat is named: «оплаты», «доставки», «дальше»; from: where he is now, -1 = the middle. */
 export function deskPart(text: string, from: number): number {
-  if (/^(?:(?:джордж\S*|а|и|ну|теперь|давай|покажи|открой|расскажи|что|там|про|по|в) )*бухгалтери\S*$/.test(low(text))) return 0;
   return partAsked(text, [{ role: 'assistant', text: (from < 0 ? HEADS : [HEADS[from]]).map(h => `## ${h}`).join('\n') }]);
 }

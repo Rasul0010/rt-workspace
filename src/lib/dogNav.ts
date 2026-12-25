@@ -6,11 +6,10 @@ import { findClient, toArticle } from './dogBrain';
 
 export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'no'; said: string } | { do: 'close' } | { do: 'rest' } | { do: 'review'; /** the rest, not urgent */ rest?: boolean } | { do: 'offers' } | { do: 'wide'; on: boolean } | { do: 'chats'; memory?: boolean } | { do: 'chat'; fresh: boolean } | { do: 'history' };
 
-/** «Бухгалтерия» is closed for him: he is not shown there and does not open it. «Бухгалтер» is another section. */
-const CLOSED = /бухгалтери[яиюей]+(?![а-я])/;
-export const NO_ENTRY = 'В «Бухгалтерию» у меня нет доступа. Откройте её сами.';
+/** «Бухгалтер» and «Бухгалтерия» are closed for him: he is not shown there and does not open them. */
+const CLOSED = /бухгалт/;
+export const NO_ENTRY = 'В разделы «Бухгалтер» и «Бухгалтерия» у меня нет доступа. Откройте их сами.';
 const SECTIONS: [RegExp, Exclude<Place['section'], 'order'>, string][] = [
-  [/бухгалтер[а-я]*/, 'accountant', 'Введите пароль, и раздел «Бухгалтер» откроется.'],
   [/настро[а-я]*/, 'settings', 'Открыл настройки.'],
   [/архив[а-я]*/, 'archive', 'Открыл архив.'],
   [/товар[а-я]*|каталог[а-я]*|артикул[а-я]*/, 'products', 'Открыл товары.'],
@@ -97,6 +96,7 @@ export function pressButton(name: string): string {
   const all = [...document.querySelectorAll<HTMLElement>('button,a[href],[role=button],[role=tab]')].filter(e => outside(e) && e.offsetParent && !(e as HTMLButtonElement).disabled);
   const label = (e: HTMLElement) => cleanSaid(e.innerText || e.getAttribute('aria-label') || e.title || '');
   const hits = all.filter(e => label(e) === want), near = hits.length ? hits : want.length > 3 ? all.filter(e => label(e).startsWith(want)) : [];
+  if (near.some(e => CLOSED.test(label(e)))) return NO_ENTRY;
   if (!near.length) return `Не нашёл кнопку «${name}».`;
   if (near.length > 1) return `Кнопок «${name}» несколько, нажмите нужную.`;
   if (RISKY.test(near[0].innerText + near[0].title + (near[0].getAttribute('aria-label') ?? ''))) return `«${name}» нажмите сами: эта кнопка меняет данные.`;

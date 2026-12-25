@@ -584,7 +584,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
               );
   const aloud = (t: string, whole = false): Phrase[] => phrasesOf(t, whole ? 60 : 5).map(x => ({ text: sayCodes(x) }));
 
-  /** «Дай отчёт»: four chats around him; then «бухгалтерия», «доставки», «дальше» → that chat is read aloud. */
+  /** «Дай отчёт»: four chats around him; then «оплаты», «доставки», «дальше» → that chat is read aloud. */
   function askDesk(task: string, from: number) {
     const read = (parts: string[], first: number, whole: boolean, then = '') => (done?: () => void) => {
       if (!voice) { done?.(); return; }

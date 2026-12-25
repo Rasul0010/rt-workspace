@@ -38,7 +38,7 @@ export interface DogAction {
 /** One article of an order; 0 and '' = not said. */
 export interface DogLine { article: string; brand: string; description: string; quantity: number; supplier: string; buy: number; sale: number }
 /** Section of the site to show, and what to show in it. */
-export type Place = { section: 'products' | 'requests' | 'clients' | 'suppliers' | 'orders' | 'accountant' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
+export type Place = { section: 'products' | 'requests' | 'clients' | 'suppliers' | 'orders' | 'settings' | 'archive' | 'new-order' | 'back' | 'refresh'; focus?: string } | { section: 'order'; focus: string; confirmed: boolean };
 export interface DogReply { /** ready message to anyone: a client, a supplier, a friend */ letter?: { to: string; text: string }; reply: string; actions: DogAction[]; /** drive the site, done at once */ move?: Move; /** what the AI took for it, USD */ cost?: number; /** he looked on the web */ web?: boolean }
 export interface ChatLine { role: 'user' | 'assistant'; text: string }
 
