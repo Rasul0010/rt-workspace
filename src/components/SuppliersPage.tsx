@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BadgeCheck, Check, ChevronRight, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
+import { BadgeCheck, Check, SlidersHorizontal, ChevronRight, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
 import { CARS, PARTS, partsOf, allCars, carWords, carsOf, flipCar, hasCars, setAllCars } from '../lib/carMakes';
 import { plural } from '../lib/watchdog';
 import { takeFocus } from '../lib/focus';
@@ -16,7 +16,7 @@ const NO_PLACE = 'no-place';
 const kindsOf = (s: Supplier) => KINDS.filter(k => s.kinds.includes(k.id)).map(k => k.label).join(', ');
 /** Under the place in the list. */
 const tagsOf = (s: Supplier) => [...partsOf(s.kinds), kindsOf(s)].filter(Boolean).join(', ');
-const chip = (on: boolean) => `h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900 hover:bg-white/70'}`;
+const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900 hover:bg-[#e9e9ee]'}`;
 const Face = ({ name, size = 'sm' }: { name: string; size?: 'sm' | 'lg' }) => { const w = name.trim().split(/[\s.,-]+/).filter(Boolean); return <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#a5abb8] to-[#858b99] font-semibold text-white ${size === 'lg' ? 'h-[84px] w-[84px] text-[34px]' : 'h-11 w-11 text-[16px]'}`}>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase() || '+'}</span>; };
 
 /** Section «Поставщики»: first the company is saved, then its card takes sellers, contacts, place, brands and service. */
@@ -28,6 +28,13 @@ export default function SuppliersPage({ owner }: { owner: string }) {
   const [only, setOnly] = useState<string[]>([]); // chosen places and kinds
   const [brandOnly, setBrandOnly] = useState(''); // «Все бренды»
   const [carOnly, setCarOnly] = useState(''); // «Все автомобили»
+  const [filter, setFilter] = useState(false); // the panel is open
+  useEffect(() => {
+    if (!filter) return;
+    const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement).closest?.('[data-filter]')) setFilter(false); };
+    document.addEventListener('pointerdown', off); document.addEventListener('keydown', off);
+    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', off); };
+  }, [filter]);
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<Supplier | null>(null);
   const [fresh, setFresh] = useState(false); // the open one has just been made
@@ -49,6 +56,19 @@ export default function SuppliersPage({ owner }: { owner: string }) {
   const put = (x: Supplier) => setList(l => [...(l ?? []).filter(y => y.id !== x.id), x].sort((a, b) => a.company.localeCompare(b.company, 'ru')));
   const missing = names.filter(n => !(list ?? []).some(x => isCalled(x, n)));
   const toggle = (id: string) => setOnly(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id]));
+  const groups: [string, { id: string; label: string }[]][] = [
+    ['Статус', [{ id: TRUSTED, label: 'Проверенные' }]],
+    ['Где находится', [...PLACES.map(p => ({ id: p, label: p })), ...((list ?? []).some(x => !x.places.length) || only.includes(NO_PLACE) ? [{ id: NO_PLACE, label: 'Без места' }] : [])]],
+    ['Запчасти', PARTS], ['Тип', KINDS],
+  ];
+  // What is chosen is seen without opening the filter.
+  const chosen = [
+    ...groups.flatMap(([, l]) => l).filter(o => only.includes(o.id)).map(o => ({ label: o.label, off: () => toggle(o.id) })),
+    ...(carOnly ? [{ label: CARS.find(c => c.id === carOnly)?.label ?? '', off: () => setCarOnly('') }] : []),
+    ...(brandOnly ? [{ label: brandOnly, off: () => setBrandOnly('') }] : []),
+  ];
+  const reset = () => { setOnly([]); setCarOnly(''); setBrandOnly(''); };
+  const select = 'h-11 min-w-0 flex-1 cursor-pointer appearance-none bg-transparent text-right text-[15px] text-accent-600 outline-none [text-align-last:right]';
   return (
     <div className="w-full px-4 pb-28 pt-6 sm:px-6">
       <div className="flex items-end justify-between gap-3">
@@ -58,29 +78,38 @@ export default function SuppliersPage({ owner }: { owner: string }) {
         </div>
         <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="mb-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700"><Plus size={22} /></button>
       </div>
-      <div className="relative mt-4">
+      <div className="relative mt-4 flex gap-2" data-filter>
+        <div className="relative min-w-0 flex-1">
         <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск" aria-label="Найти поставщика" className="h-10 w-full rounded-xl bg-black/[0.06] pl-10 pr-9 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-500" />
         {q && <button type="button" onClick={() => setQ('')} title="Очистить поиск" aria-label="Очистить поиск" className="absolute right-2.5 top-1/2 flex h-[18px] w-[18px] -translate-y-1/2 items-center justify-center rounded-full bg-zinc-400 text-white"><X size={11} strokeWidth={3} /></button>}
+        </div>
+        <button type="button" onClick={() => setFilter(x => !x)} aria-expanded={filter} aria-label="Фильтр" className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-[15px] font-medium transition active:scale-[0.97] ${filter || chosen.length ? 'bg-accent-600 text-white' : 'bg-black/[0.06] text-zinc-900 hover:bg-black/[0.09]'}`}><SlidersHorizontal size={17} /><span className="hidden sm:inline">Фильтр</span>{chosen.length > 0 && <span>{chosen.length}</span>}</button>
+        {filter && (
+          <div role="dialog" aria-label="Фильтр поставщиков" className="dog-menu absolute right-0 top-12 z-30 max-h-[70vh] w-full overflow-y-auto rounded-[20px] bg-white p-4 shadow-[0_0_0_0.5px_rgb(0_0_0_/_0.12),0_16px_48px_rgb(0_0_0_/_0.18)] sm:w-[380px]">
+            <div className="flex h-7 items-center justify-between"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Фильтр</p>{chosen.length > 0 && <button type="button" onClick={reset} className="text-[15px] text-accent-600 active:opacity-50">Сбросить</button>}</div>
+            {groups.map(([title, l]) => <div key={title} className="mt-3.5"><p className="mb-1.5 text-[13px] text-zinc-500">{title}</p><div className="flex flex-wrap gap-2">{l.map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={pill(only.includes(o.id))}>{o.label}</button>)}</div></div>)}
+            <div className="mt-4 divide-y divide-black/[0.07] border-t border-black/[0.07]">
+              <label className="flex items-center gap-3 text-[15px] text-zinc-900">Автомобили<select value={carOnly} onChange={e => setCarOnly(e.target.value)} aria-label="Автомобили" className={select}><option value="">Все</option>{CARS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
+              {brands.length > 0 && <label className="flex items-center gap-3 text-[15px] text-zinc-900">Бренд<select value={brands.some(b => sameName(b.name, brandOnly)) ? brandOnly : ''} onChange={e => setBrandOnly(e.target.value)} aria-label="Бренд" className={select}><option value="">Все</option>{brands.map(b => <option key={b.name} value={b.name}>{b.name} ({b.n})</option>)}</select></label>}
+            </div>
+            <button type="button" onClick={() => setFilter(false)} className="mt-3 h-11 w-full rounded-full bg-accent-600 text-[16px] font-medium text-white transition active:scale-[0.98]">Показать: {shown.length}</button>
+          </div>
+        )}
       </div>
-      <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
-        {brands.length > 0 && <select value={brands.some(b => sameName(b.name, brandOnly)) ? brandOnly : ''} onChange={e => setBrandOnly(e.target.value)} aria-label="Бренд" className={`h-9 max-w-[190px] shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[14px] font-medium outline-none ${brandOnly ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`}><option value="">Все бренды</option>{brands.map(b => <option key={b.name} value={b.name}>{b.name} ({b.n})</option>)}</select>}
-        <select value={carOnly} onChange={e => setCarOnly(e.target.value)} aria-label="Автомобили" className={`h-9 max-w-[190px] shrink-0 cursor-pointer rounded-full border-0 px-3.5 text-[14px] font-medium outline-none ${carOnly ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`}><option value="">Все автомобили</option>{CARS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
-        {[{ id: TRUSTED, label: 'Проверенные' }, ...PLACES.map(p => ({ id: p, label: p })), ...((list ?? []).some(x => !x.places.length) || only.includes(NO_PLACE) ? [{ id: NO_PLACE, label: 'Без места' }] : []), ...PARTS, ...KINDS].map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={chip(only.includes(o.id))}>{o.label}</button>)}
-      </div>
+      {chosen.length > 0 && <div data-filter className="mt-3 flex flex-wrap gap-2">{chosen.map(c => <button key={c.label} type="button" onClick={c.off} aria-label={`Убрать фильтр ${c.label}`} className="flex h-8 items-center gap-1.5 rounded-full bg-accent-50 pl-3 pr-2.5 text-[13px] font-medium text-accent-600 transition active:scale-[0.97]">{c.label}<X size={13} /></button>)}</div>}
 
       {error ? <p className="py-16 text-center text-sm text-zinc-500">{error}</p> : !list ? (
         <div className="flex h-40 items-center justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-700" /></div>
       ) : !shown.length ? <div className="py-20 text-center"><p className="text-[20px] font-semibold tracking-tight text-zinc-900">{list.length ? 'Ничего не найдено' : 'Нет поставщиков'}</p><p className="mt-1 text-[15px] text-zinc-500">{list.length ? 'Проверьте слово или уберите фильтры.' : 'Нажмите «+», чтобы добавить первого.'}</p></div> : (
         <div className="mt-4 overflow-hidden rounded-[20px] bg-white">
-          {shown.map(x => { const s0 = x.sellers[0], sub = [x.nick, x.brands.slice(0, 4).join(', ')].filter(Boolean).join(' · '); return (
+          {shown.map(x => { const s0 = x.sellers[0]; return (
             <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="group relative flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-black/[0.05] hover:bg-black/[0.02]">
               <Face name={x.company} />
-              <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)]">
-                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{sub && <span className="block truncate text-[14px] text-zinc-500 lg:hidden">{sub}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', ') || 'Место не указано', ...partsOf(x.kinds)].join(' · ')}</span>{x.nick && <span className="hidden truncate text-[14px] text-zinc-500 lg:block">{x.nick}</span>}</span>
+              <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{x.nick && <span className="block truncate text-[14px] text-zinc-500">{x.nick}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', ') || 'Место не указано', ...partsOf(x.kinds)].join(' · ')}</span></span>
                 <span className="hidden min-w-0 lg:block">{s0 && <><span className="block truncate text-[15px] text-zinc-900">{s0.name || s0.phone || s0.email}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</span>{s0.name && (s0.phone || s0.email) && <span className="block truncate text-[13px] text-zinc-500">{s0.phone || s0.email}</span>}</>}</span>
                 <span className="hidden min-w-0 lg:block"><span className="block truncate text-[15px] text-zinc-900">{x.places.join(', ') || <span className="text-zinc-400">Место не указано</span>}</span>{tagsOf(x) && <span className="block truncate text-[13px] text-zinc-500">{tagsOf(x)}</span>}</span>
-                <span className="hidden min-w-0 truncate text-[15px] text-zinc-500 lg:block" title={x.brands.join(', ')}>{x.brands.join(', ')}</span>
               </span>
               <ChevronRight size={17} className="shrink-0 text-zinc-300" />
               <span className="absolute bottom-0 left-[74px] right-0 h-px bg-black/[0.07] group-last:hidden" />
@@ -157,6 +186,7 @@ const telOf = (s: string) => `tel:${s.replace(/[^+\d]/g, '')}`;
 function Card({ owner, supplier, fresh, onClose, onChanged, onDeleted }: { owner: string; supplier: Supplier; /** just made: the form is open at once */ fresh: boolean; onClose: () => void; onChanged: (s: Supplier) => void; onDeleted: () => void }) {
   const [editing, setEditing] = useState(fresh);
   const [marking, setMarking] = useState(false);
+  const [allBrands, setAllBrands] = useState(false);
   const [loading, setLoading] = useState(false); // a price list is being written
   const [error, setError] = useState('');
   if (editing) return <Edit owner={owner} supplier={supplier} onDone={s => { if (s) onChanged(s); setEditing(false); }} onDeleted={onDeleted} />;
@@ -193,7 +223,7 @@ function Card({ owner, supplier, fresh, onClose, onChanged, onDeleted }: { owner
         ))}</Group>}
         <Group title="Где находится"><div role="group" aria-label="Где находится" className="flex gap-2 p-3">{PLACES.map(p => { const on = supplier.places.includes(p); return <button key={p} type="button" aria-pressed={on} disabled={marking} onClick={() => void change({ places: on ? supplier.places.filter(x => x !== p) : [...supplier.places, p] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p}</button>; })}</div>{supplier.address && row('Адрес', supplier.address)}</Group>
         <Group title="Запчасти"><div role="group" aria-label="Запчасти" className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={supplier.kinds.includes(p.id)} disabled={marking} onClick={() => void change({ kinds: supplier.kinds.includes(p.id) ? supplier.kinds.filter(k => k !== p.id) : [...supplier.kinds, p.id] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${supplier.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
-        {supplier.brands.length > 0 && <Group title="Бренды"><div className="flex flex-wrap gap-1.5 p-3.5">{supplier.brands.map(b => <span key={b} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{b}</span>)}</div></Group>}
+        {supplier.brands.length > 0 && <Group title="Бренды"><div className="flex flex-wrap gap-1.5 p-3.5">{(allBrands ? supplier.brands : supplier.brands.slice(0, 12)).map(b => <span key={b} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{b}</span>)}{!allBrands && supplier.brands.length > 12 && <button type="button" onClick={() => setAllBrands(true)} className="rounded-full px-2 py-1 text-[14px] font-medium text-accent-600 active:opacity-50">Ещё {supplier.brands.length - 12}</button>}</div></Group>}
         {carsOf(supplier.kinds).length > 0 && <Group title="Автомобили"><div className="flex flex-wrap gap-1.5 p-3.5">{(allCars(supplier.kinds) ? [{ id: 'all', label: 'Все марки', makes: '' }] : carsOf(supplier.kinds)).map(c => <span key={c.id} title={c.makes} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{c.label}</span>)}</div></Group>}
         {about && <Group>{kinds && row('Тип', kinds)}{supplier.service && row('Сервис', supplier.service)}{supplier.note && row('Заметка', supplier.note)}</Group>}
         <PriceLists owner={owner} supplier={supplier.id} onBusy={setLoading} onBrands={fromList} />
