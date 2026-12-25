@@ -18,6 +18,9 @@ export const asksForDesk = (text: string) => {
   return asksForReport(text) || (t.split(' ').length <= 9 && /по (?:всем |четырем |каждому |разным )*(?:направлени|раздел|отрасл|чатам)/.test(t));
 };
 
+/** «С чего начать?», «что делать первым?» */
+export const asksForStart = (text: string) => /^(?:(?:джордж\S*|а|и|ну|так|скажи|мне|тогда) )*(?:с чего (?:мне |нам |лучше )*(?:начать|начинать|начнем)|что (?:мне |нам |надо |нужно )*(?:делать|сделать) (?:первым|сначала|в первую очередь))/.test(low(text));
+
 /** Which chat is named: «бухгалтерия», «доставки», «дальше»; from: where he is now, -1 = the middle. */
 export function deskPart(text: string, from: number): number {
   if (/^(?:(?:джордж\S*|а|и|ну|теперь|давай|покажи|открой|расскажи|что|там|про|по|в) )*бухгалтери\S*$/.test(low(text))) return 0;

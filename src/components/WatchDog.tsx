@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DESK, asksForDesk, deskPart } from '../lib/dogDesk';
+import { DESK, asksForDesk, asksForStart, deskPart } from '../lib/dogDesk';
 import { deskNow } from '../lib/dogLocal';
 import { LayoutGrid, Check, ChevronLeft, ChevronRight, ChevronUp, Ear, MoreHorizontal, FileSpreadsheet, FileText, Brain, History, Lightbulb, Maximize2, MessageCircle, Minimize2, Minus, RefreshCw, SquarePen, Volume2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -113,7 +113,7 @@ const NO_STORY = { n: 0, text: '', said: '', quiet: true }, NO_REVIEW = { n: 0, 
 const deskCount = (t: Talk) => t.lines[0].text.split('\n')[0].split(' · ')[1] ?? '';
 /** One line of a part for the ear: how many and the totals. */
 const deskLine = (part: string) => {
-  const rows = part.split('\n'), n = rows[0].split(' · ')[1], total = rows.filter(r => r.startsWith('| Итого')).map(r => r.split('|').map(x => x.trim()).filter(Boolean).pop());
+  const rows = part.split('\n').filter((_, i, l) => !l.slice(1, i + 1).some(r => r.startsWith('## '))), n = rows[0].split(' · ')[1], total = rows.filter(r => r.startsWith('| Итого')).map(r => r.split('|').map(x => x.trim()).filter(Boolean).pop());
   return n ? `${n}${total.length ? `, итого ${total.join(' и ')}` : ''}.` : rows[1] ?? '';
 };
 
@@ -182,7 +182,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const [memory, setMemory] = useState(false); // … opened on «Память»
   const [history, setHistory] = useState(false); // the list of the talks
   const [talk, setTalk] = useState<{ n: number; on: boolean; talk: Talk | null }>({ n: 0, on: false, talk: null }); // on: «Новый чат» or one from the history
-  const [desk, setDesk] = useState<{ n: number; talks: Talk[] } | null>(null); // the report: a chat for each part around him
+  const [desk, setDesk] = useState<{ n: number; talks: Talk[]; start: { text: string; said: string } } | null>(null); // the report: a chat for each part around him
   const [corner, setCorner] = useState(-1); // the chat that is named or touched; -1 = the middle
   const speaker = useRef(-1); // whose answer is read aloud
   useEffect(() => { if (!wide) setDesk(null); }, [wide]);
@@ -586,19 +586,21 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
 
   /** «Дай отчёт»: four chats around him; then «бухгалтерия», «доставки», «дальше» → that chat is read aloud. */
   function askDesk(task: string, from: number) {
-    const read = (parts: string[], first: number, whole: boolean) => (done?: () => void) => {
+    const read = (parts: string[], first: number, whole: boolean, then = '') => (done?: () => void) => {
       if (!voice) { done?.(); return; }
       speaker.current = from;
-      say(parts.flatMap((p, i) => (whole ? aloud(p, true) : [{ text: `${DESK[first + i].name}. ${deskLine(p)}` }]).map(x => ({ text: sayCodes(x.text), id: `desk:${first + i}` }))), false, done);
+      say(parts.flatMap((p, i) => (whole ? aloud(p, true) : aloud(`${DESK[first + i].name}: ${deskLine(p)}`)).map(x => ({ text: sayCodes(x.text), id: `desk:${first + i}` }))).concat(then ? aloud(then).map(x => ({ ...x, id: '' })) : []), false, done);
     };
-    if (asksForDesk(task)) return deskNow(owner).then(parts => {
+    if (asksForDesk(task)) return deskNow(owner).then(({ parts, start }) => {
       if (openNow.current) {
         const at = new Date().toISOString();
-        setDesk(d => ({ n: (d?.n ?? 0) + 1, talks: parts.map((text, i) => ({ id: crypto.randomUUID(), title: DESK[i].name, at, lines: [{ role: 'assistant' as const, text, story: true }] })) }));
+        setDesk(d => ({ n: (d?.n ?? 0) + 1, start, talks: parts.map((text, i) => ({ id: crypto.randomUUID(), title: DESK[i].name, at, lines: [{ role: 'assistant' as const, text, story: true }] })) }));
         setCorner(-1); setBrief(true); setFolded(false); setWide(true); setStory1(s => ({ ...s, n: 0 })); setTalk(t => (t.on ? { ...t, on: false } : t));
       }
-      return { text: 'Отчёт готов. Назовите раздел или спросите в его чате.', say: read(parts, 0, false) };
+      // A phone shows one chat at a time, so there everything is also one under another.
+      return { text: matchMedia('(min-width: 1024px)').matches ? start.text : [start.text, ...parts].join('\n'), say: read(parts, 0, false, start.said) };
     });
+    if (desk && asksForStart(task)) return Promise.resolve({ text: desk.start.text, say: read([], 0, false, desk.start.said) });
     const i = desk ? deskPart(task, from < 0 ? corner : from) : -1;
     if (!desk || i < 0) return null;
     setCorner(i);

@@ -50,7 +50,12 @@ export function phrasesOf(text: string, max = 5): string[] {
     if (b.kind === 'table' && head) { // a part of the report: the number and the sum; asked for alone, also its rows
       const [names, ...all] = b.rows, sum = all.filter(r => r[0] === 'Итого').map(r => r[r.length - 1]).join(' и '), list = all.filter(r => r[0] !== 'Итого');
       out.push(`${head}${sum ? `, итого ${sum}` : ''}.`); head = '';
-      if (parts === 1) { for (const r of list.slice(0, max)) out.push(`${r[0]}, ${r.slice(1).map((c, i) => (names[i + 1] === 'Дней' ? days(Number(c)) : c.replace(/[.\s]+$/, ''))).filter(c => c !== '—').join(', ')}.`); if (list.length > max) out.push(`И ещё ${list.length - max}, всё на экране.`); }
+      if (parts <= 2) { for (const r of list.slice(0, max)) out.push(`${r[0]}, ${r.slice(1).map((c, i) => (names[i + 1] === 'Дней' ? days(Number(c)) : c.replace(/[.\s]+$/, ''))).filter(c => c !== '—').join(', ')}.`); if (list.length > max) out.push(`И ещё ${list.length - max}, всё на экране.`); }
+      continue;
+    }
+    if (b.kind === 'table' && b.rows[0][1] === 'Почему') { // «С чего начать»: the first one whole, then who is next
+      const [one, ...next] = b.rows.slice(1);
+      out.pop(); out.push(`Начните с ${one[0]}: ${one[1]}. ${one[2]}.`, ...(next.length ? [`Потом ${next.slice(0, 2).map(r => r[0]).join(' и ')}.`] : []));
       continue;
     }
     if (b.kind === 'table') { out.push(`Таблица на экране, строк ${b.rows.length - 1}.`); continue; }

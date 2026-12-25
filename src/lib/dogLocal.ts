@@ -53,10 +53,10 @@ async function tipsNow(): Promise<Advised[]> {
 }
 
 /** «Дай отчёт»: the four parts, each for a chat of its own. */
-export async function deskNow(owner: string): Promise<string[]> {
+export async function deskNow(owner: string): Promise<{ parts: string[]; start: { text: string; said: string } }> {
   try {
     const [data, tips] = await Promise.all([rows(owner), tipsNow()]);
-    return currentStory(data, inspect(data).filter(speaksHere()), new Date(), tips).parts;
+    return currentStory(data, inspect(data).filter(speaksHere()), new Date(), tips);
   } catch { throw new Error('Не удалось прочитать данные. Проверьте интернет'); }
 }
 
