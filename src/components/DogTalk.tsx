@@ -12,7 +12,7 @@ import { canHear, hearOnce, onlyListen } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
 import DogLetter from './DogLetter';
-import { letterFor, wantsLetter, type Letter } from '../lib/dogLetter';
+import { letterFor, ownWords, saysWhatsApp, tellsClient, wantsLetter, type Letter } from '../lib/dogLetter';
 import { findClient } from '../lib/dogBrain';
 import { forgetRows, watchRows } from '../lib/dogLocal';
 import { lastUndo, undo, UNDO, withUndo } from '../lib/dogUndo';
@@ -473,14 +473,29 @@ export default function DogTalk(props: Props) {
     setLines(l => [...l, { role: 'assistant', text: t, letter: { ...letter, client } }]); keep(all.current.length - 1); answer(t, spoken);
   }
   /** «Напиши хеликс про оплату»: written here from the rows; false = something else was asked. */
-  async function writeLetter(task: string, spoken: boolean): Promise<boolean> {
+  const waAsk = useRef(''); // «напиши в ватсап» without a client: waits for the code
+  async function writeLetter(said: string, spoken: boolean): Promise<boolean> {
+    const asked = waAsk.current; waAsk.current = '';
+    const task = asked && !saysWhatsApp(said) && said.split(/\s+/).length < 5 && !/покаж|сколько|откр|найд|созда|как|что|долж/i.test(said) ? `${asked} ${said}` : said;
+    const wa = saysWhatsApp(task);
     const about = itemNow.current;
     if (about?.letter && /^(?:(?:ну|давай|да)[\s,]+)*(?:напиши|готовое сообщение|сообщение)(?:[\s,]+(?:ему|ей|им|клиенту|сообщение|об этом|про это|это))*[\s.!]*$/i.test(task)) { showLetter(about.client, about.letter, spoken); return true; }
-    if (!wantsLetter(task)) return false;
+    if (!wa && !wantsLetter(task) && !tellsClient(task)) return false;
     working.current = true;
     try {
-      const d = await watchRows(owner), who = findClient(task.toLowerCase(), d.clients.map(c => c.code))?.code ?? order?.client ?? about?.client ?? '';
-      const l = who ? letterFor(task, who, d) : null;
+      const d = await watchRows(owner), codes = d.clients.map(c => c.code), hit = findClient(task.toLowerCase(), codes);
+      if (asked && task !== said && !hit) return false; // something else was said instead of the code
+      const who = hit?.code ?? order?.client ?? about?.client ?? '';
+      if (!alive.current) return false;
+      if (wa && !who) {
+        waAsk.current = task;
+        const t = 'Кому написать в WhatsApp? Назовите код клиента. Я подготовлю сообщение, а отправите вы сами. Переписку в WhatsApp я не читаю.';
+        setLines(x => [...x, { role: 'assistant', text: t }]); keep(all.current.length - 1); answer(t, spoken);
+        return true;
+      }
+      const own = who && (wa || tellsClient(task)) ? ownWords(task, hit?.rest ?? task) : '';
+      const topic = /^(?:(?:про|об?|насч[её]т|по)\s+)?(?:оплат|долг|достав|подтвер|смет)[а-яё]*(?:\s+заказа?)?[.!]?$/i.test(own);
+      const l: Letter | string | null = !who ? null : own && !topic ? { kind: 'free', text: /^(?:здравствуй|привет|салом|ассалом|добр|hello|hi\b)/i.test(own) ? own : `Здравствуйте! ${own}` } : letterFor(wa ? own || 'напиши' : task, who, d);
       if (!l || !alive.current) return false;
       if (typeof l === 'string') { setLines(x => [...x, { role: 'assistant', text: l }]); keep(all.current.length - 1); answer(l, spoken); } else showLetter(who, l, spoken);
       return true;

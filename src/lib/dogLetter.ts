@@ -4,8 +4,8 @@ import type { Finding, WatchData } from './watchdog';
 
 // Ready messages to clients. Written here from the rows, without the AI; the user copies and sends them.
 
-export interface Letter { kind: 'pay' | 'delivery' | 'confirm' | 'answer' | 'offer' | 'decide' | 'inform' | 'quiet'; /** day of the order, dd.mm */ day?: string; sum?: string; /** several orders */ orders?: number }
-export const LETTER_NAME: Record<Letter['kind'], string> = { pay: 'про оплату', delivery: 'про доставку', confirm: 'про подтверждение заказа', answer: 'про запрос', offer: 'о нашем предложении', decide: 'про решение', inform: 'о доставке', quiet: 'о новом заказе' };
+export interface Letter { kind: 'pay' | 'delivery' | 'confirm' | 'answer' | 'offer' | 'decide' | 'inform' | 'quiet' | 'free'; /** own words of the user */ text?: string; /** day of the order, dd.mm */ day?: string; sum?: string; /** several orders */ orders?: number }
+export const LETTER_NAME: Record<Letter['kind'], string> = { pay: 'про оплату', delivery: 'про доставку', confirm: 'про подтверждение заказа', answer: 'про запрос', offer: 'о нашем предложении', decide: 'про решение', inform: 'о доставке', quiet: 'о новом заказе', free: 'сообщение' };
 
 export function letterText(l: Letter, lang: 'ru' | 'en'): string {
   const ru = lang === 'ru', of = l.day ? (ru ? ` от ${l.day}` : ` of ${l.day}`) : '';
@@ -19,6 +19,7 @@ export function letterText(l: Letter, lang: 'ru' | 'en'): string {
     case 'offer': return ru ? 'Здравствуйте! Напоминаем о нашем предложении. Подскажите, пожалуйста, интересно ли оно вам? Если готовы заказать, мы всё оформим.' : 'Hello! A kind reminder about our offer. Could you please tell us if you are interested? If you are ready to order, we will arrange everything.';
     case 'inform': return ru ? 'Здравствуйте! Доставку по вашему заказу мы организовали. Если есть вопросы, напишите нам. Спасибо!' : 'Hello! We have arranged the delivery of your order. If you have any questions, please write to us. Thank you!';
     case 'decide': return ru ? 'Здравствуйте! Подскажите, пожалуйста, что вы решили по вашему запросу? Если нужно, уточним цены и сроки.' : 'Hello! Could you please tell us what you decided about your request? We can check the prices and delivery time again if needed.';
+    case 'free': return l.text ?? '';
     case 'quiet': return ru ? 'Здравствуйте! Давно не было от вас заказов. Нужны ли сейчас запчасти? Пришлите артикулы, и мы подготовим цены.' : 'Hello! We have not had an order from you for a while. Do you need any spare parts now? Send us the part numbers and we will prepare the prices.';
   }
 }
@@ -45,6 +46,18 @@ export function letterOf(f: Finding, d: WatchData): Letter | undefined {
 const WANTS = /^(?:(?:джордж\S*|ну|а|давай|пожалуйста)[\s,]+)*(?:напиши(?:те)?(?![а-яё])(?=.*(?:сообщени|письм|клиент|(?:^|\s)(?:про|об|о|насч[её]т)\s))|(?:составь|подготовь|сделай)(?:те)?(?![а-яё])(?=.*(?:сообщени|письм)))/i;
 /** «Напиши хеликс про оплату». null: something else, the AI answers. client: found in the words. */
 export const wantsLetter = (t: string) => WANTS.test(t) && !/поставщик|запрос|заметк|запомни|таблиц|отч[её]т|итог/i.test(t) && /сообщени|письм|оплат|долг|достав|подтвер|смет|клиент/i.test(t);
+/** WhatsApp as it is said and heard: «ватсап», «вотс апп», «вацап». */
+const WA = /(?:^|[^а-яёa-z])((?:в|во|на|по|через)\s+)?(whats?\s?app?|wats?app?|(?:в[ао]|уо|уа)т?[сц]\s?[аэ]пп?[а-яё]{0,2})(?![а-яёa-z])/i;
+export const saysWhatsApp = (t: string) => WA.test(t);
+const VERB = /^(?:(?:джордж\S*|ну|а|давай|пожалуйста|можешь|хочу|надо|нужно)[\s,]+)*(?:напиши|написать|отправь|отправить|пошли|послать|скинь|скинуть|сообщи|сообщить|передай|передать|открой|открыть|зайди|зайти)(?:те)?(?![а-яё])/i;
+/** «Напиши TJ-10, что груз приехал»: the words themselves go to the client. rest: the task without the client. '' when nothing was said. */
+export function ownWords(task: string, rest: string): string {
+  const said = task.match(/(?:[\s,]что(?:бы)?\s+|:\s*)(.+)$/is)?.[1] ?? rest.replace(WA, ' ').replace(VERB, ' ').replace(/^[\s,.]*(?:(?:клиент[а-яё]*|сообщени[а-яё]*|письм[а-яё]*|ему|ей|им|чат|с|к|в|от меня|пожалуйста)(?![а-яё])[\s,.]*)+/i, '');
+  const s = said.replace(WA, ' ').replace(/\s+/g, ' ').replace(/^[\s,.!?]+|[\s,]+$/g, '');
+  return s && s[0].toUpperCase() + s.slice(1);
+}
+/** «Напиши TJ-10, что …» without the word WhatsApp: a client and then his message. */
+export const tellsClient = (t: string) => VERB.test(t) && /[\s,]что\s+\S/i.test(t) && !/поставщик|запрос|заметк|запомни|таблиц|отч[её]т|итог|напомни/i.test(t);
 export function letterFor(text: string, client: string, d: WatchData): Letter | string | null {
   const mine = d.orders.filter(o => (o.client_code ?? '').trim().toLowerCase() === client.trim().toLowerCase());
   const debts = mine.filter(o => o.confirmed && invoiceDue(o) > 0.004), wait = mine.filter(o => o.confirmed && !o.delivered), smetas = mine.filter(o => !o.confirmed);

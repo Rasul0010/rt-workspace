@@ -26,7 +26,7 @@ export default function DogLetter({ owner, client, letter }: { owner: string; cl
     <div className="mt-2 rounded-2xl bg-[#f5f5f7] p-3.5">
       <div className="flex items-center gap-1.5">
         <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-zinc-900">{client}, {LETTER_NAME[letter.kind]}</span>
-        {(['ru', 'en'] as const).map(l => <button key={l} type="button" onClick={() => pick(l)} aria-pressed={lang === l} className={`h-7 rounded-full px-2.5 text-[12px] font-medium ${lang === l ? 'bg-accent-600 text-white' : 'bg-white text-zinc-600 hover:bg-zinc-50'}`}>{l === 'ru' ? 'Рус' : 'Eng'}</button>)}
+        {letter.kind !== 'free' && (['ru', 'en'] as const).map(l => <button key={l} type="button" onClick={() => pick(l)} aria-pressed={lang === l} className={`h-7 rounded-full px-2.5 text-[12px] font-medium ${lang === l ? 'bg-accent-600 text-white' : 'bg-white text-zinc-600 hover:bg-zinc-50'}`}>{l === 'ru' ? 'Рус' : 'Eng'}</button>)}
       </div>
       <textarea value={text} onChange={e => { setText(e.target.value); setCopied(''); }} rows={5} aria-label="Сообщение клиенту" className="mt-2 w-full resize-y rounded-xl bg-white p-3 text-[16px] leading-snug text-zinc-800 outline-none focus:ring-2 focus:ring-accent-500 sm:text-[15px]" />
       {numbers && numbers.length > 1 && <div role="group" aria-label="Кому написать" className="mt-1.5 flex flex-wrap gap-1.5">{numbers.map((n, i) => <button key={n} type="button" onClick={() => setTo(i)} aria-pressed={to === i} className={`h-8 rounded-full px-3 text-[13px] font-medium tabular-nums ${to === i ? 'bg-accent-600 text-white' : 'bg-white text-zinc-600 hover:bg-zinc-50'}`}>+{n}</button>)}</div>}
