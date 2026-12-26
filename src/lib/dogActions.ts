@@ -118,7 +118,7 @@ export function describe(a: DogAction): { title: string; text: string; button: s
     case 'set_status': return { title: `Запрос ${a.client}`, text: a.status ? `перенести в «${STATUS[a.status]}»` : '', button: 'Сделать' };
     case 'close_request': return { title: `Отказ по запросу ${a.client}`, text: a.text || 'без причины', button: 'Сделать' };
     case 'update_client': return { title: `Изменить клиента ${a.client}`, text: list(a.name && `имя: ${a.name}`, a.phones && `телефон: ${a.phones}`, a.country && `страна: ${a.country}`), button: 'Сделать' };
-    case 'create_order': return { title: `Создать заказ ${a.client}`, text: list(a.zone, a.order_type.toUpperCase(), a.currency, a.supplier && `поставщик ${a.supplier}`, a.lines.length ? '' : 'пока без товаров'), button: 'Сделать' };
+    case 'create_order': return { title: `Создать заказ ${a.client}`, text: list(a.zone, a.order_type.toUpperCase(), a.currency, 'налог 5%', a.supplier && `поставщик ${a.supplier}`, a.lines.length ? '' : 'пока без товаров'), button: 'Сделать' };
     case 'order_prices': return { title: `Записать в заказ ${a.client}`, text: list(a.supplier && `поставщик ${a.supplier}`, a.currency), button: 'Сделать' };
     case 'choose_supplier': return { title: `Заказ ${a.client}: ${a.supplier ? `взять поставщика ${a.supplier}` : 'взять самые низкие цены'}`, text: a.lines.length ? a.lines.map(l => l.article).join(', ') : 'во всех строках, где он есть', button: 'Сделать' };
     case 'markup': return { title: `Заказ ${a.client}: продажа = закуп + ${a.percent}%`, text: a.lines.length ? a.lines.map(l => l.article).join(', ') : 'во всех строках', button: 'Сделать' };

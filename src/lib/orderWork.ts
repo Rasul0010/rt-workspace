@@ -8,6 +8,8 @@ import { openOrder } from './openOrder';
 // Джорджик fills an order: creates it, writes suppliers' prices and sale prices. Only after the
 // user's «да». An existing smeta is changed only in its open form, after «Изменить».
 
+/** A new order starts with the tax on, as in the order form. */
+const NEW_TAX = 5;
 const blankItem = { uom: 'PCS', supplier_payment: 0, purchase_tax_enabled: false, supplier_paid: false, supplier_discount_percent: 0, supplier_discount_fixed: 0, supplier_discount_mode: 'percent' as const };
 function check(error: unknown) { if (error) throw new Error('Не сохранилось. Попробуйте ещё раз'); }
 
@@ -66,9 +68,9 @@ export async function createOrder(a: DogAction, owner: string): Promise<{ said: 
   const [goods, number] = await Promise.all([catalogue(lines), nextNumber(client.phones ?? '')]);
   const items = lines.map((l, i) => newItem(l, goods[i], a.supplier, a.currency, owner));
   const { data: made, error } = await supabase.from('proformas').insert([{
-    number, client: client.name, client_code: client.code, currency: a.currency, discount_percent: 0, discount_mode: 'percent', discount_fixed: 0, tax_percent: 0, purchase_tax_global: false, notes: '',
+    number, client: client.name, client_code: client.code, currency: a.currency, discount_percent: 0, discount_mode: 'percent', discount_fixed: 0, tax_percent: NEW_TAX, purchase_tax_global: false, notes: '',
     extra_delivery_cost: 0, extra_delivery_label: serializeExpenseLabels({ cost: '', delivery: '', zone: a.zone, orderType: a.order_type }), extra_cost_on_invoice: true, extra_expenses: 0, deposit_amount: 0, delivery_location: '', profit_hidden: false,
-    total_amount: items.reduce((s, i) => s + i.quantity * i.unit_price, 0), confirmed: false, paid: false, delivered: false, archived: false, trashed: false, owner,
+    total_amount: totalOf({ discount_mode: 'percent', discount_fixed: 0, discount_percent: 0, tax_percent: NEW_TAX, extra_expenses: 0 }, items), confirmed: false, paid: false, delivered: false, archived: false, trashed: false, owner,
   }]).select('id').maybeSingle();
   check(error);
   const id = (made as { id: string } | null)?.id;

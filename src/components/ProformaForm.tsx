@@ -102,7 +102,8 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
 
   const [discountMode, setDiscountMode] = useState<'percent' | 'fixed'>(() => proforma?.discount_mode ?? 'percent');
   const [discountFixed, setDiscountFixed] = useState(proforma?.discount_fixed ?? 0);
-  const [taxEnabled, setTaxEnabled] = useState(() => proforma ? proforma.tax_percent > 0 : false);
+  // A new order starts with the tax on; a saved one keeps its own setting.
+  const [taxEnabled, setTaxEnabled] = useState(() => proforma ? proforma.tax_percent > 0 : true);
   const [confirmed, setConfirmed] = useState(() => proforma?.confirmed ?? false);
   const [confirming, setConfirming] = useState(false);
   const [deleteAsk, setDeleteAsk] = useState(false);

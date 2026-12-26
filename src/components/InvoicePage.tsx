@@ -272,6 +272,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     }
 
     const sub = allItems.reduce((s, i) => s + i.quantity * i.unit_price, 0);
+    // The tax of the chosen smetas goes on into the invoice
+    const taxPct = selectedSmetas.some(s => (s.tax_percent ?? 0) > 0) ? TAX_RATE : 0;
 
     // Build number from selected smeta numbers: first full + /suffix for each subsequent
     const smetaNums = selectedSmetas.map(s => s.number ?? '');
@@ -298,9 +300,9 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       discount_percent: 0,
       discount_mode: 'percent',
       discount_fixed: 0,
-      tax_percent: 0,
+      tax_percent: taxPct,
       purchase_tax_global: false,
-      total_amount: sub,
+      total_amount: sub * (1 + taxPct / 100),
       notes: '',
       confirmed: true,
       confirmed_at: new Date().toISOString(),
