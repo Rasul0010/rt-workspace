@@ -7,7 +7,7 @@ import { ago, clientFacts, daysBetween, type Finding, type WatchData } from './w
 import { dayReport, todoOf, type DayRow } from './dayReport';
 import { column, type Row } from './dogText';
 import { BLANK } from './dogBlank';
-import { currentStory, dayStory, partAsked, type Advised } from './dayStory';
+import { currentStory, dayStory, onlyAsked, partAsked, type Advised } from './dayStory';
 
 // Джорджик's own head: understands ordinary questions and tasks without the AI, free and on the device.
 // Pure: the rows come from the caller. When the AI is connected it answers first (see dogActions.askDog).
@@ -210,7 +210,7 @@ export function findOpen(text: string, data: WatchData, now = new Date()): DogRe
 
 export async function think(text: string, history: ChatLine[], b: BrainData, now = new Date()): Promise<DogReply> {
   const part = partAsked(text, history);
-  if (part >= 0) return { reply: currentStory(b.data, b.findings, now, b.tips).parts[part], actions: [] };
+  if (part >= 0) return { reply: onlyAsked(currentStory(b.data, b.findings, now, b.tips).parts[part], text), actions: [] };
   // An answer to his question («Какой бренд?» → «тайхо») completes the task before it.
   let task = text;
   for (let i = history.length - 1; i > 0 && history[i].role === 'assistant' && GLUE[history[i].text] && history[i - 1].role === 'user'; i -= 2) task = history[i - 1].text + GLUE[history[i].text] + task;

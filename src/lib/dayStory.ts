@@ -3,6 +3,7 @@ import { sayCode } from './clientCodes';
 import { statsOf } from './dogStats';
 import { dayReport, todoOf } from './dayReport';
 import { KIND_NAME, kindOfOrder } from './requestFlow';
+import { supplierDues } from './supplierSums';
 import type { Finding, WatchData } from './watchdog';
 
 // Tables Джорджик gives by himself or at once: the report of the day, received payments and sales.
@@ -46,6 +47,16 @@ const part = (title: string, head: string[], rows: string[][], none: string, tot
   `## ${title}${rows.length ? ` · ${rows.length}` : ''}`,
   ...(rows.length ? [row(...head), ...rows.slice(0, SHOWN).map(r => row(...r)), ...totals.map(r => row(...r))] : [none]), ...(rows.length > SHOWN ? [`И ещё ${rows.length - SHOWN}.`] : []),
 ];
+export const TO_SUPPLIERS = 'Оплата поставщикам';
+/** What is still to be paid to the suppliers, as a table. */
+export function suppliersPart(d: WatchData, now = new Date()): { text: string[]; said: string } {
+  const { due, noPrice } = supplierDues(d), day = (v: string) => String(Math.max(0, Math.round((Date.parse(iso(now)) - Date.parse(v)) / DAY)));
+  const text = part(TO_SUPPLIERS, ['Поставщик', 'Дней', 'Осталось'], due.map(x => [x.supplier, day(x.since), `${num(x.left)} ${x.currency}`]), noPrice.length ? 'Сумм пока нет.' : 'Всем поставщикам оплачено.', [...new Set(due.map(x => x.currency))].map(c => ['Итого', '', `${num(cents(due.filter(x => x.currency === c).reduce((s, x) => s + x.left, 0)))} ${c}`]));
+  if (noPrice.length) text.push(`Не вошли товары без цены закупа: ${noPrice.slice(0, 4).map(cell).join(', ')}${noPrice.length > 4 ? ` и ещё ${noPrice.length - 4}` : ''}.`);
+  return { text, said: due.length ? `Поставщикам осталось заплатить ${sums(due.map(x => ({ amount: x.left, currency: x.currency })))}.` : noPrice.length ? 'У неоплаченных поставщиков не указана цена закупа.' : 'Всем поставщикам оплачено.' };
+}
+/** «Оплаты поставщикам», «кому мы должны»: only that table of the payments. */
+export const onlyAsked = (partText: string, text: string) => { const i = /поставщик|кому (?:мы )?должны|мы должны/.test(low(text)) ? partText.indexOf(`## ${TO_SUPPLIERS}`) : -1; return i < 0 ? partText : partText.slice(i); };
 /** «Дай отчёт»: four tables one under another — what is to be paid, to be delivered, what is confirmed, what to remember. */
 export interface Advised { client: string; text: string; when?: string }
 export function currentStory(d: WatchData, findings: Finding[], now = new Date(), tips: Advised[] = []): { parts: string[]; more: string; said: string[]; /** what to do first */ start: { text: string; said: string } } {
@@ -64,14 +75,16 @@ export function currentStory(d: WatchData, findings: Finding[], now = new Date()
   const remind = [...past.map(f => [f.client, f.text.replace(/^Вы просили напомнить: /, ''), 'пора']), ...coming.map(r => { const i = r.text.lastIndexOf(': '); return [r.client, r.text.slice(0, i), r.text.slice(i + 2)]; }),
     ...tips.slice(0, 5).map(t => [t.client || 'Совет', t.text, t.when === 'week' ? 'на неделе' : 'сегодня'])];
   const more = todoOf(findings).filter(f => f.level === 'urgent' && !/^(delivered-unpaid|unpaid|undelivered|due|memory):/.test(f.id));
+  const toPay = suppliersPart(d, now);
   const parts = [
-    part('Текущие оплаты', ['Клиент', 'Дней', 'Осталось'], unpaid.map((o, i) => [name(o), String(since(at(o))), `${num(cents(dues[i].amount))} ${o.currency}`]), 'Все заказы оплачены.', total(dues)),
+    [...part('Текущие оплаты', ['Клиент', 'Дней', 'Осталось'], unpaid.map((o, i) => [name(o), String(since(at(o))), `${num(cents(dues[i].amount))} ${o.currency}`]), 'Все заказы оплачены.', total(dues)), ...toPay.text],
     part('Текущие доставки', ['Клиент', 'Дней', 'Вид'], away.map(o => [name(o), String(since(at(o))), kind(o)]), 'Всё доставлено.'),
     [part('Неподтверждённые заказы', ['Клиент', 'Дней', 'Сумма'], waiting.map(o => [name(o), String(since(o.created_at)), `${num(o.total_amount ?? 0)} ${o.currency}`]), 'Все заказы подтверждены.', total(asked)), part('Подтверждённые за 7 дней', ['Клиент', 'Дата', 'Сумма'], fresh.map(o => [name(o), short(at(o)), `${num(o.total_amount ?? 0)} ${o.currency}`]), 'Новых подтверждений нет.', total(sold))].flat(),
     part('Напоминания и предложения', ['Клиент', 'Что', 'Когда'], remind, 'На ближайшие 7 дней ничего нет.'),
   ].map(p => p.join('\n'));
   const said = [
     unpaid.length ? `Ждём оплату по ${unpaid.length % 10 === 1 && unpaid.length % 100 !== 11 ? `${unpaid.length} заказу` : `${unpaid.length} заказам`}, ${sums(dues)}.` : 'Все заказы оплачены.',
+    toPay.said,
     away.length ? `Осталось доставить: ${plural(away.length, 'заказ', 'заказа', 'заказов')}.` : 'Всё доставлено.',
     waiting.length ? `Не подтверждены: ${plural(waiting.length, 'заказ', 'заказа', 'заказов')}.` : 'Все заказы подтверждены.',
     fresh.length ? `За неделю подтвердили ${plural(fresh.length, 'заказ', 'заказа', 'заказов')}.` : 'За неделю новых подтверждений нет.',
@@ -95,7 +108,7 @@ export function currentStory(d: WatchData, findings: Finding[], now = new Date()
   return { parts, said, start, more: more.length ? `Ещё требуют внимания: ${more.length}. Скажите «по порядку».` : '' };
 }
 
-const ASKS = [/^(?:оплат[а-я]*|долги)$/, /^доставк[а-я]*$/, /^(?:(?:не ?)?подтвержд[а-я]*(?: заказ[а-я]*)?|заказ(?:ы|ам|ах|ами))$/, /^(?:напоминани[а-я]*|предложени[а-я]*|совет[а-я]*)(?: и предложени[а-я]*)?$/];
+const ASKS = [/^(?:оплат[а-я]*|долги|(?:оплат[а-я]*|долг[а-я]*) (?:перед )?поставщик[а-я]*|поставщик[а-я]* оплат[а-я]*|(?:кому|сколько) (?:мы )?(?:еще )?должны(?: поставщик[а-я]*)?|(?:кому|сколько) мы должны|(?:каким|какому) поставщик[а-я]* (?:мы )?(?:еще )?(?:должны|не (?:оплатили|заплатили|оплачено)))$/, /^доставк[а-я]*$/, /^(?:(?:не ?)?подтвержд[а-я]*(?: заказ[а-я]*)?|заказ(?:ы|ам|ах|ами))$/, /^(?:напоминани[а-я]*|предложени[а-я]*|совет[а-я]*)(?: и предложени[а-я]*)?$/];
 export const HEADS = ['Текущие оплаты', 'Текущие доставки', 'Подтверждённые за 7 дней', 'Напоминания и предложения'];
 /** After the report: «оплаты», «расскажи про доставки», «дальше» → which part of it; -1 = something else. */
 export function partAsked(text: string, history: { role: string; text: string }[]): number {

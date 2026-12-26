@@ -1,0 +1,67 @@
+import type { Proforma, ProformaItem } from './supabase';
+import { parseExpenseLabels } from './expenseLabels';
+import type { WatchData } from './watchdog';
+
+// What is bought from a supplier and what is still to be paid. Pure: the reports of the server use it too.
+// Every sum is counted as in the order itself: the supplier's discount first, then his VAT.
+
+export const sameName = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
+/** The supplier is written in an order by the company or by the nickname. */
+export const isCalled = (s: { company: string; nick: string }, name: string) => !!name.trim() && (sameName(s.company, name) || sameName(s.nick, name));
+
+export type BoughtLine = Pick<ProformaItem, 'id' | 'proforma_id' | 'sort_order' | 'article' | 'brand' | 'description' | 'quantity' | 'purchase_price' | 'supplier' | 'supplier_payment' | 'supplier_paid' | 'purchase_tax_enabled' | 'supplier_discount_percent' | 'supplier_discount_fixed' | 'supplier_discount_mode'>;
+export type BoughtOrder = Pick<Proforma, 'id' | 'number' | 'currency' | 'confirmed' | 'confirmed_at' | 'created_at' | 'extra_delivery_label'>;
+export interface StatementLine { id: string; article: string; brand: string; description: string; quantity: number; price: number; /** quantity × price */ sum: number; /** with discount and VAT */ total: number }
+export interface StatementOrder {
+  id: string; number: string; currency: string; confirmed: boolean; date: string;
+  lines: StatementLine[]; goods: number; discount: number; vat: number; total: number; paid: number; left: number; paidOn: string;
+  /** lines without a purchase price: the total is not whole yet */ noPrice: number;
+}
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+const localDay = (v: string | null | undefined) => { if (!v) return ''; const d = new Date(v); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** The orders of the supplier, newest first. `items` are his lines only, under any of his names. */
+export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): StatementOrder[] {
+  const by = new Map<string, BoughtLine[]>();
+  for (const i of [...items].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))) by.set(i.proforma_id, [...(by.get(i.proforma_id) ?? []), i]);
+  return orders.flatMap(o => {
+    const mine = by.get(o.id);
+    if (!mine) return [];
+    let goods = 0, net = 0, vat = 0, paid = 0;
+    const seen = new Set<string>(); // a fixed discount is taken once per name, as in the order
+    const lines = mine.map((i): StatementLine => {
+      const name = (i.supplier ?? '').trim(), price = Number(i.purchase_price) || 0, quantity = Number(i.quantity) || 0, sum = quantity * price;
+      const after = (i.supplier_discount_mode ?? 'percent') === 'percent' ? sum * (1 - (i.supplier_discount_percent ?? 0) / 100) : Math.max(0, sum - (seen.has(name) ? 0 : i.supplier_discount_fixed ?? 0));
+      seen.add(name);
+      const tax = i.purchase_tax_enabled ? after * 0.05 : 0, total = after + tax;
+      goods += sum; net += after; vat += tax; paid += i.supplier_paid ? total : Math.min(Number(i.supplier_payment) || 0, total);
+      return { id: i.id, article: i.article ?? '', brand: i.brand ?? '', description: i.description ?? '', quantity, price, sum: cents(sum), total: cents(total) };
+    });
+    const total = cents(net + vat), all = mine.every(i => i.supplier_paid), dates = parseExpenseLabels(o.extra_delivery_label).supPaid ?? {};
+    const paidOn = all ? Object.entries(dates).filter(([n]) => mine.some(i => sameName(i.supplier ?? '', n))).map(([, d]) => d).sort().reverse()[0] ?? '' : '';
+    return [{ id: o.id, number: o.number, currency: o.currency || 'AED', confirmed: !!o.confirmed, date: localDay(o.confirmed ? o.confirmed_at || o.created_at : o.created_at), lines,
+      goods: cents(goods), discount: cents(goods - net), vat: cents(vat), total, paid: all ? total : cents(paid), left: all ? 0 : cents(total - paid), paidOn, noPrice: lines.filter(l => !(l.price > 0)).length }];
+  }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'en', { numeric: true }));
+}
+
+export interface SupplierDue { supplier: string; currency: string; /** the oldest order that waits */ since: string; left: number }
+/** Still to be paid to the suppliers for confirmed orders in work, the longest wait first. noPrice: not paid and without a purchase price, so not in the sums. */
+export function supplierDues(d: Pick<WatchData, 'orders' | 'items' | 'suppliers'>): { due: SupplierDue[]; noPrice: string[] } {
+  const open = new Map(d.orders.filter(o => o.confirmed && !o.archived).map(o => [o.id, o])), by = new Map<string, { name: string; items: WatchData['items'] }>(), noPrice = new Map<string, string>();
+  for (const i of d.items) {
+    const written = (i.supplier ?? '').trim();
+    if (!written || !open.has(i.proforma_id)) continue;
+    const known = d.suppliers?.find(s => isCalled(s, written)), name = known ? known.nick.trim() || known.company.trim() : written, key = name.toLowerCase().replace(/\s+/g, ' ');
+    const of = by.get(key) ?? { name, items: [] };
+    of.items.push(i); by.set(key, of);
+    if (!i.supplier_paid && !((i.purchase_price ?? 0) > 0)) noPrice.set(key, of.name);
+  }
+  const due = new Map<string, SupplierDue>();
+  for (const [key, s] of by) for (const o of statementOf([...open.values()], s.items)) {
+    if (!(o.left > 0.004)) continue;
+    const k = `${key}|${o.currency}`, x = due.get(k) ?? { supplier: s.name, currency: o.currency, since: o.date, left: 0 };
+    x.left = cents(x.left + o.left); if (o.date < x.since) x.since = o.date; due.set(k, x);
+  }
+  return { due: [...due.values()].sort((a, b) => a.since.localeCompare(b.since) || b.left - a.left), noPrice: [...noPrice.values()] };
+}

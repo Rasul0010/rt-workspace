@@ -1,5 +1,5 @@
 import { supabase, type OrderRequest } from './supabase';
-import { cell, num, row, sums, type Story } from './dayStory';
+import { cell, num, row, suppliersPart, sums, type Story } from './dayStory';
 import { invoiceDue } from './expenseLabels';
 import { monthId, monthStory } from './monthStory';
 import { KIND_NAME, kindOfOrder } from './requestFlow';
@@ -42,7 +42,8 @@ const OPENS = ['open_order', 'open_request', 'open_client'];
 
 export function fullMonth(d: WatchData, month: Date, more: MonthMore, findings: Finding[] | null, tips: Tip[] = [], now = new Date()): Story {
   const base = monthStory(d, month, now), key = monthId(month), inMonth = (v: string | null | undefined) => !!v && monthId(new Date(v)) === key;
-  const out = [base.text], said = [base.said], advice: Tip[] = [];
+  const out = [base.text], said = [base.said], advice: Tip[] = [], toPay = suppliersPart(d, now);
+  out.push(...toPay.text); said.push(toPay.said); // as it is now, like «Кто должен сейчас»
 
   const sold = d.orders.filter(o => o.confirmed && inMonth(o.confirmed_at ?? o.created_at));
   const tab = new Map(d.requests.filter(r => r.proforma_id).map(r => [r.proforma_id!, r]));

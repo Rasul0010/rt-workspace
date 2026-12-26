@@ -1,5 +1,7 @@
 import { supabase } from './supabase';
 import { CARS, PARTS } from './carMakes';
+import { isCalled, sameName } from './supplierSums';
+export { isCalled, sameName };
 
 // Section «Поставщики»: the companies we buy from, with their sellers, places, brands and service.
 
@@ -11,9 +13,6 @@ export const KINDS: { id: string; label: string }[] = [{ id: 'dealer', label: '�
 /** Checked and trusted: kept among the kinds, shown as a blue mark at the name. */
 export const TRUSTED = 'trusted';
 export const isTrusted = (s: Pick<Supplier, 'kinds'>) => s.kinds.includes(TRUSTED);
-export const sameName = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
-/** The company under its full name or under its nickname. */
-export const isCalled = (s: Pick<Supplier, 'company' | 'nick'>, name: string) => !!name.trim() && (sameName(s.company, name) || sameName(s.nick, name));
 
 /** How the supplier is written in the orders: the nickname, without one the company. */
 export const codeOf = (s: Pick<Supplier, 'company' | 'nick'>) => s.nick.trim() || s.company.trim();

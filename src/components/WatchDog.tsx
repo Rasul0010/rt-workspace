@@ -11,7 +11,7 @@ import DogChats from './DogChats';
 import DogHistory from './DogHistory';
 import { chatTitle, onOrderChat, openOrder, type OrderRef } from '../lib/openOrder';
 import { warmRows } from '../lib/dogLocal';
-import { dayStory, type Story } from '../lib/dayStory';
+import { TO_SUPPLIERS, dayStory, onlyAsked, type Story } from '../lib/dayStory';
 import { weekDue, weekId, weekStory } from '../lib/weekStory';
 import { offersDue } from '../lib/offerLists';
 import { asLearned, heardHidden, HIDDEN_KEY, joinLearned, kindName, kindOf, LEARNED_KEY, NOTHING, speaks, speaksHere, toAsk, type Learned } from '../lib/dogLearn';
@@ -112,7 +112,9 @@ const NO_STORY = { n: 0, text: '', said: '', quiet: true }, NO_REVIEW = { n: 0, 
 /** «## Текущие оплаты · 3» → «3». */
 const deskCount = (t: Talk) => t.lines[0].text.split('\n')[0].split(' · ')[1] ?? '';
 /** One line of a part for the ear: how many and the totals. */
-const deskLine = (part: string) => {
+const deskLine = (part: string): string => {
+  const more = part.indexOf(`\n## ${TO_SUPPLIERS}`);
+  if (more > 0) { const s = deskLine(part.slice(more + 1)); return `${deskLine(part.slice(0, more))} ${/^\d/.test(s) ? `Поставщикам: ${s}` : s}`; }
   const rows = part.split('\n').filter((_, i, l) => !l.slice(1, i + 1).some(r => r.startsWith('## '))), n = rows[0].split(' · ')[1], total = rows.filter(r => r.startsWith('| Итого')).map(r => r.split('|').map(x => x.trim()).filter(Boolean).pop());
   return n ? `${n}${total.length ? `, итого ${total.join(' и ')}` : ''}.` : rows[1] ?? '';
 };
@@ -605,7 +607,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
     const i = desk ? deskPart(task, from < 0 ? corner : from) : -1;
     if (!desk || i < 0) return null;
     setCorner(i);
-    return Promise.resolve({ text: `${DESK[i].name}.`, say: read([desk.talks[i].lines[0].text], i, true) });
+    return Promise.resolve({ text: `${DESK[i].name}.`, say: read([onlyAsked(desk.talks[i].lines[0].text, task)], i, true) });
   }
   // The page is under the chats: he folds, so it is seen; the chats stay.
   const goFrom = (p: Place, force?: boolean) => { const ok = onGo(p, force); if (ok && desk) setFolded(true); return ok; };

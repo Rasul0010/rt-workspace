@@ -13,7 +13,7 @@ import { KIND_NAME, STAGE_TODO, kindOfOrder, nextStep } from './requestFlow';
 export type Target = { type: 'order'; id: string; confirmed: boolean } | { type: 'request'; id: string } | null;
 export interface Finding { id: string; level: 'urgent' | 'note'; /** client code */ client: string; text: string; target: Target; /** what to do about it */ todo?: string }
 type ShortProduct = Pick<Product, 'id' | 'article' | 'brand'> & { created_at?: string };
-export type WatchItem = Pick<ProformaItem, 'id' | 'proforma_id' | 'article' | 'brand' | 'description' | 'supplier' | 'quantity' | 'purchase_price' | 'unit_price' | 'supplier_paid'>;
+export type WatchItem = Pick<ProformaItem, 'id' | 'proforma_id' | 'article' | 'brand' | 'description' | 'supplier' | 'quantity' | 'purchase_price' | 'unit_price' | 'supplier_paid' | 'sort_order' | 'supplier_payment' | 'purchase_tax_enabled' | 'supplier_discount_percent' | 'supplier_discount_fixed' | 'supplier_discount_mode'>;
 export interface WatchData {
   orders: Proforma[];
   items: WatchItem[]; // of all orders: older ones are the price history
@@ -22,6 +22,7 @@ export interface WatchData {
   newProducts: ShortProduct[];
   sameArticle: ShortProduct[];
   /** from the price lists of the suppliers */ offers?: Offers;
+  /** both names of a supplier: an order has one of them */ suppliers?: { company: string; nick: string }[];
   /** «запомни…» with a day to remind */ memory?: { id: number; text: string; client: string; remind_on: string }[];
 }
 
