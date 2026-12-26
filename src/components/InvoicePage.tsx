@@ -2457,7 +2457,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
   return createPortal(
     <div className="fixed inset-0 z-[50] bg-white flex flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-3.5 border-b border-gray-100 flex-shrink-0 bg-white">
+      <div className="flex items-center justify-between flex-wrap gap-y-2.5 px-4 sm:px-6 py-3.5 border-b border-gray-100 flex-shrink-0 bg-white">
         <button onClick={() => {
             // Leaving without «Сохранить»: the changes are not saved
             setUnlocked(false);
@@ -2471,7 +2471,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
         <span className="text-base font-bold text-gray-900 tracking-wide font-pro">
           INVOICE <span className="font-pro font-extrabold text-lg text-zinc-900">{selected?.number}</span>
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto">
           {selected && role === 'admin' && (
             <button type="button" onClick={() => openOrderChat({ id: selected.id, client: selected.client_code ?? '', number: selected.number ?? '', archived: selected.archived, confirmed: selected.confirmed })} title="Чат с Джорджиком по этому заказу"
               className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
@@ -2499,6 +2499,12 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
             className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-blue-500 transition-colors disabled:opacity-40">
             {duplicating ? <span className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin inline-block" /> : <Copy size={16} />}
           </button>
+          {canArchive && (
+            <button type="button" onClick={() => void toggleArchive()} title={selected?.archived ? 'Вернуть заказ из архива' : 'Отправить заказ в архив'}
+              className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-all active:opacity-75 ${selected?.archived ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
+              {selected?.archived ? <><ArchiveRestore size={12} />Из архива</> : <><Archive size={12} />В архив</>}
+            </button>
+          )}
           {locked ? (
             <button onClick={startEdit} disabled={loadingItems} title="Изменить заказ: позиции, детали, доставка, оплата…"
               className="flex items-center gap-1.5 text-xs font-semibold text-white bg-gray-900 border border-gray-900 px-3 py-1.5 rounded-lg hover:bg-gray-800 active:opacity-75 transition-all">
@@ -2506,12 +2512,6 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
             </button>
           ) : (
             <>
-              {canArchive && (
-                <button type="button" onClick={toggleArchive}
-                  className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-all active:opacity-75 ${selected?.archived ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
-                  {selected?.archived ? <><ArchiveRestore size={12} />Из архива</> : <><Archive size={12} />В архив</>}
-                </button>
-              )}
               <button onClick={() => setReturnConfirm(true)} title="Снять подтверждение: заказ снова станет «В процессе»"
                 className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 active:opacity-75 transition-all">
                 <RotateCcw size={12} />Вернуть в процесс
