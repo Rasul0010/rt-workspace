@@ -8,7 +8,7 @@ import { openOrder, type OrderRef } from '../lib/openOrder';
 import { canEdit, EDITS, loadChats, PRESS_EDIT, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
 import { BLANK } from '../lib/dogBlank';
 import { loadMemory, titled, type Memory } from '../lib/dogMemory';
-import { canHear, hearOnce, onlyListen } from '../lib/dogEars';
+import { canHear, hearOnce, onlyListen, onlyStop, pastStop } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
 import DogLetter from './DogLetter';
@@ -39,8 +39,6 @@ const NEXT = /^(?:(?:ну|ок|окей|хорошо|ладно|понял|по�
 const ALL = /(?:информируй|сообщай|рассказ(?:ывай|ажи)|читай|прочитай|докладывай|говори)(?:[\s,.]+(?:мне|просто|обо|вс[её]м?|сам|дальше|остальн\S*|подряд|сразу|пожалуйста))*[\s.!]*$/i;
 const ORDINAL: [RegExp, number][] = [[/^(?:номер\s+)?(?:перв\S*|один|1)(?:[\s.,]|$)/i, 0], [/^(?:номер\s+)?(?:втор\S*|два|2)(?:[\s.,]|$)/i, 1], [/^(?:номер\s+)?(?:трет\S*|три|3)(?:[\s.,]|$)/i, 2], [/^(?:номер\s+)?(?:четверт\S*|четыре|4)(?:[\s.,]|$)/i, 3], [/^(?:номер\s+)?(?:пят\S*|5)(?:[\s.,]|$)/i, 4]];
 const EVERY = /^(?:(?:да|сделай|давай|подтверждаю|подтверди)[\s,]+)?(?:вс[её]|оба|обе)(?:[\s,]+(?:сразу|сделай|подтверждаю|да))*[\s.!]*$/i;
-// «Стоп» = be silent and listen; words after it are the next task.
-const STOP = /^(?:джордж\S*[\s,]+)?(?:(?:стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи)(?![а-яё])[\s,.!]*)+/i;
 const BYE = /^(?:вс[её][\s,]+)?(?:спасибо|пока|до свидания|свободен)(?:[\s,.!]+(?:спасибо|пока|джордж\S*|вс[её]))*[\s.!]*$/i;
 
 let openMic: (() => void) | null = null; // several chats on the screen, one microphone
@@ -70,7 +68,7 @@ interface Props {
   onShow: (t: NonNullable<Target>) => boolean;
   onTalk: (spoken: boolean) => void;
   /** the name was said, or «стоп» while he spoke: n grows, text is what followed */
-  called: { n: number; text: string; stop: boolean; /** pressed, not said: he does not listen after the answer */ pressed?: boolean };
+  called: { n: number; text: string; stop: boolean; /** pressed, not said: he does not listen after the answer */ pressed?: boolean; /** «стоп»: only be silent */ quiet?: boolean };
   /** the chat of this order; null = the common talk */
   order: OrderRef | null;
   /** n grows = tell these one by one; prev: said before the first */
@@ -280,11 +278,12 @@ export default function DogTalk(props: Props) {
     if (!t || wait <= 0) show(); else drawn.current.timer = setTimeout(show, wait);
   };
   const readLine = useMemo(() => (t: string) => { dropNow.current(); now.current.onRead(t); }, []);
-  const cut = useRef<{ text: string } | null>(null); // «стоп» while he still writes the answer
+  const cut = useRef<{ text: string; quiet?: boolean } | null>(null); // «стоп» while he still writes the answer
   useEffect(() => {
     if (!called.n || done.current.called === called.n) return; // React may run this twice on opening: «Слушаю.» is said once
     done.current.called = called.n;
-    if (working.current) { cut.current = { text: called.text }; return; }
+    if (working.current) { cut.current = { text: called.text, quiet: called.quiet }; return; }
+    if (called.quiet) return;
     if (called.text) void send(called.text, !called.pressed);
     else if (called.stop) setTimeout(() => listen(true), 250);
     else { if (all.current[all.current.length - 1]?.text !== 'Слушаю.') setLines(l => [...l, { role: 'assistant', text: 'Слушаю.' }]); onSay('Слушаю.', () => listen(true)); }
@@ -326,11 +325,10 @@ export default function DogTalk(props: Props) {
     let task = value.trim().slice(0, 2000) || (sent.length ? (sent.length > 1 ? 'Разбери эти файлы' : 'Разбери этот файл') : '');
     if (!task || working.current || reading) return;
     if (!sent.length && onlyListen(task)) { onHush(); setText(''); setTimeout(() => listen(spoken), 250); return; }
-    if (STOP.test(task)) {
-      onHush();
-      task = task.replace(STOP, '').trim();
-      if (!task) { setText(''); if (spoken) setTimeout(() => listen(true), 250); return; } // the cards stay: «да» still works
-    }
+    // «Стоп»: silent, and he waits until he is called; the cards stay, so «да» still works. Words after it are the next task.
+    if (!sent.length && onlyStop(task)) { onHush(); setText(''); return; }
+    const after = pastStop(task);
+    if (after !== null) { onHush(); if (after) task = after; }
     if (order) { working.current = true; await ready.current; working.current = false; if (!alive.current) return; }
     // Cards go along, so «поменяй количество на пять» is understood.
     const history = all.current.map(({ role, text, cards }) => ({ role, text: cards?.length ? `${text}\n[карточки: ${JSON.stringify(cards.map(c => ({ type: c.type, client: c.client, article: c.article || undefined, supplier: c.supplier || undefined, lines: c.lines?.length ? c.lines : undefined, done: c.state === 'done' })))}]`.slice(0, 6000) : text }));
@@ -348,9 +346,10 @@ export default function DogTalk(props: Props) {
       let told: Awaited<typeof desk> | null = null;
       try { told = await desk; } catch (e) { if (alive.current) setNote((e as Error).message); }
       working.current = false; setBusy(false);
-      const stop = cut.current as { text: string } | null; cut.current = null;
+      const stop = cut.current as { text: string; quiet?: boolean } | null; cut.current = null;
       if (!told || !alive.current) return;
       reply(told.text);
+      if (stop?.quiet) return;
       if (stop) { if (stop.text) void send(stop.text, true); else setTimeout(() => listen(true), 250); return; }
       told.say(spoken ? () => listen(true) : undefined);
       return;
@@ -425,7 +424,8 @@ export default function DogTalk(props: Props) {
     working.current = false;
     setBusy(false); setPartial('');
     if (!alive.current) return;
-    const stopped = cut.current as { text: string } | null; cut.current = null;
+    const stopped = cut.current as { text: string; quiet?: boolean } | null; cut.current = null;
+    if (stopped?.quiet) return;
     if (stopped) { if (stopped.text) void send(stopped.text, true); else setTimeout(() => listen(true), 250); return; }
     if (!said) return;
     if (early && said.startsWith(early)) { rest = said.slice(early.length).trim(); if (earlyDone) answer(rest, spoken); } else answer(said, spoken);

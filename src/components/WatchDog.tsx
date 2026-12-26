@@ -29,7 +29,7 @@ import { dayReport, type DayReport } from '../lib/dayReport';
 import type { Talk } from '../lib/dogTalks';
 import { sayCodes } from '../lib/clientCodes';
 import { phrasesOf } from '../lib/dogText';
-import { afterName, afterStop, canHear, hearHold, onlyListen, waitForName } from '../lib/dogEars';
+import { afterName, afterStop, canHear, hearHold, onlyListen, onlyStop, waitForName } from '../lib/dogEars';
 
 // Джорджик, the watch dog: sits at the bottom of the site, checks orders, requests, clients, products and
 // the site itself, and on click shows a short report by client code and tells it aloud.
@@ -166,7 +166,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const [deaf, setDeaf] = useState(false); // the microphone is closed here: say so once
   useEffect(() => { if (!deaf) return; const t = setTimeout(() => setDeaf(false), 12000); return () => clearTimeout(t); }, [deaf]);
   const [brief, setBrief] = useState(false); // during a talk the report folds, so the section is seen
-  const [called, setCalled] = useState<{ n: number; text: string; stop: boolean; pressed?: boolean }>({ n: 0, text: '', stop: false });
+  const [called, setCalled] = useState<{ n: number; text: string; stop: boolean; pressed?: boolean; quiet?: boolean }>({ n: 0, text: '', stop: false });
   const calls = useRef(0); // every call has its own number, also after a reset to 0
   const [offers, setOffers] = useState(false); // lists for the clients
   const [wide, setWide] = useState(false); // on the whole screen
@@ -242,13 +242,14 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const pressUp = () => { clearTimeout(press.current.timer); if (press.current.held) holdEnd(); };
 
   useEffect(() => {
-    // Speaking: «стоп» makes him silent and he listens. A phone cannot listen and speak at once: there is the button.
+    // Speaking: «стоп» makes him silent, «слушай» makes him silent and he listens. A phone cannot listen and speak at once: there is the button.
     const stops = open && talking;
     if (held !== null || !visible || tapEar || (talking && !open) || (stops ? !(byName || byVoice) || !canHear || !matchMedia('(pointer: fine)').matches : !byName || (open && !!talkBusy))) return;
     lone.current = true;
     ear.current = waitForName(text => {
       setHeard(false);
       if (stops) hush();
+      if (stops && onlyStop(text)) { setCalled({ n: ++calls.current, text: '', stop: true, quiet: true }); return; }
       // «Джорджик, проснись» and nothing more: he wakes up and listens.
       if (resting && !text.replace(WAKES, ' ').replace(/[\s,.!?]+/g, '')) { wakeUp.current(); return; }
       callHim((afterName(text) ?? text).replace(WAKES, ' ').trim() || (lone.current ? 'слушай' : ''), stops);

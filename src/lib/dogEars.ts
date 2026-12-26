@@ -58,17 +58,31 @@ export function afterName(t: string): string | null {
 }
 
 /** Only «слушай»: the microphone opens for one task. More words mean that it was said to somebody else. */
-export const onlyListen = (t: string) => /^[\s,.!?]*(?:ну\s+|а\s+)?(?:по)?слушай(?:те)?(?:[\s,]+(?:меня|сюда|джордж[а-яё]*))?[\s,.!?]*$/i.test(t);
+export const onlyListen = (t: string) => /^[\s,.!?]*(?:(?:ну|а|так|вс[её]|стоп|стой|теперь)[\s,.!]+)*(?:по)?слушай(?:те)?(?:[\s,]+(?:меня|сюда|внимательно))*[\s,.!?]*$/i.test(unnamed(t));
+const unnamed = (t: string) => t.replace(NAME, ' ');
 
-const STOP = /(?:^|[^\p{L}])(стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи)(?![\p{L}])/iu;
+const STOPS = 'стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи|замолкни|помолчи|молчи';
+const TURN = new RegExp(`(?:^|[^\\p{L}])(${STOPS}|(?:по)?слушай(?:те)?)(?![\\p{L}])`, 'giu');
+const ONLY_STOP = new RegExp(`^(?:(?:${STOPS}|вс[её]|ну|а|да|я|тебе|сказала?|говорю|говорить|разговаривать|болтать|уже|пожалуйста|спасибо)(?![а-яё])[\\s,.!?]*)+$`, 'i');
+const STOP_FIRST = new RegExp(`^[\\s,.!?]*(?:(?:${STOPS})(?![а-яё])[\\s,.!?]*)+`, 'i');
+const HAS_STOP = new RegExp(`(?:^|[^\\p{L}])(?:${STOPS})(?![\\p{L}])`, 'iu');
+/** Only «стоп»: he is silent and waits until he is called. */
+export const onlyStop = (t: string) => { const x = unnamed(t).replace(/^[\s,.!?]+/, ''); return HAS_STOP.test(x) && ONLY_STOP.test(x); };
+/** «Стоп, покажи заказы»: the task after «стоп»; null = it does not begin with «стоп». */
+export function pastStop(t: string): string | null {
+  const m = NAME.exec(t), x = m && !t.slice(0, m.index).trim() ? t.slice(m.index + m[0].length) : t;
+  return STOP_FIRST.test(x) ? x.replace(STOP_FIRST, '').trim() : null;
+}
 const words = (t: string): string[] => t.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [];
-/** While he speaks (saying): text after «стоп» or his name, or null. His own words from the loudspeaker are left out. */
+/** While he speaks (saying): 'стоп' = only be silent; '' = be silent and listen («слушай», his name); else the task that
+ *  followed; null = go on. The microphone hears him too, so his own words from the loudspeaker are left out. */
 export function afterStop(t: string, saying: string): string | null {
-  const m = STOP.exec(t), own = words(saying);
-  const rest = m && !own.includes(m[1].toLowerCase()) ? t.slice(m.index + m[0].length).replace(/^[\s,.!?]+/, '').trim() : NAME.test(saying) ? null : afterName(t);
-  if (!rest) return rest;
+  const own = words(saying), m = [...t.matchAll(TURN)].find(x => !own.includes(x[1].toLowerCase()));
+  let rest = m ? t.slice(m.index! + m[0].length).replace(/^[\s,.!?]+/, '').trim() : NAME.test(saying) ? null : afterName(t);
+  if (rest === null) return null;
   const w = words(rest);
-  return w.filter(x => own.includes(x)).length * 4 >= Math.max(1, w.length * 3) ? '' : rest;
+  if (w.length && w.filter(x => own.includes(x)).length * 4 >= w.length * 3) rest = '';
+  return m && onlyStop(`${m[1]} ${rest}`) ? 'стоп' : rest;
 }
 
 let worked = false; // the microphone was allowed and opened at least once
