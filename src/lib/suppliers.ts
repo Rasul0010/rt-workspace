@@ -6,18 +6,21 @@ export { isCalled, sameName };
 // Section «Поставщики»: the companies we buy from, with their sellers, places, brands and service.
 
 export interface Seller { name: string; phone: string; email: string }
-export interface Supplier { id: string; company: string; /** what we call them ourselves */ nick: string; sellers: Seller[]; places: string[]; address: string; brands: string[]; kinds: string[]; service: string; note: string; updated_at: string }
-export type SupplierEdit = Omit<Supplier, 'id' | 'updated_at'>;
+export interface Supplier { id: string; company: string; /** what we call them ourselves */ nick: string; sellers: Seller[]; places: string[]; address: string; brands: string[]; kinds: string[]; service: string; note: string; updated_at: string; created_at: string }
+export type SupplierEdit = Omit<Supplier, 'id' | 'updated_at' | 'created_at'>;
 export const PLACES = ['Dubai-Mainland', 'Jebel-Ali / Freezone'];
 export const KINDS: { id: string; label: string }[] = [{ id: 'dealer', label: 'Дилер' }, { id: 'reseller', label: 'Перепродаёт' }, { id: 'factory', label: 'Производитель' }];
 /** Checked and trusted: kept among the kinds, shown as a blue mark at the name. */
 export const TRUSTED = 'trusted';
 export const isTrusted = (s: Pick<Supplier, 'kinds'>) => s.kinds.includes(TRUSTED);
 
+/** Saved within the last 7 days: by the date in the base, so a reload or a change of the card does not take the mark off. */
+export const isNew = (s: Pick<Supplier, 'created_at'>) => Date.now() - Date.parse(s.created_at) < 7 * 86400000;
+
 /** How the supplier is written in the orders: the nickname, without one the company. */
 export const codeOf = (s: Pick<Supplier, 'company' | 'nick'>) => s.nick.trim() || s.company.trim();
 
-const COLS = 'id, company, nick, sellers, places, address, brands, kinds, service, note, updated_at';
+const COLS = 'id, company, nick, sellers, places, address, brands, kinds, service, note, updated_at, created_at';
 const say = (e: { code?: string }) => new Error(e.code === '23505' ? 'Такая компания уже сохранена' : e.code === 'PGRST205' || e.code === '42P01' ? 'Раздел ещё не включён в базе' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
 
 export async function loadSuppliers(owner: string): Promise<Supplier[]> {

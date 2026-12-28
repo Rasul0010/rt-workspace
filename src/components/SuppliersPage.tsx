@@ -9,10 +9,12 @@ import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
 import SupplierStatement, { type OpenOrder } from './SupplierStatement';
-import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
+import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isNew, isTrusted, loadSuppliers, namesInOrders, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
 /** The blue mark of a trusted supplier. */
 const Mark = ({ size = 17 }: { size?: number }) => <BadgeCheck size={size} role="img" aria-label="Проверенный" className="ml-1 inline shrink-0 fill-accent-600 text-white" />;
+/** Seven days after the supplier was saved. */
+const New = () => <span className="ml-1.5 inline-block rounded-full bg-accent-50 px-2 py-0.5 align-middle text-[12px] font-medium leading-4 tracking-normal text-accent-600">Новый</span>;
 const NO_PLACE = 'no-place';
 const kindsOf = (s: Supplier) => KINDS.filter(k => s.kinds.includes(k.id)).map(k => k.label).join(', ');
 /** Under the place in the list. */
@@ -108,7 +110,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
             <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="group relative flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-black/[0.05] hover:bg-black/[0.02]">
               <Face name={x.company} />
               <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}</span>{x.nick && <span className="block truncate text-[14px] text-zinc-500">{x.nick}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', ') || 'Место не указано', ...partsOf(x.kinds)].join(' · ')}</span></span>
+                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}{isNew(x) && <New />}</span>{x.nick && <span className="block truncate text-[14px] text-zinc-500">{x.nick}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', ') || 'Место не указано', ...partsOf(x.kinds)].join(' · ')}</span></span>
                 <span className="hidden min-w-0 lg:block">{s0 && <><span className="block truncate text-[15px] text-zinc-900">{s0.name || s0.phone || s0.email}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</span>{s0.name && (s0.phone || s0.email) && <span className="block truncate text-[13px] text-zinc-500">{s0.phone || s0.email}</span>}</>}</span>
                 <span className="hidden min-w-0 lg:block"><span className="block truncate text-[15px] text-zinc-900">{x.places.join(', ') || <span className="text-zinc-400">Место не указано</span>}</span>{tagsOf(x) && <span className="block truncate text-[13px] text-zinc-500">{tagsOf(x)}</span>}</span>
               </span>
@@ -195,7 +197,7 @@ function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDelet
   const fromList = (found: string[]) => { addBrands(owner, supplier.id, found).then(s => { if (s) onChanged(s); }, e => setError((e as Error).message)); };
   /** One thing is changed right in the card, without «Изменить». */
   const change = async (p: Partial<SupplierEdit>) => {
-    const { id, updated_at, ...now } = supplier; void updated_at;
+    const { id, updated_at, created_at, ...now } = supplier; void updated_at; void created_at;
     setMarking(true); setError('');
     try { onChanged(await saveSupplier(owner, id, { ...now, ...p })); } catch (e) { setError((e as Error).message); }
     setMarking(false);
@@ -211,7 +213,7 @@ function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDelet
       right={<button type="button" onClick={close} disabled={loading} title="Закрыть" aria-label="Закрыть" className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.06] text-zinc-600 transition active:scale-95 hover:bg-black/[0.1] disabled:opacity-40"><X size={16} /></button>}>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
         <div>
-          <div className="flex flex-col items-center text-center"><Face name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}</h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
+          <div className="flex flex-col items-center text-center"><Face name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}{isNew(supplier) && <New />}</h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
           <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}{action('Написать', Mail, mail && `mailto:${mail.trim()}`)}
             <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition active:scale-[0.97] ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
@@ -237,7 +239,7 @@ function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDelet
 }
 
 function Edit({ owner, supplier, onDone, onDeleted }: { owner: string; supplier: Supplier; /** null: nothing is changed */ onDone: (s: Supplier | null) => void; onDeleted: () => void }) {
-  const [first] = useState<SupplierEdit>(() => { const { id, updated_at, ...e } = supplier; void id; void updated_at; return { ...e, sellers: e.sellers.length ? e.sellers : [EMPTY] }; });
+  const [first] = useState<SupplierEdit>(() => { const { id, updated_at, created_at, ...e } = supplier; void id; void updated_at; void created_at; return { ...e, sellers: e.sellers.length ? e.sellers : [EMPTY] }; });
   const [v, setV] = useState(first);
   const [brand, setBrand] = useState('');
   const [busy, setBusy] = useState(false);
