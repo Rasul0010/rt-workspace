@@ -14,8 +14,8 @@ export const KINDS: { id: string; label: string }[] = [{ id: 'dealer', label: '�
 export const TRUSTED = 'trusted';
 export const isTrusted = (s: Pick<Supplier, 'kinds'>) => s.kinds.includes(TRUSTED);
 
-/** Saved within the last 7 days: by the date in the base, so a reload or a change of the card does not take the mark off. */
-export const isNew = (s: Pick<Supplier, 'created_at'>) => Date.now() - Date.parse(s.created_at) < 7 * 86400000;
+/** How long a supplier is still «Новый», ms: one minute from the date in the base, so a reload or a change of the card does not take the mark off. */
+export const newFor = (s: Pick<Supplier, 'created_at'>) => Math.min(60_000, Date.parse(s.created_at) + 60_000 - Date.now());
 
 /** How the supplier is written in the orders: the nickname, without one the company. */
 export const codeOf = (s: Pick<Supplier, 'company' | 'nick'>) => s.nick.trim() || s.company.trim();
