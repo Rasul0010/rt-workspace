@@ -24,7 +24,7 @@ function New({ of }: { of: Supplier }) {
     const t = setTimeout(() => setOn(false), left);
     return () => clearTimeout(t);
   }, [of.created_at]); // eslint-disable-line react-hooks/exhaustive-deps
-  return on ? <span className="ml-1.5 inline-block rounded-full bg-accent-50 px-2 py-0.5 align-middle text-[12px] font-medium leading-4 tracking-normal text-accent-600">Новый</span> : null;
+  return on ? <span className="ml-1.5 inline-block rounded-full bg-emerald-50 px-2 py-0.5 align-middle text-[12px] font-medium leading-4 tracking-normal text-emerald-700">Новый</span> : null;
 }
 const NO_PLACE = 'no-place';
 const kindsOf = (s: Supplier) => KINDS.filter(k => s.kinds.includes(k.id)).map(k => k.label).join(', ');
