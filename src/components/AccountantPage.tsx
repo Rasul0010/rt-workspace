@@ -152,7 +152,7 @@ function rowBg(color: string | null) {
   }
 }
 
-type BreakdownKind = 'restore' | 'should' | 'mustGive';
+type BreakdownKind = 'card' | 'restore' | 'should' | 'mustGive';
 interface BreakdownItem {
   id: string;
   label: string;
@@ -161,6 +161,7 @@ interface BreakdownItem {
   children: { label: string; amount: number }[];
 }
 const BREAKDOWN_TITLES: Record<BreakdownKind, { title: string; sub: string }> = {
+  card: { title: 'На картах', sub: 'Чьи деньги на картах и для чего. В «Сумму в наличии» не входят' },
   restore: { title: 'Восстановить', sub: 'Кому и сколько нужно восстановить' },
   should: { title: 'Должно быть', sub: 'Сколько должно быть по каждой строке' },
   mustGive: { title: 'Должны дать', sub: 'Кто и сколько должен дать' },
@@ -561,12 +562,16 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     return monthEntries.length;
   }, [monthEntries]);
 
-  // ── Breakdown popup for «Восстановить» / «Должно быть» / «Должны дать» ──
+  // ── Breakdown popup for «На картах» / «Восстановить» / «Должно быть» / «Должны дать» ──
   // Uses the same rows as the totals (every row, whatever its colour), so the
   // popup total always equals the number on the card.
   const [breakdown, setBreakdown] = useState<BreakdownKind | null>(null);
   const breakdownItems = useMemo((): BreakdownItem[] => {
     if (!breakdown) return [];
+    if (breakdown === 'card') return monthEntries.map(e => ({
+      id: e.id, label: (e.merged_title || e.description || '').trim() || '—', note: splitNotes(e.notes).text.trim(), amount: cardOf(e),
+      children: (e.merged_children ?? []).map(c => ({ label: [c.description?.trim() || '—', splitNotes(c.notes).text.trim()].filter(Boolean).join(' · '), amount: Number(c.card_amount) || 0 })).filter(c => c.amount !== 0),
+    })).filter(i => i.amount !== 0).sort((a, b) => b.amount - a.amount);
     const valueOf = (v: { sum_amount: number; should_be_amount: number; must_give_amount?: number | null }) =>
       breakdown === 'restore' ? v.sum_amount - v.should_be_amount
         : breakdown === 'should' ? v.should_be_amount
@@ -1199,15 +1204,17 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                   <p className="text-xl font-semibold tracking-tight text-slate-900 tabular-nums leading-snug">{fmt(totals.sumTotal)}<Cur /></p>
                 </div>
               </div>
-              <div className="bg-white rounded-[18px] p-4 flex items-center gap-3 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]" title="Деньги на картах — не входят в «Сумму в наличии»">
+              <button type="button" onClick={() => setBreakdown('card')} title="Показать, чьи деньги на картах"
+                className="group text-left bg-white rounded-[18px] p-4 flex items-center gap-3 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)] hover:shadow-[0_6px_20px_rgb(0_0_0_/_0.08)] transition-shadow">
                 <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center flex-shrink-0">
                   <CreditCard size={17} strokeWidth={1.75} className="text-zinc-700" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-[12.5px] font-medium text-zinc-500 leading-tight">На картах</p>
                   <p className="text-xl font-semibold tracking-tight text-slate-700 tabular-nums leading-snug">{fmt(totals.cardTotal)}<Cur /></p>
                 </div>
-              </div>
+                <ChevronRight size={16} className="text-slate-300 group-hover:text-slate-500 transition-colors flex-shrink-0" />
+              </button>
               <button type="button" onClick={() => setBreakdown('restore')} title="Показать, кому восстановить"
                 className={`group text-left bg-white rounded-[18px] p-4 flex items-center gap-3 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)] hover:shadow-[0_6px_20px_rgb(0_0_0_/_0.08)] transition-shadow`}>
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${totals.restoreTotal < 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}`}>
@@ -1946,7 +1953,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                           <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                             <div className="min-w-0">
                               <p className="text-[13px] font-medium text-slate-800 truncate">{item.label}</p>
-                              {item.note && <p className="text-[11.5px] text-slate-400 truncate">{item.note}</p>}
+                              {item.note && <p className={`text-[11.5px] text-slate-400 ${breakdown === 'card' ? 'whitespace-pre-line break-words' : 'truncate'}`}>{item.note}</p>}
                             </div>
                             <span className={`text-[13.5px] font-semibold tabular-nums flex-shrink-0 ${amountCls(item.amount)}`}>{show(item.amount)}</span>
                           </div>
@@ -1954,7 +1961,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                             <div className="border-t border-slate-100 px-3.5 py-2 space-y-1">
                               {item.children.map((c, ci) => (
                                 <div key={ci} className="flex items-center justify-between gap-3">
-                                  <span className="text-[12px] text-slate-500 truncate">↳ {c.label}</span>
+                                  <span className={`text-[12px] text-slate-500 ${breakdown === 'card' ? 'min-w-0 break-words' : 'truncate'}`}>↳ {c.label}</span>
                                   <span className={`text-[12px] tabular-nums flex-shrink-0 ${signed ? amountCls(c.amount) : 'text-slate-600'}`}>{show(c.amount)}</span>
                                 </div>
                               ))}
