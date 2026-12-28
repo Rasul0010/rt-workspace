@@ -307,7 +307,7 @@ export default function DogTalk(props: Props) {
         mic.current = null;
         if (openMic === mine.current) openMic = null;
         setListening(false);
-        if (heard) { void send(heard, true); return; }
+        if (heard) { void sendNow.current(heard, true); return; } // the newest send: a file may have been added while he listened
         if (error === 'aborted' || (auto && (error === 'no-speech' || !error))) return;
         setNote(error === 'not-allowed' || error === 'service-not-allowed' ? 'Нет доступа к микрофону. Нажмите микрофон на клавиатуре' : !error || error === 'no-speech' ? 'Не расслышал. Скажите ещё раз' : 'Диктовка здесь не работает. Нажмите микрофон на клавиатуре');
       });
@@ -316,6 +316,8 @@ export default function DogTalk(props: Props) {
     } catch { mic.current = null; setNote('Диктовка здесь не работает. Нажмите микрофон на клавиатуре'); }
   }
 
+  const sendNow = useRef<(value: string, spoken?: boolean) => Promise<void>>(async () => undefined);
+  const waits = useRef<{ text: string; spoken: boolean } | null>(null);
   // The tables of this talk: the next questions about them need no new file.
   const tables = useRef<{ order: string; files: DogFile[] }>({ order: '', files: [] });
   async function send(value: string, spoken = false) {
@@ -323,10 +325,11 @@ export default function DogTalk(props: Props) {
     const kept = sent.filter(f => f.kind === 'table');
     if (kept.length) tables.current = { order: here, files: kept };
     let task = value.trim().slice(0, 2000) || (sent.length ? (sent.length > 1 ? 'Разбери эти файлы' : 'Разбери этот файл') : '');
-    if (!task || working.current || reading) return;
-    if (!sent.length && onlyListen(task)) { onHush(); setText(''); setTimeout(() => listen(spoken), 250); return; }
+    if (!task || working.current) return;
+    if (onlyListen(task)) { onHush(); setText(''); setTimeout(() => listen(spoken), 250); return; }
     // «Стоп»: silent, and he waits until he is called; the cards stay, so «да» still works. Words after it are the next task.
-    if (!sent.length && onlyStop(task)) { onHush(); setText(''); return; }
+    if (onlyStop(task)) { onHush(); setText(''); return; }
+    if (reading) { waits.current = { text: value, spoken }; setText(value); return; } // said while the file is still being read
     const after = pastStop(task);
     if (after !== null) { onHush(); if (after) task = after; }
     if (order) { working.current = true; await ready.current; working.current = false; if (!alive.current) return; }
@@ -569,8 +572,15 @@ export default function DogTalk(props: Props) {
     if (bad.length) setNote(bad.join('. '));
   }
 
+  sendNow.current = send;
+  useEffect(() => { // the file is read: what was said about it goes with it; a file that failed leaves the words in the field
+    const w = waits.current;
+    if (reading || !w) return;
+    waits.current = null;
+    if (files.length && !note && text === w.text) void send(w.text, w.spoken);
+  }, [reading]); // eslint-disable-line react-hooks/exhaustive-deps
   dropNow.current = drop;
-  const filled = !!text.trim() || files.length > 0; // the arrow is there only when there is something to send
+  const filled = !!text.trim() || files.length > 0; // the arrow is there only when there is something to send; with a file and no words the microphone too
   const lastRow = lines.map(x => x.role === 'user' || !!x.story).lastIndexOf(true);
 
   return (
@@ -636,7 +646,7 @@ export default function DogTalk(props: Props) {
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-black/[0.12] bg-white pr-1 transition-colors focus-within:border-black/[0.22]">
         <input value={props.held ?? text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); else openMic?.(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label={props.hint ?? 'Задание для Джорджика'}
           placeholder={listening || props.held !== null ? 'Слушаю…' : props.hint ?? 'Спросите Джорджика'} className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
-        {canHear && (listening || props.talking || !filled) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
+        {canHear && (listening || props.talking || !text.trim()) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
           className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition active:scale-95 disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
         {(filled || !canHear) && !listening && <button type="submit" disabled={busy || reading || !filled} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}
         </div>
