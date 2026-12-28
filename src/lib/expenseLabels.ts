@@ -18,9 +18,13 @@ export const DEFAULT_DELIVERY_DOC_LABEL = 'Delivery';
 export type OffersByLine = Record<string, SupplierOffer[]>;
 /** One partial payment received before the invoice is fully paid: date (YYYY-MM-DD) and amount. */
 export type PartPayment = { d: string; a: number };
-export interface ExpenseLabels { cost: string; delivery: string; offers?: OffersByLine; zone?: string; paid?: number; orderType?: OrderType | ''; payments?: PartPayment[]; supPaid?: SupplierPaidDates }
+export interface ExpenseLabels { cost: string; delivery: string; offers?: OffersByLine; zone?: string; paid?: number; orderType?: OrderType | ''; payments?: PartPayment[]; supPaid?: SupplierPaidDates; supHow?: SupplierPaidHow }
 /** Date each supplier was marked paid («Оплата поставщикам»): supplier name → YYYY-MM-DD. */
 export type SupplierPaidDates = Record<string, string>;
+/** How each supplier was paid. */
+export type PaidHow = 'cash' | 'bank';
+export type SupplierPaidHow = Record<string, PaidHow>;
+export const PAID_HOW: { id: PaidHow; label: string }[] = [{ id: 'cash', label: 'Cash' }, { id: 'bank', label: 'Bank Transfer' }];
 
 /** Kind of order (chosen on the smeta), kept as "orderType" in the extra_delivery_label JSON. */
 export type OrderType = 'cash' | 'b2b' | 'na';
@@ -77,6 +81,16 @@ function cleanSupPaid(v: unknown): SupplierPaidDates | undefined {
     if (k.trim() && typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.slice(0, 10))) out[k] = d.slice(0, 10);
   }
   return Object.keys(out).length ? out : undefined;
+}
+function cleanSupHow(v: unknown): SupplierPaidHow | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: SupplierPaidHow = {};
+  for (const [k, h] of Object.entries(v as Record<string, unknown>)) if (k.trim() && (h === 'cash' || h === 'bank')) out[k] = h;
+  return Object.keys(out).length ? out : undefined;
+}
+/** How a supplier of this order was paid, or '' when not recorded. */
+export function supplierPaidHow(p: { extra_delivery_label?: string | null } | null | undefined, supplier: string): PaidHow | '' {
+  return p ? (parseExpenseLabels(p.extra_delivery_label).supHow?.[supplier] ?? '') : '';
 }
 /** Date a supplier of this order was paid, or '' when not recorded. */
 export function supplierPaidDate(p: { extra_delivery_label?: string | null } | null | undefined, supplier: string): string {
@@ -138,6 +152,7 @@ export function parseExpenseLabels(raw: string | null | undefined): ExpenseLabel
         paid: typeof o.paid === 'number' && o.paid > 0 ? o.paid : undefined,
         payments: cleanPayments(o.payments),
         supPaid: cleanSupPaid(o.supPaid),
+        supHow: cleanSupHow(o.supHow),
       };
     } catch { /* plain text that happens to start with { */ }
   }
@@ -163,8 +178,9 @@ export function serializeExpenseLabels(labels: ExpenseLabels, keepOffersFrom?: s
   const payments = cleanPayments(labels.payments !== undefined ? labels.payments : kept?.payments);
   // labels.supPaid === {} clears them; undefined keeps the stored ones.
   const supPaid = cleanSupPaid(labels.supPaid !== undefined ? labels.supPaid : kept?.supPaid);
-  if (zone || offers || paid || orderType || payments || supPaid) {
-    return JSON.stringify({ cost, delivery, ...(offers ? { offers } : {}), ...(zone ? { zone } : {}), ...(paid ? { paid } : {}), ...(orderType ? { orderType } : {}), ...(payments ? { payments } : {}), ...(supPaid ? { supPaid } : {}) });
+  const supHow = cleanSupHow(labels.supHow !== undefined ? labels.supHow : kept?.supHow);
+  if (zone || offers || paid || orderType || payments || supPaid || supHow) {
+    return JSON.stringify({ cost, delivery, ...(offers ? { offers } : {}), ...(zone ? { zone } : {}), ...(paid ? { paid } : {}), ...(orderType ? { orderType } : {}), ...(payments ? { payments } : {}), ...(supPaid ? { supPaid } : {}), ...(supHow ? { supHow } : {}) });
   }
   if (!cost && !delivery) return null;
   if (!delivery) return cost; // same format as before

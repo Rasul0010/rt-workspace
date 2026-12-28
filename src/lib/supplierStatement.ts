@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import type { Supplier } from './suppliers';
-import { isCalled, sameName, statementOf, type BoughtLine, type BoughtOrder, type StatementOrder } from './supplierSums';
-export type { StatementOrder } from './supplierSums';
+import { accountsOf, isCalled, sameName, statementOf, type SupplierAccount, type BoughtLine, type BoughtOrder, type StatementOrder } from './supplierSums';
+export type { StatementOrder, SupplierAccount } from './supplierSums';
 
 // What was bought from one supplier: by order, by part and in all. Every sum is counted as in the
 // order itself: the supplier's discount first, then his VAT.
@@ -50,4 +50,22 @@ export async function loadStatement(owner: string, supplier: Pick<Supplier, 'com
     return (data ?? []) as BoughtOrder[];
   }))).flat();
   return statementOf(orders, items);
+}
+
+/** All suppliers at once: what was bought, paid and is still owed. */
+export async function loadAccounts(owner: string, saved: Pick<Supplier, 'company' | 'nick'>[]): Promise<SupplierAccount[]> {
+  const all = async <T,>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, failed: string) => {
+    const out: T[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await page(from, from + 999);
+      if (error) throw new Error(failed);
+      out.push(...((data ?? []) as T[]));
+      if (((data ?? []) as T[]).length < 1000) return out;
+    }
+  };
+  const [items, orders] = await Promise.all([
+    all<BoughtLine>((a, b) => supabase.from('proforma_items').select(ITEM).eq('owner', owner).not('supplier', 'is', null).order('id').range(a, b), 'Не получилось загрузить закупки'),
+    all<BoughtOrder>((a, b) => supabase.from('proformas').select('id, number, currency, confirmed, confirmed_at, created_at, extra_delivery_label').eq('owner', owner).eq('confirmed', true).eq('trashed', false).is('merged_into', null).order('id').range(a, b), 'Не получилось загрузить заказы'),
+  ]);
+  return accountsOf(orders, items, saved);
 }

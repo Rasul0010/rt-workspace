@@ -13,7 +13,7 @@ import html2canvas from 'html2canvas';
 import SupplierInput from './SupplierInput';
 import { downloadBlob } from '../lib/download';
 import { setOrderGroup } from '../lib/orderGroup';
-import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
+import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, supplierPaidHow, PAID_HOW, type PaidHow, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
 import { supabase, type Proforma, type ProformaItem, type Client } from '../lib/supabase';
 import { takeOpenProforma, takeOpenArchive } from '../lib/openProforma';
 import { openOrderChat, setOpenOrder } from '../lib/openOrder';
@@ -50,7 +50,7 @@ const INV_COL_MIN: Record<string, number> = {
   number: 40, brand: 190, article: 150, description: 320, qty: 70, uom: 70, price: 110, total: 120,
   cost: 120, costTotal: 130, supplier: 140, profit: 120,
 };
-const SUP_COLS = 'md:grid-cols-[150px_minmax(0,1fr)_90px_150px_84px_130px_120px_32px]';
+const SUP_COLS = 'md:grid-cols-[140px_minmax(0,1fr)_76px_142px_76px_130px_126px_96px_24px]';
 /** «1 позиция», «4 позиции», «5 позиций». */
 function positionsLabel(n: number): string {
   const m10 = n % 10, m100 = n % 100;
@@ -980,6 +980,16 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       return { ...cur, extra_delivery_label: serializeExpenseLabels({ ...l, supPaid: dates }) };
     });
   }
+  // How a supplier was paid (supHow in the same place); '' removes it.
+  function saveSupplierPaidHow(name: string, how: PaidHow | '') {
+    if (!selected || locked) return;
+    setSelected(cur => {
+      if (!cur) return cur;
+      const l = parseExpenseLabels(cur.extra_delivery_label), hows = { ...(l.supHow ?? {}) };
+      if (how) hows[name] = how; else delete hows[name];
+      return { ...cur, extra_delivery_label: serializeExpenseLabels({ ...l, supHow: hows }) };
+    });
+  }
 
   async function toggleSupplierPaid(name: string) {
     if (locked) return;
@@ -987,6 +997,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     setItems(prev => prev.map(i => (i.supplier ?? '').trim() === name ? { ...i, supplier_paid: newVal } : i));
     // Paid today (the date can be changed in the row); unmarking removes it.
     await saveSupplierPaidDate(name, newVal ? new Date().toLocaleDateString('sv-SE') : '');
+    if (!newVal) saveSupplierPaidHow(name, '');
   }
 
   async function toggleSupplierTax(name: string) {
@@ -2762,7 +2773,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                   title={locked ? 'Чтобы изменить — нажмите «Изменить» вверху' : allTax ? `Двойной клик — снять НДС ${TAX_RATE}% со всех` : `Двойной клик — НДС ${TAX_RATE}% для всех`}
                   className={`justify-self-center inline-flex items-center gap-1 px-1.5 py-0.5 -my-0.5 rounded-md border select-none transition-colors ${locked ? 'border-transparent' : 'border-gray-200 bg-white cursor-pointer hover:border-gray-400 hover:text-gray-900'}`}>
                   НДС {TAX_RATE}%{!locked && <MousePointerClick size={11} className="text-gray-400" />}
-                </span><span>Дата оплаты</span><span>Оплачено</span><span />
+                </span><span>Дата оплаты</span><span>Способ</span><span>Оплачено</span><span />
               </div>
               <div className="rounded-xl border border-gray-200 divide-y divide-gray-200 overflow-hidden">
                 {/* Every other supplier lightly grey, so the lines are easy to tell apart */}
@@ -2770,7 +2781,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                   <div key={name} className={`flex flex-wrap items-center gap-3 px-3 py-2.5 md:grid ${SUP_COLS} ${si % 2 ? 'bg-gray-100' : 'bg-white'}`}>
                     <button type="button" onClick={() => toggleSupplierPaid(name)} disabled={locked}
                       title={data.paid ? 'Оплачено — нажать, чтобы снять' : 'Не оплачено — нажать, чтобы отметить'}
-                      className="md:order-7 flex items-center gap-2 text-xs font-semibold">
+                      className="md:order-8 flex items-center gap-2 text-xs font-semibold">
                       <span className={`flex-shrink-0 w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${data.paid ? 'bg-emerald-500 border-emerald-500' : 'bg-white border-gray-300'}`}>
                         {data.paid && <Check size={11} className="text-white" strokeWidth={3} />}
                       </span>
@@ -2781,6 +2792,14 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                         onChange={e => void saveSupplierPaidDate(name, e.target.value)} title="Дата оплаты поставщику"
                         className="md:order-6 h-[30px] w-[130px] px-2 rounded-lg border border-gray-200 bg-white text-xs text-gray-700 tabular-nums focus:outline-none focus:ring-2 focus:ring-gray-800 disabled:bg-gray-50 disabled:border-transparent disabled:px-0" />
                     ) : <span className="md:order-6 text-xs text-gray-300">—</span>}
+                    {data.paid ? (
+                      <select value={supplierPaidHow(selected, name)} disabled={locked} onChange={e => saveSupplierPaidHow(name, e.target.value as PaidHow | '')}
+                        aria-label={`Способ оплаты ${name}`} title="Как оплатили поставщику"
+                        className={`md:order-7 h-[30px] w-[126px] px-1.5 rounded-lg border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-gray-800 disabled:bg-gray-50 disabled:border-transparent ${supplierPaidHow(selected, name) ? 'text-gray-700' : 'text-gray-400'}`}>
+                        <option value="">Не указан</option>
+                        {PAID_HOW.map(h => <option key={h.id} value={h.id}>{h.label}</option>)}
+                      </select>
+                    ) : <span className="hidden md:block md:order-7 text-xs text-gray-300">—</span>}
                     <span className="md:order-2 font-medium text-sm text-gray-800 truncate">{name}</span>
                     <div className="md:order-4 flex items-center gap-1">
                       <div className="flex p-0.5 rounded-lg bg-gray-100 flex-shrink-0">
@@ -2808,7 +2827,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                       </button>
                     </div>
                     <button type="button" onClick={() => exportSupplierExcel(name)} title="Экспорт в Excel"
-                      className="md:order-8 md:justify-self-end p-1 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors">
+                      className="md:order-9 md:justify-self-end p-1 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors">
                       <FileSpreadsheet size={14} />
                     </button>
                   </div>
