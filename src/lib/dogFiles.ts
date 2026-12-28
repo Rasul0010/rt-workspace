@@ -6,10 +6,9 @@ import { openPdf } from './bigPdf';
 import { asTable, brief, MAX_ROWS, pack, toText } from './bigTable';
 
 export type DogFile = { kind: 'table'; name: string; rows: number; brief: string; data: string } | { kind: 'image'; name: string; media: 'image/jpeg'; data: string } | { kind: 'pdf'; name: string; data: string } | { kind: 'text'; name: string; text: string };
-export const MAX_FILES = 5;
 export const MAX_SHEETS = 8;
-export const MAX_PARTS = 12; // sheets and files in one question
-export const MAX_TOTAL = 9_000_000; // characters in one question
+export const MAX_PARTS = 50; // sheets and files in one question; more than ten go by parts (dogParts.ts)
+export const MAX_TOTAL = 60_000_000; // characters in all
 export const FILE_TYPES = 'image/*,.pdf,.xlsx,.xls,.csv,.txt';
 const SIDE = 1568; // what the AI sees anyway
 

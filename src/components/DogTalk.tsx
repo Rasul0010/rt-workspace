@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { askDog, wakeDog, describe, doesItself, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
+import { PART_SIZE } from '../lib/dogParts';
 import { FILE_TYPES, MAX_PARTS, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
 import { firstSentence } from '../lib/dogStream';
 import { pressButton, scrollPage, type Move } from '../lib/dogNav';
@@ -393,7 +394,7 @@ export default function DogTalk(props: Props) {
     };
     try {
       const about = itemNow.current, open = openOrder();
-      const r = await askDog(task, history, owner, { files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
+      const r = await askDog(task, history, owner, { stopped: () => !alive.current || !!cut.current, files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
       if (!alive.current) return;
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
       if (!cut.current && !r.letter && doesItself(task, r, sent.length)) {
@@ -514,13 +515,15 @@ export default function DogTalk(props: Props) {
     const said: string[] = [];
     for (const i of list) said.push(await act(li, i, false));
     working.current = false;
+    const many = list.length > 5 && !said.includes(PRESS_EDIT);
     if (said.includes(PRESS_EDIT)) {
       // The cards move to the end, so the next «да» finds them.
       const cards = all.current[li].cards!.filter(c => c.state === 'new').map(c => ({ ...c, note: '' }));
       setLines(l => [...l.map((x, i) => (i === li ? { ...x, cards: x.cards!.filter(c => c.state !== 'new') } : x)), { role: 'assistant', text: PRESS_EDIT, cards }]);
       keep(li); keep(all.current.length - 1); answer(PRESS_EDIT, spoken); return;
     }
-    const t = said.filter(Boolean).join('. '), failed = list.some(i => all.current[li]?.cards?.[i]?.state === 'error');
+    const now1 = all.current[li]?.cards ?? [], wrong = list.filter(i => now1[i]?.state === 'error');
+    const t = many ? `Готово: ${list.length - wrong.length} из ${list.length}.${wrong.length ? ` Не получилось: ${wrong.slice(0, 3).map(i => `${describe(now1[i]).title}, ${now1[i].note}`).join('; ')}${wrong.length > 3 ? ` и ещё ${wrong.length - 3}` : ''}.` : ''}` : said.filter(Boolean).join('. '), failed = list.some(i => all.current[li]?.cards?.[i]?.state === 'error');
     if (itemNow.current && !failed) { next(spoken, t); return; }
     if (t) { setLines(l => [...l, { role: 'assistant', text: t }]); keep(all.current.length - 1); answer(t, spoken); }
   }
@@ -564,8 +567,9 @@ export default function DogTalk(props: Props) {
     if (!list.length) return;
     setNote(''); setReading(true);
     const out = [...files], bad: string[] = [];
-    for (const f of list) {
-      try { const x = await readFile(f, setStep); if (out.length + x.length > MAX_PARTS) { bad.push(`Не больше ${MAX_PARTS} файлов и листов за раз`); break; } if ([...out, ...x].reduce((s, y) => s + sizeOf(y), 0) > MAX_TOTAL) bad.push(`${f.name}: вместе слишком много, отправьте отдельно`); else out.push(...x); } catch (e) { bad.push((e as Error).message); }
+    for (const [n, f] of list.entries()) {
+      if (list.length > 1) setStep(`Готовлю файл ${n + 1} из ${list.length}`);
+      try { const x = await readFile(f, setStep); if (out.length + x.length > MAX_PARTS) { bad.push(`Не больше ${MAX_PARTS} файлов и листов за раз`); break; } if (x.some(y => sizeOf(y) > PART_SIZE)) bad.push(`${f.name}: слишком большой, разделите его`); else if ([...out, ...x].reduce((s, y) => s + sizeOf(y), 0) > MAX_TOTAL) bad.push(`${f.name}: вместе слишком много, отправьте отдельно`); else out.push(...x); } catch (e) { bad.push((e as Error).message); }
     }
     if (!alive.current) return;
     setFiles(out); setReading(false); setStep('');
@@ -580,6 +584,8 @@ export default function DogTalk(props: Props) {
     if (files.length && !note && text === w.text) void send(w.text, w.spoken);
   }, [reading]); // eslint-disable-line react-hooks/exhaustive-deps
   dropNow.current = drop;
+  /** Cards that wait for «Сделать»; those that only open something are not among them. */
+  const toDo = (l: Line) => (l.cards ?? []).flatMap((c, i) => (c.state === 'new' && !targetOf(c) ? [i] : []));
   const filled = !!text.trim() || files.length > 0; // the arrow is there only when there is something to send; with a file and no words the microphone too
   const lastRow = lines.map(x => x.role === 'user' || !!x.story).lastIndexOf(true);
 
@@ -599,8 +605,9 @@ export default function DogTalk(props: Props) {
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-1 pt-3">
           {lines.map((l, li) => (
             <div key={li} data-last={li === lastRow ? '' : undefined}>
-              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-[20px] bg-accent-600 px-3.5 py-2 text-[15px] leading-[1.35] text-white">{l.text}{l.files?.map((f, i) => <span key={i} className="flex items-center gap-1 text-[13px] text-white/80"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={readLine} />}
+              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-[20px] bg-accent-600 px-3.5 py-2 text-[15px] leading-[1.35] text-white">{l.text}{[...(l.files ?? []).slice(0, (l.files?.length ?? 0) > 5 ? 3 : 5), ...((l.files?.length ?? 0) > 5 ? [`и ещё ${l.files!.length - 3}`] : [])].map((f, i) => <span key={i} className="flex items-center gap-1 text-[13px] text-white/80"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={readLine} />}
               {l.letter && <DogLetter owner={owner} client={l.letter.client} letter={l.letter} />}
+              {toDo(l).length > 2 && <button type="button" disabled={busy} onClick={() => { drop(); onHush(); void doCards(li, toDo(l), false); }} className="mt-2 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98] hover:bg-accent-700 disabled:opacity-50">Сделать всё: {toDo(l).length}</button>}
               {l.cards?.map((c, ci) => {
                 const d = describe(c), goods = linesOf(c);
                 return (
@@ -634,7 +641,8 @@ export default function DogTalk(props: Props) {
         </div>
       )}
       {(files.length > 0 || reading) && (
-        <div className="flex shrink-0 flex-wrap gap-1.5 px-3 pt-2">
+        <div className="flex max-h-[122px] shrink-0 flex-wrap gap-1.5 overflow-y-auto px-3 pt-2">
+          {files.length > 5 && <span className="flex h-8 items-center gap-2 rounded-full bg-accent-50 pl-3 pr-3 text-[13px] font-medium text-accent-600">Файлов: {files.length}<button type="button" onClick={() => setFiles([])} className="text-zinc-500 hover:text-zinc-800">Убрать все</button></span>}
           {files.map((f, i) => <span key={i} className="flex h-8 max-w-[220px] items-center gap-1 rounded-full bg-[#f5f5f7] pl-3 pr-1 text-[13px] text-zinc-800"><span className="truncate">{f.name}{f.kind === 'table' ? ` · ${f.rows.toLocaleString('ru-RU')} строк` : ''}</span><button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Убрать ${f.name}`} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-zinc-200"><X size={11} /></button></span>)}
           {reading && <span className="py-1.5 text-[13px] text-zinc-500">{step || 'Готовлю файл…'}</span>}
         </div>

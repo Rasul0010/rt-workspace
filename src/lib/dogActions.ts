@@ -13,6 +13,8 @@ import { addSpend, asksSpend, spendReport } from './dogWork';
 import { fromLists, wantsLists } from './dogPrices';
 import { CARS, PARTS } from './carMakes';
 import { withoutSites } from './sites';
+import { PART, PART_SIZE, joinActions, joinReplies, missed, partTask, partsOfFiles, wholeTask, type PartDone } from './dogParts';
+import { sizeOf } from './dogFiles';
 import { KINDS, draftSites, keepSupplier, type SupplierDraft } from './suppliers';
 import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
 import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
@@ -86,6 +88,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
       if (clearQuestion(text)) { const r = await askLocal(text, history, owner).catch(() => null); if (r && !/^(?:Не понял|Какой |Какая |Напишите)|не нашёл/.test(r.reply)) return r; }
     }
   }
+  if (files.length > PART || (files.length > 1 && files.reduce((s, f) => s + sizeOf(f), 0) > PART_SIZE)) return askByParts(text, talk, owner, about, files, onText);
   const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text, history: history.slice(-12), order: about.order, chat: about.chat, focus: about.focus, files, stream: !!onText } });
   if (!error && data instanceof Response) {
     try { return paid(await readStream<DogReply>(data, onText ?? (() => undefined))); }
@@ -101,8 +104,39 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
   }
   return paid(data as DogReply);
 }
+/** Many files: the first part alone, so the next ones find our data ready, then two at a time. A part that failed is tried once more. */
+async function askByParts(text: string, talk: ChatLine[], owner: string, about: About, files: DogFile[], onText?: (t: string) => void): Promise<DogReply> {
+  const parts = partsOfFiles(files), done: PartDone[] = [];
+  let from = 1, ready = 0, cost = 0, failed: Error | null = null;
+  for (const p of parts) { done.push({ from, to: from + p.length - 1, names: p.map(f => f.name), reply: null }); from += p.length; }
+  const tell = () => onText?.(`Разбираю файлы: готово ${ready} из ${files.length}…`);
+  const one = async (i: number) => {
+    for (let n = 0; n < 2 && !done[i].reply && !about.stopped?.() && Date.now() >= noAiUntil; n++) {
+      if (n) await new Promise(r => setTimeout(r, 4000));
+      try { const r = await askDog(partTask(text, i, parts.length, done[i].from, done[i].to, files.length), talk, owner, { ...about, files: parts[i] }, () => undefined); done[i].reply = r; ready += parts[i].length; cost += r.cost ?? 0; tell(); } catch (e) { failed = e as Error; }
+    }
+  };
+  tell();
+  await one(0);
+  let next = 1;
+  const line = async () => { while (next < parts.length && !about.stopped?.()) await one(next++); };
+  await Promise.all([line(), line()]);
+  const got = done.filter(d => d.reply);
+  if (!got.length) throw failed ?? new Error('Не смог разобрать файлы. Попробуйте ещё раз');
+  const actions = joinActions(got.flatMap(d => d.reply!.actions)), lost = missed(done);
+  if (actions.length || got.length === 1 || about.stopped?.()) return { reply: [actions.length ? joinReplies(done, actions) : got.map(d => d.reply!.reply).join('\n'), lost].filter(Boolean).join('\n'), actions, cost };
+  onText?.('Собираю общий ответ…');
+  const said: ChatLine[] = got.map(d => ({ role: 'assistant', text: `Файлы ${d.from}–${d.to}: ${d.reply!.reply}` }));
+  try {
+    const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text: wholeTask(text, files.length, parts.length), history: said.slice(-12), order: about.order, chat: about.chat, files: [] } });
+    if (error || !(data as DogReply)?.reply) throw error ?? new Error('empty');
+    const r = data as DogReply;
+    if (r.cost) addSpend(owner, 'фото и файлы', r.cost);
+    return { ...r, reply: [r.reply, lost].filter(Boolean).join('\n'), cost: cost + (r.cost ?? 0) };
+  } catch { return { reply: [...got.flatMap(d => [`## Файлы ${d.from}–${d.to}`, d.reply!.reply]), lost].filter(Boolean).join('\n'), actions: [], cost }; } // what was read is not lost
+}
 /** What the talk is about: the open order, its chat, the notification being discussed, files. */
-export interface About { order?: string; /** of the open order chat */ client?: string; chat?: number; focus?: { client: string; text: string; id: string }; files?: DogFile[] }
+export interface About { order?: string; /** of the open order chat */ client?: string; chat?: number; focus?: { client: string; text: string; id: string }; files?: DogFile[]; /** he was stopped: no more parts */ stopped?: () => boolean }
 
 /** What will be done, for the card with «Сделать». */
 export function describe(a: DogAction): { title: string; text: string; button: string } {
