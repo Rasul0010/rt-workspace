@@ -71,7 +71,7 @@ export function Statement({ supplier, list, onClose, onOpenOrder }: { supplier: 
   const order = (o: StatementOrder) => (
     <div key={o.id}>
       <button type="button" aria-expanded={shown === o.id} onClick={() => setShown(s => (s === o.id ? '' : o.id))} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-black/[0.02] active:bg-black/[0.04]">
-        <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-medium text-zinc-900">{o.number || 'Без номера'}</span><span className="block text-[14px] text-zinc-500">{showDay(o.date)} · {plural(o.lines.length, 'позиция', 'позиции', 'позиций')}</span></span>
+        <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-medium text-zinc-900">{o.number || 'Без номера'}</span><span className="block text-[14px] text-zinc-500">{o.client && `${o.client} · `}{showDay(o.date)} · {plural(o.lines.length, 'позиция', 'позиции', 'позиций')}</span></span>
         <span className="shrink-0 text-right"><span className="block text-[16px] font-medium tabular-nums text-zinc-900">{money(o.total)}</span>{o.confirmed && <span className={`block text-[13px] tabular-nums ${o.left > 0 ? 'text-red-600' : 'text-zinc-500'}`}>{o.left > 0 ? (o.paid > 0 ? `осталось ${money(o.left)}` : 'не оплачено') : `оплачено${o.paidOn ? ` ${showDay(o.paidOn)}` : ''}`}</span>}</span>
         <ChevronRight size={17} className={`shrink-0 text-zinc-300 transition-transform ${shown === o.id ? 'rotate-90' : ''}`} />
       </button>
