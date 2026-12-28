@@ -12,7 +12,8 @@ import { wantsWeb } from './dogWeb';
 import { addSpend, asksSpend, spendReport } from './dogWork';
 import { fromLists, wantsLists } from './dogPrices';
 import { CARS, PARTS } from './carMakes';
-import { KINDS, keepSupplier, type SupplierDraft } from './suppliers';
+import { withoutSites } from './sites';
+import { KINDS, draftSites, keepSupplier, type SupplierDraft } from './suppliers';
 import { createOrder, fillOrder, guardOpen, totalOf } from './orderWork';
 import { invoiceDue, parseExpenseLabels, serializeExpenseLabels } from './expenseLabels';
 
@@ -130,7 +131,7 @@ export function describe(a: DogAction): { title: string; text: string; button: s
     case 'add_payment': return { title: `Частичная оплата ${a.client}: ${price}`, text: list(a.text, isDay(a.date) ? dm(a.date) : ''), button: 'Сделать' };
     case 'create_supplier': {
       const c = a.card!;
-      return { title: `${c.known ? 'Дополнить поставщика' : 'Создать поставщика'} ${c.company}`, text: list(c.nick ? `никнейм: ${c.nick}` : '', ...c.sellers.map(s => [s.name, s.phone, s.email].filter(Boolean).join(', ')), c.places.join(' и '), c.address, c.brands.length ? `бренды: ${c.brands.join(', ')}` : '', c.kinds.map(k => [...KINDS, ...PARTS].find(x => x.id === k)?.label ?? '').filter(Boolean).join(', '), c.kinds.some(k => k.startsWith('cars:')) ? `автомобили: ${CARS.filter(x => c.kinds.includes(x.id)).map(x => x.label.toLowerCase()).join(', ')}` : '', c.service, c.note ?? ''), button: 'Сделать' };
+      return { title: `${c.known ? 'Дополнить поставщика' : 'Создать поставщика'} ${c.company}`, text: list(c.nick ? `никнейм: ${c.nick}` : '', ...c.sellers.map(s => [s.name, s.phone, s.email].filter(Boolean).join(', ')), draftSites(c).length ? `сайт: ${draftSites(c).join(', ')}` : '', c.places.join(' и '), c.address, c.brands.length ? `бренды: ${c.brands.join(', ')}` : '', c.kinds.map(k => [...KINDS, ...PARTS].find(x => x.id === k)?.label ?? '').filter(Boolean).join(', '), c.kinds.some(k => k.startsWith('cars:')) ? `автомобили: ${CARS.filter(x => c.kinds.includes(x.id)).map(x => x.label.toLowerCase()).join(', ')}` : '', c.service, withoutSites(c.note ?? '')), button: 'Сделать' };
     }
     case 'create_client': return { title: `Создать клиента ${a.client}`, text: list(a.name, a.phones, a.country), button: 'Сделать' };
     case 'open_order': return { title: `Заказ клиента ${a.client}`, text: a.text, button: 'Открыть' };

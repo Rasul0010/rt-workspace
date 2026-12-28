@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { CARS, PARTS } from './carMakes';
 import { isCalled, sameName } from './supplierSums';
+import { sitesIn, sitesOf, withSites, withoutSites } from './sites';
 export { isCalled, sameName };
 
 // Section «Поставщики»: the companies we buy from, with their sellers, places, brands and service.
@@ -67,6 +68,7 @@ export async function deleteSupplier(owner: string, id: string): Promise<void> {
 
 /** What Джорджик read on a visiting card or in a brochure. */
 export type SupplierDraft = Omit<SupplierEdit, 'note' | 'nick'> & { note?: string; nick?: string };
+export const draftSites = (d: SupplierDraft) => sitesIn([d.note, d.service, d.address].filter(Boolean).join('\n'));
 const digits = (s: string) => s.replace(/\D/g, '').slice(-9);
 /** A new supplier with everything known at once. One with this name is there already: only what is missing is added. */
 export async function keepSupplier(owner: string, d: SupplierDraft): Promise<{ supplier: Supplier; added: boolean }> {
@@ -76,9 +78,11 @@ export async function keepSupplier(owner: string, d: SupplierDraft): Promise<{ s
     const i = sellers.findIndex(x => (s.name && sameName(x.name, s.name)) || (!!digits(s.phone) && digits(x.phone) === digits(s.phone)) || (s.email && sameName(x.email, s.email)));
     if (i < 0) sellers.push(s); else sellers[i] = { name: sellers[i].name || s.name, phone: sellers[i].phone || s.phone, email: sellers[i].email || s.email };
   }
+  // A site he read is in the note (or in the address): it gets its own place.
+  const kinds = join(old?.kinds ?? [], d.kinds.filter(k => [...KINDS, ...PARTS, ...CARS].some(x => x.id === k)));
   const all: SupplierEdit = {
     company: old?.company ?? d.company, nick: old?.nick || (d.nick ?? '').trim().slice(0, 60), sellers, places: join(old?.places ?? [], d.places.filter(p => PLACES.includes(p))), address: old?.address || d.address, brands: join(old?.brands ?? [], d.brands),
-    kinds: join(old?.kinds ?? [], d.kinds.filter(k => [...KINDS, ...PARTS, ...CARS].some(x => x.id === k))), service: old?.service || d.service, note: old?.note || (d.note ?? ''),
+    kinds: withSites(kinds, [...(old ? sitesOf(old) : []), ...draftSites(d)]), service: old?.service || d.service, note: withoutSites(old?.note ?? '') || withoutSites(d.note ?? ''),
   };
   if (old) return { supplier: await saveSupplier(owner, old.id, all), added: false };
   const { data, error } = await supabase.from('suppliers').insert([{ ...all, owner, company: all.company.trim(), address: all.address.trim(), service: all.service.trim(), note: all.note.trim() }]).select(COLS).single();
