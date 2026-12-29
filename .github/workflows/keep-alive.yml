@@ -1,12 +1,12 @@
 # Keeps the free Supabase project awake (it pauses after 7 days with no use)
-# and checks every day that the database and the notification function answer.
+# and checks every 4 hours that the database and the notification function answer.
 # Runs in GitHub's cloud — the Mac does not need to be on.
 # If Supabase does not answer, this run fails and GitHub emails the account owner.
 name: Supabase keep-alive
 
 on:
   schedule:
-    - cron: '17 4 * * *'   # every day 04:17 UTC = 08:17 Dubai
+    - cron: '17 */4 * * *'   # every 4 hours: Supabase wants a few requests each day
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,10 @@ jobs:
         run: |
           set -a; . ./.env.production; set +a
           URL="$VITE_SUPABASE_URL"; KEY="$VITE_SUPABASE_ANON_KEY"
+          # A few more real reads, so the project never counts as inactive.
+          for t in clients proformas requests; do
+            curl -s -m 20 -o /dev/null -w "$t=%{http_code}\n" "$URL/rest/v1/$t?select=id&limit=1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" || true
+          done
           for i in 1 2 3; do
             db=$(curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/products?select=id&limit=1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
             fn=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/functions/v1/push" -H 'Content-Type: application/json' -d '{"action":"key"}')
