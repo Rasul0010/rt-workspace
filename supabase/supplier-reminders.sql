@@ -34,7 +34,7 @@ language sql stable security definer set search_path = '' as $$
      where i.owner = 'admin' and btrim(coalesce(i.supplier, '')) <> ''
   ), named as (
     -- the company, the nickname or a name joined to the supplier («aka:…»)
-    select l.*, coalesce(public.push_name(s.company), public.push_name(l.written)) as key, coalesce(nullif(btrim(s.nick), ''), s.company, l.written) as name
+    select l.*, public.push_name(coalesce(s.company, l.written)) as key, coalesce(nullif(btrim(s.nick), ''), s.company, l.written) as name
       from line l left join lateral (
         select c.company, c.nick from public.suppliers c
          where c.owner = 'admin' and (public.push_name(l.written) in (public.push_name(c.company), public.push_name(c.nick))
@@ -51,13 +51,13 @@ language sql stable security definer set search_path = '' as $$
   )
   select 'p|' || w.id, 'pay'::text, w.id::text, 'admin'::text,
          '💳 ' || w.code || ' оплатил: запросите у ' || case when count(*) > 1 then 'поставщиков' else 'поставщика' end,
-         string_agg(w.name || ' ' || rtrim(to_char(w.left_sum, 'FM999G999G990D99'), '.') || ' AED', ' · ' order by w.left_sum desc, w.name),
+         string_agg(w.name || ' ' || replace(to_char(w.left_sum, 'FM999G999G990D00'), '.00', '') || ' AED', ' · ' order by w.left_sum desc, w.name),
          (now() at time zone 'Asia/Dubai')::date
     from wait w where w.client_paid and w.at is null group by w.id, w.code
   union all
   select 'w|' || w.id || '|' || w.key || '|' || (w.at at time zone 'Asia/Dubai')::date, 'pay', w.id::text, 'admin',
          '⏳ ' || w.name || ': запрошено, но не оплачено',
-         w.code || ' · ' || rtrim(to_char(w.asked_sum, 'FM999G999G990D99'), '.') || ' AED · запрошено ' || to_char(w.at at time zone 'Asia/Dubai', 'DD.MM'),
+         w.code || ' · ' || replace(to_char(w.asked_sum, 'FM999G999G990D00'), '.00', '') || ' AED · запрошено ' || to_char(w.at at time zone 'Asia/Dubai', 'DD.MM'),
          (w.at at time zone 'Asia/Dubai')::date + 2
     from wait w where w.at is not null;
 $$;
