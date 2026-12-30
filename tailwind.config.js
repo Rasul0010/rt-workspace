@@ -21,7 +21,7 @@ const grey = {
 
 // Brand accent: graphite grey. Blue / indigo / sky resolve to it, so
 // every action colour in the app is the same grey tone.
-// Brand accent: green (#047d57) — primary buttons, links, the open section.
+// Brand accent: dark green (#0e5736) — primary buttons, links, the open section.
 // Blue / indigo / sky resolve to it.
 // The shades come from CSS variables (--ac-50 … --ac-950, "r g b"), so the colour can be
 // switched in Настройки → Оформление (src/lib/theme.ts). Defaults are in index.css.
