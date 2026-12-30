@@ -3,7 +3,8 @@ import { ChevronRight } from 'lucide-react';
 import { GROUP, GROUP_TITLE } from '../lib/sheet';
 import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
-import type { Supplier } from '../lib/suppliers';
+import { isCalled, type Supplier } from '../lib/suppliers';
+import AskPayment from './AskPayment';
 import { loadAccounts, money, showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import { SUPPLIER_CURRENCY } from '../lib/supplierSums';
 import { Statement, howName, type OpenOrder } from './SupplierStatement';
@@ -45,20 +46,22 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
       <ChevronRight size={17} className="shrink-0 text-zinc-300" />
     </button>
   );
+  /** The order is known to everybody by the code of the client, as TJ-181. */
+  const ask = (a: SupplierAccount, o: StatementOrder) => <div key={o.id} className="flex items-center pr-3 sm:pr-4"><div className="min-w-0 flex-1">{line(o, number(o), money(o.left), [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · '))}</div><AskPayment supplier={suppliers?.find(s => isCalled(s, a.company))} sum={o.left} order={o.client || o.number} /></div>;
   const number = (o: StatementOrder) => `Заказ ${o.number || 'без номера'}`;
 
   /** One card for one supplier: his sum above, and every order it is made of below. */
   const debt = (a: SupplierAccount) => {
     const l = a.orders.filter(o => o.left > 0.004).sort((x, y) => x.date.localeCompare(y.date)), all = whole.includes(a.key) || l.length <= FEW + 1;
     return (
-      <section key={a.key} aria-label={`К оплате ${a.company}`} className="overflow-hidden rounded-[20px] bg-white">
-        <button type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 px-4 py-3.5 text-left sm:px-5 ${PRESS}`}>
+      <section key={a.key} aria-label={`К оплате ${a.company}`} className="rounded-[20px] bg-white">
+        <button type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 rounded-t-[20px] px-4 py-3.5 text-left sm:px-5 ${PRESS}`}>
           <span className="min-w-0 flex-1"><span className="block break-words text-[19px] font-semibold leading-snug tracking-tight text-zinc-900">{a.company}</span><span className="block text-[14px] text-zinc-500">{orders(a.waiting)}</span></span>
           <span className="shrink-0 text-[19px] font-semibold leading-snug tabular-nums tracking-tight text-zinc-900">{money(a.left)}</span>
           <ChevronRight size={17} className="shrink-0 text-zinc-300" />
         </button>
         <div className="divide-y divide-black/[0.07] border-t border-black/[0.07]">
-          {(all ? l : l.slice(0, FEW)).map(o => line(o, number(o), money(o.left), [o.paid > 0 && `оплачено ${money(o.paid)} из ${money(o.total)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · ')))}
+          {(all ? l : l.slice(0, FEW)).map(o => ask(a, o))}
           {!all && more(a.key, l.length - FEW)}
         </div>
       </section>

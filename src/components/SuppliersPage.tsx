@@ -38,9 +38,10 @@ const Face = ({ name, size = 'sm' }: { name: string; size?: 'sm' | 'lg' }) => { 
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<Supplier[] | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'list' | 'pay' | 'statement'>('list');
+  const [tab, setTab] = useState<'list' | 'pay' | 'statement'>('pay');
   const [names, setNames] = useState<string[]>([]);
   const [q, setQ] = useState(() => takeFocus('supplier') ?? '');
+  useEffect(() => { if (q) setTab('list'); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- opened for one supplier: he is in the list
   const [only, setOnly] = useState<string[]>([]); // chosen places and kinds
   const [brandOnly, setBrandOnly] = useState(''); // «Все бренды»
   const [carOnly, setCarOnly] = useState(''); // «Все автомобили»
@@ -94,7 +95,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
         </div>
         {tab === 'list' && <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="mb-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700"><Plus size={22} /></button>}
       </div>
-      <div role="group" aria-label="Раздел" className="mt-4 flex rounded-[11px] bg-black/[0.06] p-[3px] sm:w-[420px]">{([['list', 'Компании'], ['pay', 'Оплата'], ['statement', 'Statement']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
+      <div role="group" aria-label="Раздел" className="mt-4 flex rounded-[11px] bg-black/[0.06] p-[3px] sm:w-[420px]">{([['pay', 'Оплата'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
       {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onOpenOrder={onOpenOrder} /> : <>
       <div className="relative mt-4 flex gap-2" data-filter>
         <div className="relative min-w-0 flex-1">

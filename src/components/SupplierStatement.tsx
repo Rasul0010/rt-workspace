@@ -23,7 +23,7 @@ export default function SupplierStatement({ owner, supplier, onOpenOrder }: { ow
   const bought = (list ?? []).filter(o => o.confirmed), waiting = (list?.length ?? 0) - bought.length;
   return (
     <section>
-      <p className={GROUP_TITLE}>Statement</p>
+      <p className={GROUP_TITLE}>SSOA</p>
       <div className={GROUP}>
         {error ? <p className="px-4 py-3 text-[15px] text-red-600">{error}</p> : !list ? <p className="px-4 py-3 text-[15px] text-zinc-500">Считаю…</p> : !list.length ? <p className="px-4 py-3 text-[15px] text-zinc-500">Заказов с этим поставщиком пока нет</p> : (
           <button type="button" onClick={() => setOpen(true)} aria-label="Открыть statement" className="flex w-full items-center gap-3 px-4 py-3 text-left transition active:bg-black/[0.04]">
@@ -92,7 +92,7 @@ export function Statement({ supplier, list, onClose, onOpenOrder }: { supplier: 
     <div role="dialog" aria-label={`Statement ${supplier.company}`} className="fixed inset-0 z-[160] overflow-y-auto bg-[#f2f2f7]">
       <div className="mx-auto w-full max-w-[920px] px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
         <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1"><h1 className="text-[28px] font-bold leading-tight tracking-tight text-zinc-900">Statement</h1><p className="break-words text-[15px] text-zinc-500">{supplier.company}</p></div>
+          <div className="min-w-0 flex-1"><h1 className="text-[28px] font-bold leading-tight tracking-tight text-zinc-900">SSOA</h1><p className="break-words text-[15px] text-zinc-500">{supplier.company}</p></div>
           <button type="button" onClick={onClose} aria-label="Закрыть statement" title="Закрыть" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600 transition active:scale-95 hover:bg-black/[0.1]"><X size={18} /></button>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
