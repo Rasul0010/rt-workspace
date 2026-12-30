@@ -2,7 +2,7 @@
 // and applied as CSS variables on <html>; tailwind's accent / blue / indigo / sky and
 // the border radii read them (see tailwind.config.js and index.css).
 
-export type ColorId = 'blue' | 'emerald' | 'sunset' | 'violet' | 'graphite';
+export type ColorId = 'blue' | 'emerald' | 'sunset' | 'violet' | 'khaki' | 'graphite';
 export type WallId = 'none' | 'glow' | 'dots' | 'grid' | 'aurora' | 'lines';
 export type CornerId = 'soft' | 'round' | 'sharp';
 export interface Look { color: ColorId; wall: WallId; corners: CornerId }
@@ -14,6 +14,7 @@ export const COLORS: { id: ColorId; label: string; shades: string[] }[] = [
   { id: 'emerald', label: 'Изумруд', shades: ['#ecfdf5', '#d1fae5', '#a7f3d0', '#6ee7b7', '#34d399', '#10b981', '#059669', '#047857', '#065f46', '#064e3b', '#022c22'] },
   { id: 'sunset', label: 'Закат', shades: ['#fff7ed', '#ffedd5', '#fed7aa', '#fdba74', '#fb923c', '#f97316', '#ea580c', '#c2410c', '#9a3412', '#7c2d12', '#431407'] },
   { id: 'violet', label: 'Лаванда', shades: ['#f5f3ff', '#ede9fe', '#ddd6fe', '#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed', '#6d28d9', '#5b21b6', '#4c1d95', '#2e1065'] },
+  { id: 'khaki', label: 'Хаки', shades: ['#f8f7ef', '#efeddc', '#dfdbb9', '#c8c28d', '#aaa365', '#8a8449', '#6b6736', '#56532b', '#434123', '#33321c', '#1d1c0f'] },
   { id: 'graphite', label: 'Графит', shades: ['#f6f6f7', '#ececee', '#d9d9de', '#b8b8c0', '#8e8e98', '#6b6b75', '#3a3a40', '#2c2c31', '#1f1f23', '#161619', '#0c0c0e'] },
 ];
 
@@ -43,6 +44,7 @@ export const THEMES: { id: string; label: string; look: Look }[] = [
   { id: 'emerald', label: 'Изумруд', look: { color: 'emerald', wall: 'glow', corners: 'round' } },
   { id: 'sunset', label: 'Закат', look: { color: 'sunset', wall: 'aurora', corners: 'soft' } },
   { id: 'lavender', label: 'Лаванда', look: { color: 'violet', wall: 'dots', corners: 'round' } },
+  { id: 'khaki', label: 'Хаки', look: { color: 'khaki', wall: 'lines', corners: 'soft' } },
   { id: 'graphite', label: 'Графит', look: { color: 'graphite', wall: 'grid', corners: 'sharp' } },
 ];
 

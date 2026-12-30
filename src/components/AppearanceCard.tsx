@@ -5,7 +5,7 @@ import { COLORS, CORNERS, THEMES, WALLS, getLook, saveLook, themeOf, type Look }
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ');
 
-/** Настройки → Оформление: 5 ready themes, plus colour, wallpaper and corners one by one. */
+/** Настройки → Оформление: 6 ready themes, plus colour, wallpaper and corners one by one. */
 export default function AppearanceCard() {
   const [look, setLook] = useState<Look>(getLook);
   const current = themeOf(look);
@@ -32,7 +32,7 @@ export default function AppearanceCard() {
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-5 gap-2">
+      <div className="mt-4 grid grid-cols-3 gap-x-2 gap-y-3 sm:grid-cols-6">
         {THEMES.map(t => {
           const c = COLORS.find(x => x.id === t.look.color)!;
           const r = CORNERS.find(x => x.id === t.look.corners)!.r[3];
