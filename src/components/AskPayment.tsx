@@ -38,7 +38,7 @@ async function copyPicture(): Promise<boolean> {
 }
 
 /** Opens WhatsApp of the supplier with the message ready; the user sends it there himself. With several sellers it first asks which one; which WhatsApp, only the first time. */
-export default function AskPayment({ supplier, sum, order, asked = false, onAsked }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; onAsked?: () => void }) {
+export default function AskPayment({ supplier, sum, order, asked = false, onAsked, small = false }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; onAsked?: () => void; /** the round icon alone */ small?: boolean }) {
   const [open, setOpen] = useState(false);
   const [how, setHow] = useState(waHow);
   const [stuck, setStuck] = useState<string | null>(null); // the number: WhatsApp has not opened
@@ -56,8 +56,8 @@ export default function AskPayment({ supplier, sum, order, asked = false, onAske
   useEffect(() => { const f = () => setHow(waHow()); window.addEventListener(WA_CHANGED, f); return () => window.removeEventListener(WA_CHANGED, f); }, []);
   const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i);
   const text = paymentText(sum, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
-  const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium transition active:scale-[0.96] sm:w-auto sm:px-3.5 ' + (asked ? 'bg-black/[0.05] text-zinc-500 hover:bg-black/[0.08]' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100');
-  const inside = <><MessageCircle size={17} /><span className="hidden sm:inline">WhatsApp</span></>;
+  const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium transition active:scale-[0.96] ' + (small ? '' : 'sm:w-auto sm:px-3.5 ') + (asked ? 'bg-black/[0.05] text-zinc-500 hover:bg-black/[0.08]' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100');
+  const inside = <><MessageCircle size={17} />{!small && <span className="hidden sm:inline">WhatsApp</span>}</>;
   const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); setOpen(false); setStuck(null); setCopied(false); setPaste(false); 
     // Both in the press itself: Safari opens a program only then, never after a wait.
     void copyPicture().then(setPaste);

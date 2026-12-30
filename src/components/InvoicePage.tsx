@@ -11,6 +11,9 @@ import * as XLSX from 'xlsx-js-style';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import SupplierInput from './SupplierInput';
+import AskPayment from './AskPayment';
+import { useOrderDues } from '../lib/useOrderDues';
+import { askedDay } from '../lib/paymentRequests';
 import { downloadBlob } from '../lib/download';
 import { setOrderGroup } from '../lib/orderGroup';
 import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, supplierPaidHow, offerKey, PAID_HOW, type PaidHow, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
@@ -96,6 +99,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
   const hideProfit = false;
   const [hoveredColumn, setHoveredColumn] = useState<string | null>(null);
   const canShowCost = role === 'admin' && showCost;
+  const dueOf = useOrderDues(owner, selected, items, canShowCost && view === 'detail');
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [returnConfirm, setReturnConfirm] = useState(false);
   const [returnChoice, setReturnChoice] = useState(false);
@@ -2771,12 +2775,12 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
             const allTax = items.length > 0 && items.every(i => i.purchase_tax_enabled);
             const someTax = items.some(i => i.purchase_tax_enabled);
             return (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-900 overflow-hidden">
-            <div className="px-6 py-4 min-h-[61px] flex items-center justify-between gap-3 flex-wrap border-b border-gray-100 bg-gray-100/70">
-              <div className="flex items-center gap-3 flex-wrap">
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-900">{/* not clipped: the menu of WhatsApp opens over the edge */}
+            <div className="px-6 py-4 min-h-[61px] flex items-center justify-between gap-3 flex-wrap rounded-t-2xl border-b border-gray-100 bg-gray-100/70">
+              <div className="flex min-w-0 items-center gap-3 flex-wrap">
                 <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Оплата</div>
                 {/* One line: total for all suppliers · paid · left to pay */}
-                <span className="text-[11px] text-gray-400 whitespace-nowrap">
+                <span className="text-[11px] text-gray-400 md:whitespace-nowrap">
                   Всего <span className="font-semibold tabular-nums text-gray-700">{fmt(supTotal)} {selected?.currency}</span>
                   {' · '}Оплачено <span className="font-semibold tabular-nums text-emerald-700">{fmt(supPaidSum)} {selected?.currency}</span> <span className="text-gray-400">({paidN} из {sup.length})</span>
                   {' · '}Осталось <span className={`font-semibold tabular-nums ${toPay > 0 ? 'text-red-600' : 'text-gray-700'}`}>{fmt(toPay)} {selected?.currency}</span>
@@ -2797,9 +2801,9 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                   НДС {TAX_RATE}%{!locked && <MousePointerClick size={11} className="text-gray-400" />}
                 </span><span>Дата оплаты</span><span>Способ</span><span>Оплачено</span><span />
               </div>
-              <div className="rounded-xl border border-gray-200 divide-y divide-gray-200 overflow-hidden">
+              <div className="rounded-xl border border-gray-200 divide-y divide-gray-200 [&>*:first-child]:rounded-t-xl [&>*:last-child]:rounded-b-xl">
                 {/* Every other supplier lightly grey, so the lines are easy to tell apart */}
-                {Object.entries(supplierData).map(([name, data], si) => (
+                {Object.entries(supplierData).map(([name, data], si) => { const due = dueOf(name), asked = due?.asked; return (
                   <div key={name} className={`flex flex-wrap items-center gap-3 px-3 py-2.5 md:grid ${SUP_COLS} ${si % 2 ? 'bg-gray-100' : 'bg-white'}`}>
                     <button type="button" onClick={() => toggleSupplierPaid(name)} disabled={locked}
                       title={data.paid ? 'Оплачено — нажать, чтобы снять' : 'Не оплачено — нажать, чтобы отметить'}
@@ -2822,7 +2826,15 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                         {PAID_HOW.map(h => <option key={h.id} value={h.id}>{h.label}</option>)}
                       </select>
                     ) : <span className="hidden md:block md:order-7 text-xs text-gray-300">—</span>}
-                    <span className="md:order-2 font-medium text-sm text-gray-800 truncate">{name}</span>
+                    {/* Not paid yet: the supplier is sent how to receive the money, as in «Поставщики → Оплата» */}
+                    <div className={`${due ? 'order-first basis-full md:basis-auto' : ''} md:order-2 flex min-w-0 items-center gap-2`}>
+                      <div className="min-w-0 flex-1">
+                        <span className="block font-medium text-sm text-gray-800 truncate">{name}</span>
+                        {asked && <span className="flex flex-wrap items-center gap-x-1 text-xs text-emerald-700"><Check size={12} strokeWidth={3} className="shrink-0" /><span className="whitespace-nowrap">Запрошено {askedDay(asked.at)}</span>
+                          {!locked && <button type="button" onClick={() => due.mark(false)} aria-label={`Убрать отметку «Запрошено» у ${name}`} className="px-1 py-0.5 text-gray-400 hover:text-gray-700">Убрать</button>}</span>}
+                      </div>
+                      {due && !locked && <AskPayment small supplier={due.supplier} sum={due.left} order={due.code} asked={!!asked} onAsked={() => due.mark(true)} />}
+                    </div>
                     <div className="md:order-4 flex items-center gap-1">
                       <div className="flex p-0.5 rounded-lg bg-gray-100 flex-shrink-0">
                         <button type="button" onClick={() => updateSupplierDiscount(name, 'percent', data.discPct)} disabled={locked}
@@ -2853,7 +2865,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                       <FileSpreadsheet size={14} />
                     </button>
                   </div>
-                ))}
+                ); })}
               </div>
             </div>
           </div>

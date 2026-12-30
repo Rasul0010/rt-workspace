@@ -57,13 +57,15 @@ export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): Stateme
 
 /** Everything about one supplier in one currency, for the statement of all. Confirmed orders only. */
 export interface SupplierAccount { key: string; company: string; nick: string; currency: string; orders: StatementOrder[]; total: number; paid: number; left: number; noPrice: number; /** the oldest order not paid */ since: string; waiting: number }
+/** One key for both names of a saved supplier. */
+export const supplierKey = (written: string, saved: { company: string; nick: string }[]) => (saved.find(x => isCalled(x, written))?.company ?? written).trim().toLowerCase().replace(/\s+/g, ' ');
 /** All suppliers written in the orders; both names of a saved one are together. */
 export function accountsOf(orders: BoughtOrder[], items: BoughtLine[], saved: { company: string; nick: string }[]): SupplierAccount[] {
   const by = new Map<string, { company: string; nick: string; items: BoughtLine[] }>();
   for (const i of items) {
     const written = (i.supplier ?? '').trim();
     if (!written) continue;
-    const s = saved.find(x => isCalled(x, written)), key = (s ? s.company : written).trim().toLowerCase().replace(/\s+/g, ' ');
+    const s = saved.find(x => isCalled(x, written)), key = supplierKey(written, saved);
     const of = by.get(key) ?? { company: s?.company ?? written, nick: s?.nick ?? '', items: [] };
     of.items.push(i); by.set(key, of);
   }

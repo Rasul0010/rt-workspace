@@ -5,7 +5,8 @@ import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
 import { isCalled, type Supplier } from '../lib/suppliers';
 import AskPayment from './AskPayment';
-import { askedHere, askedKey, pullAsked, setAsked } from '../lib/paymentRequests';
+import { askedDay } from '../lib/paymentRequests';
+import { useAsked } from '../lib/useOrderDues';
 import { loadAccounts, money, showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import { SUPPLIER_CURRENCY } from '../lib/supplierSums';
 import { Statement, howName, type OpenOrder } from './SupplierStatement';
@@ -18,7 +19,6 @@ const letters = (name: string) => { const w = name.trim().split(/[\s.,-]+/).filt
 const PRESS = 'transition-colors hover:bg-black/[0.02] active:bg-black/[0.04]';
 const chip = (on: boolean) => `h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`;
 const month = (d: string) => { if (!d) return 'Дата не указана'; const s = new Date(`${d}T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, ''); return s[0].toUpperCase() + s.slice(1); };
-const dubaiDay = (at: string) => new Date(Date.parse(at) + 4 * 36e5).toISOString().slice(0, 10);
 const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов');
 const note = (text: string) => <p className="py-16 text-center text-[15px] text-zinc-500">{text}</p>;
 
@@ -30,14 +30,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   const [how, setHow] = useState<PaidHow | 'none' | ''>('');
   const [open, setOpen] = useState('');
   const [whole, setWhole] = useState<string[]>([]); // suppliers with all their orders shown
-  const [asked, setAskedMap] = useState(askedHere); // who was already sent how to receive the money
-  useEffect(() => {
-    if (view !== 'pay') return;
-    let on = true;
-    const pull = () => { if (document.visibilityState === 'visible') void pullAsked(owner).then(m => { if (on && m) setAskedMap(m); }, () => undefined); };
-    pull(); document.addEventListener('visibilitychange', pull);
-    return () => { on = false; document.removeEventListener('visibilitychange', pull); };
-  }, [owner, view]);
+  const requests = useAsked(owner, view === 'pay'); // who was already sent how to receive the money
   useEffect(() => {
     if (!suppliers) return;
     let on = true;
@@ -61,10 +54,10 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
     </button>
   );
   /** The order is known to everybody by the code of the client, as TJ-181. */
-  const wasAsked = (a: SupplierAccount, o: StatementOrder) => { const m = asked[askedKey(o.id, a.key)]; return m?.asked ? m : null; };
-  const mark = (a: SupplierAccount, o: StatementOrder, on: boolean) => setAskedMap(setAsked(owner, askedKey(o.id, a.key), on, o.left));
+  const wasAsked = (a: SupplierAccount, o: StatementOrder) => requests.of(o.id, a.key);
+  const mark = (a: SupplierAccount, o: StatementOrder, on: boolean) => requests.mark(o.id, a.key, on, o.left);
   const ask = (a: SupplierAccount, o: StatementOrder) => { const m = wasAsked(a, o); return <div key={o.id}><div className="flex items-center pr-3 sm:pr-4"><div className="min-w-0 flex-1">{line(o, number(o), money(o.left), [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · '))}</div><AskPayment supplier={suppliers?.find(s => isCalled(s, a.company))} sum={o.left} order={o.client || o.number} asked={!!m} onAsked={() => mark(a, o, true)} /></div>
-    {m && <div className="-mt-1.5 flex items-center gap-1.5 pb-1.5 pl-4 pr-3 text-[14px] sm:pl-5 sm:pr-4"><Check size={15} strokeWidth={2.5} className="shrink-0 text-emerald-600" /><span className="min-w-0 flex-1 text-emerald-700">Запрошено {showDay(dubaiDay(m.at))}{Math.abs(m.sum - o.left) > 0.004 && `, тогда было ${money(m.sum)}`}</span><button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 shrink-0 px-2 text-zinc-500 active:opacity-50">Убрать</button></div>}</div>; };
+    {m && <div className="-mt-1.5 flex items-center gap-1.5 pb-1.5 pl-4 pr-3 text-[14px] sm:pl-5 sm:pr-4"><Check size={15} strokeWidth={2.5} className="shrink-0 text-emerald-600" /><span className="min-w-0 flex-1 text-emerald-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `, тогда было ${money(m.sum)}`}</span><button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 shrink-0 px-2 text-zinc-500 active:opacity-50">Убрать</button></div>}</div>; };
   const number = (o: StatementOrder) => `Заказ ${o.number || 'без номера'}`;
 
   /** One card for one supplier: his sum above, and every order it is made of below. */
