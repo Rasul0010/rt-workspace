@@ -62,9 +62,12 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
       {right}
     </div>
   ); };
+  /** Why the payment is not requested yet: the client has not paid us. */
+  const CLIENT = { yes: ['Клиент оплатил', 'bg-accent-50 text-accent-700', 'bg-accent-600'], part: ['Клиент оплатил частично', 'bg-amber-50 text-amber-800', 'bg-amber-400'], no: ['Клиент не оплатил', 'bg-rose-50 text-rose-700', 'bg-rose-500'] } as const;
+  const client = (o: StatementOrder) => { const [text, look, dot] = CLIENT[o.clientPaid]; return <span className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium leading-none ${look}`}><span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />{text}</span>; };
   const due = (a: SupplierAccount, o: StatementOrder) => {
     const m = wasAsked(a, o), more = [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · ');
-    return row(o, more && <span className="block text-[13px] text-zinc-500">{more}</span>, <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-5">
+    return row(o, <>{more && <span className="block text-[13px] text-zinc-500">{more}</span>}{client(o)}</>, <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-5">
       <div className="text-right"><p className="text-[17px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(o.left)}</p>{m && <p className="text-[13px] tabular-nums text-accent-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `: ${money(m.sum)}`}</p>}</div>
       <div className="flex items-center justify-end gap-1 sm:w-[190px]">{m && <button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Убрать</button>}<AskPayment supplier={suppliers?.find(s => isCalled(s, a.company))} sum={o.left} order={o.client || o.number} asked={!!m} onAsked={sum => mark(a, o, true, sum)} /></div>
     </div>);

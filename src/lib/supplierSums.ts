@@ -1,5 +1,5 @@
 import type { Proforma, ProformaItem } from './supabase';
-import { parseExpenseLabels, type PaidHow } from './expenseLabels';
+import { parseExpenseLabels, partialPaid, type PaidHow } from './expenseLabels';
 import type { WatchData } from './watchdog';
 
 // What is bought from a supplier and what is still to be paid. Pure: the reports of the server use it too.
@@ -10,12 +10,12 @@ export const sameName = (a: string, b: string) => a.trim().toLowerCase().replace
 export const isCalled = (s: { company: string; nick: string }, name: string) => !!name.trim() && (sameName(s.company, name) || sameName(s.nick, name));
 
 export type BoughtLine = Pick<ProformaItem, 'id' | 'proforma_id' | 'sort_order' | 'article' | 'brand' | 'description' | 'quantity' | 'purchase_price' | 'supplier' | 'supplier_payment' | 'supplier_paid' | 'purchase_tax_enabled' | 'supplier_discount_percent' | 'supplier_discount_fixed' | 'supplier_discount_mode'>;
-export type BoughtOrder = Pick<Proforma, 'id' | 'number' | 'currency' | 'confirmed' | 'confirmed_at' | 'created_at' | 'extra_delivery_label'> & { client_code?: string | null; /** in the archive: everything is settled, also when nobody marked the payment */ archived?: boolean | null };
+export type BoughtOrder = Pick<Proforma, 'id' | 'number' | 'currency' | 'confirmed' | 'confirmed_at' | 'created_at' | 'extra_delivery_label'> & { client_code?: string | null; /** in the archive: everything is settled, also when nobody marked the payment */ archived?: boolean | null; paid?: boolean | null; deposit_amount?: number | null; total_amount?: number | null };
 export interface StatementLine { id: string; article: string; brand: string; description: string; quantity: number; price: number; /** quantity × price */ sum: number; /** with discount and VAT */ total: number }
 /** One payment to the supplier: the whole name in the order, or a part of it (then without a date). */
 export interface SupplierPayment { on: string; how: PaidHow | ''; sum: number; /** never marked: counted as paid because the order is in the archive */ archive?: boolean }
 export interface StatementOrder {
-  id: string; number: string; /** for the screen only: the files for the supplier never name the client */ client: string; currency: string; confirmed: boolean; date: string;
+  id: string; number: string; /** for the screen only: the files for the supplier never name the client */ client: string; /** whether the client has paid us for the order */ clientPaid: 'yes' | 'part' | 'no'; currency: string; confirmed: boolean; date: string;
   lines: StatementLine[]; goods: number; discount: number; vat: number; total: number; paid: number; left: number; paidOn: string; payments: SupplierPayment[];
   /** lines without a purchase price: the total is not whole yet */ noPrice: number; /** of them not marked as paid */ unknown: number;
 }
@@ -25,6 +25,11 @@ export const SUPPLIER_CURRENCY = 'AED';
 const cents = (n: number) => Math.round(n * 100) / 100;
 const localDay = (v: string | null | undefined) => { if (!v) return ''; const d = new Date(v); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+/** A deposit and every part received count; all of it received is paid, also when nobody pressed «Оплачено». */
+function clientPaid(o: BoughtOrder): 'yes' | 'part' | 'no' {
+  const got = (Number(o.deposit_amount) || 0) + partialPaid(o), total = Number(o.total_amount) || 0;
+  return o.paid || (total > 0 && got > total - 0.005) ? 'yes' : got > 0 ? 'part' : 'no';
+}
 /** The orders of the supplier, newest first. `items` are his lines only, under any of his names. */
 export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): StatementOrder[] {
   const by = new Map<string, BoughtLine[]>();
@@ -50,7 +55,7 @@ export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): Stateme
     const payments = [...paidBy].filter(([, p]) => p.sum > 0.004).map(([n, p]): SupplierPayment => ({ on: p.all ? at(dates, n) ?? '' : '', how: p.all ? at(hows, n) ?? '' : '', sum: cents(p.sum) }));
     if (o.archived && net + vat - paid > 0.004) payments.push({ on: '', how: '', sum: cents(net + vat - paid), archive: true });
     const paidOn = all ? Object.entries(dates).filter(([n]) => mine.some(i => sameName(i.supplier ?? '', n))).map(([, d]) => d).sort().reverse()[0] ?? '' : '';
-    return [{ id: o.id, number: o.number, client: (o.client_code ?? '').trim(), currency: SUPPLIER_CURRENCY, confirmed: !!o.confirmed, date: localDay(o.confirmed ? o.confirmed_at || o.created_at : o.created_at), lines,
+    return [{ id: o.id, number: o.number, client: (o.client_code ?? '').trim(), clientPaid: clientPaid(o), currency: SUPPLIER_CURRENCY, confirmed: !!o.confirmed, date: localDay(o.confirmed ? o.confirmed_at || o.created_at : o.created_at), lines,
       goods: cents(goods), discount: cents(goods - net), vat: cents(vat), total, paid: all ? total : cents(paid), left: all ? 0 : cents(total - paid), paidOn, payments, noPrice: lines.filter(l => !(l.price > 0)).length, unknown: o.archived ? 0 : mine.filter(i => !i.supplier_paid && !(Number(i.purchase_price) > 0)).length }];
   }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'en', { numeric: true }));
 }
