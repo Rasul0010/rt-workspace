@@ -38,7 +38,7 @@ async function copyPicture(): Promise<boolean> {
 }
 
 /** Opens WhatsApp of the supplier with the message ready; the user sends it there himself. With several sellers it first asks which one; which WhatsApp, only the first time. */
-export default function AskPayment({ supplier, sum, order }: { supplier?: Supplier; sum: number; order: string }) {
+export default function AskPayment({ supplier, sum, order, asked = false, onAsked }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; onAsked?: () => void }) {
   const [open, setOpen] = useState(false);
   const [how, setHow] = useState(waHow);
   const [stuck, setStuck] = useState<string | null>(null); // the number: WhatsApp has not opened
@@ -56,19 +56,20 @@ export default function AskPayment({ supplier, sum, order }: { supplier?: Suppli
   useEffect(() => { const f = () => setHow(waHow()); window.addEventListener(WA_CHANGED, f); return () => window.removeEventListener(WA_CHANGED, f); }, []);
   const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i);
   const text = paymentText(sum, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
-  const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full bg-emerald-50 text-[14px] font-medium text-emerald-700 transition hover:bg-emerald-100 active:scale-[0.96] sm:w-auto sm:px-3.5';
+  const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium transition active:scale-[0.96] sm:w-auto sm:px-3.5 ' + (asked ? 'bg-black/[0.05] text-zinc-500 hover:bg-black/[0.08]' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100');
   const inside = <><MessageCircle size={17} /><span className="hidden sm:inline">WhatsApp</span></>;
   const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); setOpen(false); setStuck(null); setCopied(false); setPaste(false); 
     // Both in the press itself: Safari opens a program only then, never after a wait.
     void copyPicture().then(setPaste);
     openWa(n, text, h, () => { setPaste(false); setStuck(n); });
     if (!how) keepWaHow(h);
+    if (!inClaude()) onAsked?.(); // there nothing can open; copied by hand counts below
   };
   const tip = paste && createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'В чате подержите палец на поле сообщения и нажмите «Вставить».' : 'В чате WhatsApp нажмите Cmd + V, и она добавится к сообщению.'}</p></div>, document.body);
   const help = stuck !== null && createPortal(
     <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => setStuck(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
-      <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
+      <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); onAsked?.(); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
     </div>, document.body);
   if (to.length < 2 && how) return <><a {...waTo(to[0]?.n ?? '', text, how)} onClick={press(to[0]?.n ?? '', how)} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</a>{help}{tip}</>;
   return (
