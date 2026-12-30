@@ -11,7 +11,7 @@ const STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
 
 export const COLORS: { id: ColorId; label: string; shades: string[] }[] = [
   { id: 'blue', label: 'Синий', shades: ['#f0f6ff', '#e1edfe', '#c2dbfd', '#8fbcfb', '#4f97f5', '#1a7fee', '#0071e3', '#0062c4', '#00519f', '#003f7d', '#002a55'] },
-  { id: 'emerald', label: 'Изумруд', shades: ['#ecfdf5', '#d1fae5', '#a7f3d0', '#6ee7b7', '#34d399', '#10b981', '#059669', '#047857', '#065f46', '#064e3b', '#022c22'] },
+  { id: 'emerald', label: 'Изумруд', shades: ['#ecfdf5', '#d1fae5', '#a7f3d0', '#6ee7b7', '#34d399', '#10a36f', '#047d57', '#056548', '#06523c', '#064233', '#022c22'] },
   { id: 'sunset', label: 'Закат', shades: ['#fff7ed', '#ffedd5', '#fed7aa', '#fdba74', '#fb923c', '#f97316', '#ea580c', '#c2410c', '#9a3412', '#7c2d12', '#431407'] },
   { id: 'violet', label: 'Лаванда', shades: ['#f5f3ff', '#ede9fe', '#ddd6fe', '#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed', '#6d28d9', '#5b21b6', '#4c1d95', '#2e1065'] },
   { id: 'khaki', label: 'Хаки', shades: ['#f8f7ef', '#efeddc', '#dfdbb9', '#c8c28d', '#aaa365', '#8a8449', '#6b6736', '#56532b', '#434123', '#33321c', '#1d1c0f'] },
@@ -40,21 +40,22 @@ export const CORNERS: { id: CornerId; label: string; r: [number, number, number,
 ];
 
 export const THEMES: { id: string; label: string; look: Look }[] = [
+  { id: 'emerald', label: 'Изумруд', look: { color: 'emerald', wall: 'none', corners: 'soft' } }, // the look of the site
   { id: 'classic', label: 'Классика', look: { color: 'blue', wall: 'none', corners: 'soft' } },
-  { id: 'emerald', label: 'Изумруд', look: { color: 'emerald', wall: 'glow', corners: 'round' } },
   { id: 'sunset', label: 'Закат', look: { color: 'sunset', wall: 'aurora', corners: 'soft' } },
   { id: 'lavender', label: 'Лаванда', look: { color: 'violet', wall: 'dots', corners: 'round' } },
   { id: 'khaki', label: 'Хаки', look: { color: 'khaki', wall: 'lines', corners: 'soft' } },
   { id: 'graphite', label: 'Графит', look: { color: 'graphite', wall: 'grid', corners: 'sharp' } },
 ];
 
-const KEY = 'rt_look';
+const KEY = 'rt_look', GREEN = 'rt_look_green'; // the site became green: a colour chosen before that gives way once
 const DEFAULT: Look = THEMES[0].look;
 
 export function getLook(): Look {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Look> | null;
     if (!v) return DEFAULT;
+    if (!localStorage.getItem(GREEN)) v.color = DEFAULT.color;
     return {
       color: COLORS.some(c => c.id === v.color) ? v.color! : DEFAULT.color,
       wall: WALLS.some(w => w.id === v.wall) ? v.wall! : DEFAULT.wall,
@@ -77,7 +78,7 @@ export function applyLook(look: Look = getLook()) {
 }
 
 export function saveLook(look: Look) {
-  localStorage.setItem(KEY, JSON.stringify(look));
+  localStorage.setItem(KEY, JSON.stringify(look)); localStorage.setItem(GREEN, '1');
   applyLook(look);
 }
 
