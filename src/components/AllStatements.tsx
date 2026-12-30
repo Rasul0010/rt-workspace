@@ -15,7 +15,7 @@ import { Statement, howName, type OpenOrder } from './SupplierStatement';
 const FEW = 5;
 const CARD = 'overflow-hidden rounded-[20px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)]';
 /** The dark card with the main sum: the one place the eye goes to first. */
-const HERO = 'rounded-[24px] bg-[#1c1c1e] bg-gradient-to-br from-[#34343a] to-[#161618] p-5 text-white shadow-[0_12px_32px_rgb(0_0_0_/_0.18)] sm:p-6';
+const HERO = 'rounded-[24px] bg-accent-700 bg-gradient-to-br from-accent-600 to-accent-800 p-5 text-white shadow-[0_12px_32px_rgb(0_0_0_/_0.18)] sm:p-6';
 const COLS = 'mt-5 grid items-start gap-5';
 const PRESS = 'transition-colors hover:bg-black/[0.02] active:bg-black/[0.04]';
 const month = (d: string) => { if (!d) return 'Дата не указана'; const s = new Date(`${d}T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, ''); return s[0].toUpperCase() + s.slice(1); };
@@ -98,15 +98,15 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
     // Nothing is known about these sums yet, so they must not look as paid.
     const blind = mine.flatMap(a => a.orders.filter(o => o.unknown > 0 && !(o.left > 0.004)).map(o => ({ a, o }))).sort((x, y) => y.o.date.localeCompare(x.o.date)), seen = whole || blind.length <= FEW + 1 ? blind : blind.slice(0, FEW);
     const unknown = [...new Set(seen.map(b => b.a))].map(a => ({ a, orders: seen.filter(b => b.a === a).map(b => b.o) }));
-    const fact = (name: string, value: number, dot: string) => <div className="min-w-0"><p className="flex items-center gap-2 text-[14px] text-zinc-500"><span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />{name}</p><p className="mt-0.5 text-[20px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(value)}</p></div>;
+    const fact = (name: string, value: number, dot: string) => <div className="min-w-0"><p className="flex items-center gap-2 text-[14px] text-white/75"><span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />{name}</p><p className="mt-0.5 text-[20px] font-semibold tabular-nums tracking-tight">{money(value)}</p></div>;
     return (
       <div className="mt-5 space-y-7">
-        <div className={`${CARD} p-5 sm:p-6`}>
+        <div className={HERO}>
           <div className={wide ? 'flex items-end justify-between gap-8' : 'space-y-4'}>
-            <div className="min-w-0"><p className="text-[15px] text-zinc-500">Осталось оплатить</p><p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight text-zinc-900 sm:text-[44px]">{money(left)} <span className="text-[18px] font-semibold text-zinc-400">{cur}</span></p>{!owed.length && <p className="mt-1 text-[15px] text-zinc-500">Всё оплачено, поставщикам ничего не должны</p>}</div>
-            {owed.length > 0 && <div className="flex gap-8">{fact('Не запрошено', left - sent, 'bg-accent-200')}{fact('Запрошено', sent, 'bg-accent-600')}</div>}
+            <div className="min-w-0"><p className="text-[15px] text-white/75">Осталось оплатить</p><p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight sm:text-[44px]">{money(left)} <span className="text-[18px] font-semibold text-white/60">{cur}</span></p>{!owed.length && <p className="mt-1 text-[15px] text-white/75">Всё оплачено, поставщикам ничего не должны</p>}</div>
+            {owed.length > 0 && <div className="flex gap-8">{fact('Не запрошено', left - sent, 'bg-white/30')}{fact('Запрошено', sent, 'bg-white')}</div>}
           </div>
-          {owed.length > 0 && <div className="mt-5 h-2 overflow-hidden rounded-full bg-accent-200"><div className="h-full rounded-full bg-accent-600 transition-[width] duration-500" style={{ width: `${sent / left * 100}%` }} /></div>}
+          {owed.length > 0 && <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${sent / left * 100}%` }} /></div>}
         </div>
         {group('Надо запросить', parts(false), due)}
         {group('Уже запрошено', parts(true), due)}

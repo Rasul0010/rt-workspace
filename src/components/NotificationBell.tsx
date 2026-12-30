@@ -97,12 +97,12 @@ export default function NotificationBell({ onOpen, className = '' }: { onOpen: (
   return (
     <div ref={box} className={`relative ${className}`}>
       <button onClick={toggle} title="Уведомления"
-        className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/[0.05] hover:text-zinc-900 ${open ? 'bg-black/[0.06] text-zinc-900' : 'text-zinc-500'}`}>
+        className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${open ? 'bg-white text-accent-700' : 'text-white/75 hover:bg-white/15 hover:text-white'}`}>
         <Bell size={16} strokeWidth={1.7} />
         {unseen > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9.5px] font-bold text-white">{unseen > 9 ? '9+' : unseen}</span>}
       </button>
       {open && (
-        <div className="fixed left-2 right-2 top-14 z-[150] flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_12px_40px_rgb(0_0_0_/_0.14)] sm:absolute sm:left-auto sm:right-0 sm:top-11 sm:w-[380px]">
+        <div className="fixed left-2 right-2 top-14 z-[150] flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white text-zinc-900 shadow-[0_12px_40px_rgb(0_0_0_/_0.14)] sm:absolute sm:left-auto sm:right-0 sm:top-11 sm:w-[380px]">
           <div className="flex items-center gap-1 border-b border-zinc-100 px-3 py-2">
             {([['soon', `Скоро${soon.length ? ` ${soon.length}` : ''}`], ['sent', `Отправлено${sent.length ? ` ${sent.length}` : ''}`], ['seen', 'Просмотрено']] as const).map(([v, l]) => (
               <button key={v} onClick={() => setView(v)}

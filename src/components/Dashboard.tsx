@@ -348,7 +348,7 @@ interface LayoutProps {
   tabs: { id: Tab; label: string; icon: (size: number) => React.ReactNode }[];
 }
 
-const HEADER_ICON = 'flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-black/[0.05] hover:text-zinc-900';
+const HEADER_ICON = 'flex h-9 w-9 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white';
 
 // ─── Desktop Layout ──────────────────────────────────────────────────────────
 
@@ -356,13 +356,13 @@ function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshP
   return (
     <div className="rt-wall min-h-screen bg-zinc-100 flex flex-col">
       {/* Top bar: minimal, horizontal sections */}
-      <header className="sticky top-0 z-40 flex-shrink-0 border-b border-black/[0.06] bg-white/75 backdrop-blur-2xl backdrop-saturate-150">
+      <header className="sticky top-0 z-40 flex-shrink-0 bg-accent-600 text-white">
         <div className="flex h-14 items-center gap-4 px-5 lg:px-8">
           {/* Logo */}
           <div className="flex flex-shrink-0 items-center gap-2.5">
-            <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15 copy 2.jpeg`} alt="RT" className="h-8 w-12 object-cover object-center mix-blend-multiply contrast-125" />
+            <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15 copy 2.jpeg`} alt="RT" className="h-8 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
             {role === 'assistant' && (
-              <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-zinc-500">Ассистент</span>
+              <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white">Ассистент</span>
             )}
           </div>
 
@@ -374,10 +374,10 @@ function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshP
                 <button key={t.id} onClick={() => { navigate(menuTarget(t.id, tab)); setShowSettings(false); }}
                   aria-current={active ? 'page' : undefined}
                   className={`flex h-9 flex-shrink-0 items-center gap-2 rounded-full px-3.5 text-[13.5px] tracking-[-0.01em] transition-colors duration-200 ${
-                    active ? 'bg-black/[0.06] font-semibold text-zinc-900' : 'font-medium text-zinc-500 hover:bg-black/[0.035] hover:text-zinc-900'
+                    active ? 'bg-white font-semibold text-accent-700' : 'font-medium text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <span className={`flex [&_svg]:stroke-[1.7] ${active ? 'text-accent-600' : 'text-zinc-400'}`}>{t.icon(16)}</span>
+                  <span className={`flex [&_svg]:stroke-[1.7] ${active ? 'text-accent-600' : 'text-white/60'}`}>{t.icon(16)}</span>
                   <span className="whitespace-nowrap">{t.label}</span>
                 </button>
               );
@@ -386,7 +386,7 @@ function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshP
 
           {/* Actions */}
           <div className="flex flex-shrink-0 items-center gap-0.5">
-            <span className="mr-2 hidden text-[12px] tabular-nums text-zinc-400 xl:inline">
+            <span className="mr-2 hidden text-[12px] tabular-nums text-white/60 xl:inline">
               {new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
             </span>
             <NotificationBell onOpen={openTarget} />
@@ -396,13 +396,13 @@ function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshP
               </button>
             )}
             <button onClick={() => setShowSettings(!showSettings)} title="Настройки"
-              className={`${HEADER_ICON} ${showSettings ? '!bg-black/[0.06] !text-zinc-900' : ''}`}>
+              className={`${HEADER_ICON} ${showSettings ? '!bg-white !text-accent-700' : ''}`}>
               <Settings size={16} strokeWidth={1.7} />
             </button>
             <button onClick={() => onChangeDevice('phone')} title="Версия для телефона" className={HEADER_ICON}>
               <Smartphone size={16} strokeWidth={1.7} />
             </button>
-            <button onClick={onLogout} title="Выйти" className={`${HEADER_ICON} hover:!text-red-600`}>
+            <button onClick={onLogout} title="Выйти" className={`${HEADER_ICON} hover:!bg-red-600 hover:!text-white`}>
               <LogOut size={16} strokeWidth={1.7} />
             </button>
           </div>
@@ -434,9 +434,9 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
   if (showSettings) {
     return (
       <div className="rt-wall min-h-screen bg-zinc-100 flex flex-col max-w-md mx-auto">
-        <header className="sticky top-0 z-30 flex h-12 items-center border-b border-black/[0.06] bg-white/75 px-2 backdrop-blur-2xl backdrop-saturate-150">
+        <header className="sticky top-0 z-30 flex h-12 items-center bg-accent-600 px-2 text-white">
           <button onClick={() => setShowSettings(false)}
-            className="flex items-center gap-0.5 rounded-full px-2 py-1.5 text-[15px] text-accent-600 transition-colors hover:bg-black/[0.04]">
+            className="flex items-center gap-0.5 rounded-full px-2 py-1.5 text-[15px] text-white transition-colors hover:bg-white/15">
             <ArrowLeft size={18} />Назад
           </button>
         </header>
@@ -452,16 +452,16 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
   return (
     <div className={`rt-wall min-h-screen bg-zinc-100 flex flex-col ${fullWidth ? '' : 'max-w-md mx-auto'}`}>
       {/* Top header + sections, minimal */}
-      <div className="sticky top-0 z-30 flex-shrink-0 border-b border-black/[0.06] bg-white/75 backdrop-blur-2xl backdrop-saturate-150">
+      <div className="sticky top-0 z-30 flex-shrink-0 bg-accent-600 text-white">
         <header className="flex items-center justify-between px-3 pt-2.5 pb-1">
           <div className="flex items-center gap-3">
             {history.length > 0 ? (
               <button onClick={goBack} title="Назад"
-                className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 transition-colors !text-accent-600">
+                className="w-9 h-9 flex items-center justify-center rounded-full text-white hover:bg-white/15 transition-colors">
                 <ArrowLeft size={18} />
               </button>
             ) : (
-              <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15 copy 2.jpeg`} alt="RT" className="h-7 w-12 object-cover object-center mix-blend-multiply contrast-125" />
+              <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15 copy 2.jpeg`} alt="RT" className="h-7 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
             )}
             {/* Mini stats */}
             <div className="flex items-center gap-3">
@@ -473,15 +473,15 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
           <div className="flex items-center">
             <NotificationBell onOpen={openTarget} />
             <button onClick={refreshPage} title="Обновить"
-              className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 transition-colors">
+              className="w-9 h-9 flex items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white transition-colors">
               <RefreshCw size={15} strokeWidth={1.75} />
             </button>
             <button onClick={() => onChangeDevice('desktop')} title="Версия для компьютера"
-              className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 transition-colors">
+              className="w-9 h-9 flex items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white transition-colors">
               <Monitor size={15} strokeWidth={1.75} />
             </button>
             <button onClick={() => setShowSettings(true)} title="Настройки"
-              className="w-9 h-9 flex items-center justify-center rounded-full text-zinc-500 hover:bg-black/[0.05] hover:text-zinc-900 transition-colors">
+              className="w-9 h-9 flex items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white transition-colors">
               <Settings size={15} strokeWidth={1.75} />
             </button>
           </div>
@@ -494,7 +494,7 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
             return (
               <button key={t.id} onClick={() => navigate(menuTarget(t.id, tab))}
                 className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13.5px] transition-colors ${
-                  active ? 'bg-black/[0.06] font-semibold text-zinc-900' : 'text-zinc-500 hover:text-zinc-900'
+                  active ? 'bg-white font-semibold text-accent-700' : 'text-white/80 hover:text-white'
                 }`}
               >
                 {t.label}
@@ -513,7 +513,7 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
 }
 
 function MiniStat({ icon, value, color = 'zinc' }: { icon: React.ReactNode; value: number; color?: string }) {
-  const fg = color === 'emerald' ? 'text-emerald-700' : 'text-zinc-500';
+  const fg = color === 'emerald' ? 'text-white' : 'text-white/75';
   return (
     <div className={`flex items-center gap-1 ${fg}`}>
       {icon}

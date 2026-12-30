@@ -70,6 +70,7 @@ export function applyLook(look: Look = getLook()) {
   const s = document.documentElement.style;
   const color = COLORS.find(c => c.id === look.color) ?? COLORS[0];
   STEPS.forEach((step, i) => s.setProperty(`--ac-${step}`, channels(color.shades[i])));
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color.shades[6]);
   const wall = WALLS.find(w => w.id === look.wall) ?? WALLS[0];
   s.setProperty('--rt-wall', wall.image);
   s.setProperty('--rt-wall-size', wall.size);
