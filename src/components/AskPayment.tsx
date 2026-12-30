@@ -91,7 +91,7 @@ export default function AskPayment({ supplier, sum, order, asked = false, onAske
           <input value={typed} onChange={e => setTyped(e.target.value)} onFocus={e => e.target.select()} onBlur={() => { if (asking) setTyped(amount(asking)); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go.current?.click(); } }} autoFocus={!onPhone()} inputMode="decimal" autoComplete="off" aria-label="Сумма запроса" className="min-w-0 flex-1 bg-transparent text-[28px] font-bold tabular-nums tracking-tight text-zinc-900 !shadow-none !outline-none !ring-0" />
           <span className="shrink-0 text-[16px] font-medium text-zinc-500">AED</span>
         </label>
-        <div className="mt-2 flex min-h-[24px] items-center justify-between gap-3 px-1 text-[14px] text-zinc-500"><span>Осталось оплатить: {amount(sum)} AED</span>{changed && <button type="button" onClick={() => setTyped(amount(sum))} className="shrink-0 text-accent-600 active:opacity-50">Вернуть сумму</button>}</div>
+        <div className="mt-2 flex min-h-[24px] items-center justify-between gap-3 px-1 text-[14px] text-zinc-500"><span>Осталось оплатить: {amount(sum)}</span>{changed && <button type="button" onClick={() => setTyped(amount(sum))} className="shrink-0 text-accent-600 active:opacity-50">Вернуть сумму</button>}</div>
         <div className="mt-3 space-y-2">
           {!how ? <>
             <p className="px-1 text-[13px] text-zinc-500">Через какой WhatsApp писать? Спросим один раз</p>
