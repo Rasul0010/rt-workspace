@@ -7,6 +7,7 @@ import { plural } from '../lib/watchdog';
 import { type Supplier } from '../lib/suppliers';
 import SameNames from './SameNames';
 import NoPrices from './NoPrices';
+import PayList from './PayList';
 import AskPayment, { AskNotes } from './AskPayment';
 import DeliveryView from './DeliveryView';
 import Receipts from './Receipts';
@@ -144,6 +145,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           </div>
           {owed.length > 0 && <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${sent / left * 100}%` }} /></div>}
         </div>
+        <PayList currency={cur} list={parts((o, asked) => asked || o.clientPaid === 'yes').map(({ a, orders: l }) => ({ key: a.key, name: nameOf(a), orders: l.map(o => { const m = wasAsked(a, o); return { id: o.id, client: o.client || `Заказ ${o.number || 'без номера'}`, sum: m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left, asked: !!m }; }) }))} />
         {group('Можно запрашивать', parts((o, asked) => !asked && o.clientPaid === 'yes'), due)}
         {group('Уже запрошено', parts((_, asked) => asked), due)}
         {group('Ждём оплату клиента', parts((o, asked) => !asked && o.clientPaid !== 'yes'), due)}

@@ -1,5 +1,5 @@
 -- RT Workspace: «Поставщики → Доставка» and the bank receipts of the payments.
--- Adds only three new tables, changes nothing that exists. Safe to run more than once.
+-- Adds only three tables of its own, changes nothing that exists. Safe to run more than once.
 -- `supplier` is the id of the saved supplier, or his name in the orders when he is not saved.
 create table if not exists public.supplier_delivery (
   owner text not null default 'admin' check (owner = 'admin'),
@@ -18,6 +18,8 @@ create table if not exists public.order_deliveries (
   at timestamptz not null default now(),
   primary key (owner, proforma_id, supplier)
 );
+-- Lines that did not come whole: [{id, article, brand, got, bad}]. Empty: everything came.
+alter table public.order_deliveries add column if not exists missing jsonb not null default '[]' check (jsonb_typeof(missing) = 'array' and pg_column_size(missing) < 200000);
 create table if not exists public.payment_receipts (
   id uuid primary key default gen_random_uuid(),
   owner text not null default 'admin' check (owner = 'admin'),

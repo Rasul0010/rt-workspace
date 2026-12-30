@@ -10,7 +10,13 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 /** Under what a supplier may be written here: the id first, so a new name of the company loses nothing. New rows take the first one. */
 export const refsOf = (s: Supplier | undefined, key: string) => [...new Set([...(s ? [s.id, norm(s.company), norm(s.nick), ...othersOf(s).map(norm)] : []), key])].filter(Boolean);
 export interface Place { address: string; how: string }
-export interface Brought { day: string; address: string }
+/** A line that did not come whole: how many came and how many of them are bad. */
+export interface Short { id: string; article: string; brand: string; got: number; bad: number }
+export interface Brought { day: string; address: string; /** empty: everything came */ missing: Short[] }
+/** The row in the order may have been written anew: then it is known by the article and the brand. */
+export const sameLine = (s: Short, l: { id: string; article: string; brand: string }) => s.id === l.id || (!!s.article && norm(s.article) === norm(l.article) && norm(s.brand) === norm(l.brand));
+/** What is still to come for the order as it is now. */
+export const stillShort = (b: Brought | undefined, lines: { id: string; article: string; brand: string; quantity: number }[]) => (b?.missing ?? []).flatMap(s => { const l = lines.find(x => x.id === s.id) ?? lines.find(x => sameLine(s, x)); return l && s.got - s.bad < l.quantity ? [{ ...s, quantity: l.quantity, left: l.quantity - s.got + s.bad }] : []; });
 export interface Receipt { id: string; proforma_id: string; supplier: string; name: string; path: string; size: number }
 /** off: the tables are not in the base yet. */
 export type Ready = 'wait' | 'ok' | 'off' | 'error';
@@ -50,22 +56,25 @@ export function usePlaces(owner: string, on = true) {
 export function useBrought(owner: string, on: boolean) {
   const [ready, setReady] = useState<Ready>('wait');
   const [done, setDone] = useState<Record<string, Brought>>({});
+  const [checks, setChecks] = useState(true); // the base can keep what is short
   useEffect(() => {
     if (!on) return;
     let here = true;
-    const load = () => { if (document.visibilityState === 'visible') all<Brought & { proforma_id: string; supplier: string }>('order_deliveries', 'proforma_id, supplier, day, address', owner, 'at').then(l => { if (here) { setDone(Object.fromEntries(l.map(r => [`${r.proforma_id}|${r.supplier}`, { day: r.day, address: r.address }]))); setReady('ok'); } }, e => { if (here) setReady(r => (r === 'ok' ? r : missing(e) ? 'off' : 'error')); }); };
+    type Row = Brought & { proforma_id: string; supplier: string };
+    const cols = 'proforma_id, supplier, day, address', read = () => all<Row>('order_deliveries', `${cols}, missing`, owner, 'at').catch(e => { if ((e as { code?: string }).code !== '42703') throw e; if (here) setChecks(false); return all<Row>('order_deliveries', cols, owner, 'at'); });
+    const load = () => { if (document.visibilityState === 'visible') read().then(l => { if (here) { setDone(Object.fromEntries(l.map(r => [`${r.proforma_id}|${r.supplier}`, { day: r.day, address: r.address, missing: Array.isArray(r.missing) ? r.missing : [] }]))); setReady('ok'); } }, e => { if (here) setReady(r => (r === 'ok' ? r : missing(e) ? 'off' : 'error')); }); };
     load(); document.addEventListener('visibilitychange', load);
     return () => { here = false; document.removeEventListener('visibilitychange', load); };
   }, [owner, on]);
   const of = useCallback((order: string, refs: string[]) => first(done, refs.map(r => `${order}|${r}`)), [done]);
   /** null: not brought after all. */
   const mark = useCallback(async (order: string, refs: string[], b: Brought | null) => {
-    const { error } = b ? await supabase.from('order_deliveries').upsert([{ owner, proforma_id: order, supplier: refs[0], ...b, at: new Date().toISOString() }], { onConflict: 'owner,proforma_id,supplier' })
+    const { error } = b ? await supabase.from('order_deliveries').upsert([{ owner, proforma_id: order, supplier: refs[0], day: b.day, address: b.address, ...(checks ? { missing: b.missing } : {}), at: new Date().toISOString() }], { onConflict: 'owner,proforma_id,supplier' })
       : await supabase.from('order_deliveries').delete().eq('owner', owner).eq('proforma_id', order).in('supplier', refs);
     if (error) throw new Error(FAILED);
     setDone(l => { const n = { ...l }; for (const r of refs) delete n[`${order}|${r}`]; if (b) n[`${order}|${refs[0]}`] = b; return n; });
-  }, [owner]);
-  return { ready, of, mark };
+  }, [owner, checks]);
+  return { ready, checks, of, mark };
 }
 
 /** Bank receipts: a photo or a PDF at a payment. Never required. */

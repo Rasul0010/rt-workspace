@@ -118,7 +118,7 @@ export default function NotificationBell({ onOpen, className = '' }: { onOpen: (
               <button onClick={() => go(r.kind, r.target)} disabled={!r.target}
                 className="block w-full px-4 pt-2.5 text-left disabled:cursor-default">
                 <p className="truncate text-[13.5px] font-medium text-zinc-900">{r.title}</p>
-                {r.body && <p className="line-clamp-2 text-[12.5px] text-zinc-500">{r.body}</p>}
+                {r.body && <p className={`text-[12.5px] text-zinc-500 ${r.target === 'list' ? 'whitespace-pre-line' : 'line-clamp-2'}`}>{r.body}</p>}
                 <p className={`mt-0.5 text-[11.5px] ${r.late ? 'text-red-500' : 'text-zinc-400'}`}>{r.when}</p>
               </button>
               <div className="px-4 pb-2.5 pt-1.5">
