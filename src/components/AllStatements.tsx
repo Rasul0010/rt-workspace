@@ -52,16 +52,16 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   const wasAsked = (a: SupplierAccount, o: StatementOrder) => requests.of(o.id, a.key);
   const mark = (a: SupplierAccount, o: StatementOrder, on: boolean, sum = o.left) => requests.mark(o.id, a.key, on, sum);
   /** One order: which one, how much, what to do. */
-  const row = (o: StatementOrder, under: ReactNode, right: ReactNode) => (
+  const row = (o: StatementOrder, under: ReactNode, right: ReactNode) => { const number = `Заказ ${o.number || 'без номера'}`; return (
     <div key={o.id} className="flex items-center gap-3 px-4 py-3 sm:gap-5 sm:px-5">
       <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="group min-w-0 flex-1 text-left">
-        <span className="block break-words text-[15px] font-medium text-zinc-900 group-enabled:group-hover:text-accent-700">Заказ {o.number || 'без номера'}</span>
-        <span className="block break-words text-[13px] text-zinc-500">{[o.client, showDay(o.date)].filter(Boolean).join(' · ')}</span>
+        <span className="block break-words text-[15px] font-medium text-zinc-900 group-enabled:group-hover:text-accent-700">{o.client || number}</span>
+        <span className="block break-words text-[13px] text-zinc-500">{[o.client && number, showDay(o.date)].filter(Boolean).join(' · ')}</span>
         {under}
       </button>
       {right}
     </div>
-  );
+  ); };
   const due = (a: SupplierAccount, o: StatementOrder) => {
     const m = wasAsked(a, o), more = [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · ');
     return row(o, more && <span className="block text-[13px] text-zinc-500">{more}</span>, <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-5">
