@@ -38,7 +38,7 @@ const Face = ({ name, size = 'sm' }: { name: string; size?: 'sm' | 'lg' }) => { 
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<Supplier[] | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'list' | 'statement'>('list');
+  const [tab, setTab] = useState<'list' | 'pay' | 'statement'>('list');
   const [names, setNames] = useState<string[]>([]);
   const [q, setQ] = useState(() => takeFocus('supplier') ?? '');
   const [only, setOnly] = useState<string[]>([]); // chosen places and kinds
@@ -86,16 +86,16 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
   const reset = () => { setOnly([]); setCarOnly(''); setBrandOnly(''); };
   const select = 'h-11 min-w-0 flex-1 cursor-pointer appearance-none bg-transparent text-right text-[15px] text-accent-600 outline-none [text-align-last:right]';
   return (
-    <div className="w-full px-4 pb-28 pt-6 sm:px-6">
+    <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900 sm:text-[36px]">Поставщики</h1>
-          {list && list.length > 0 && <p className="text-[15px] text-zinc-500">{plural(list.length, 'компания', 'компании', 'компаний')}</p>}
+          <p className="text-[15px] text-zinc-500">{tab === 'pay' ? 'Кому и за какой заказ заплатить' : tab === 'statement' ? 'Все закупки и все оплаты' : list?.length ? plural(list.length, 'компания', 'компании', 'компаний') : '\u00a0'}</p>
         </div>
-        <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="mb-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700"><Plus size={22} /></button>
+        {tab === 'list' && <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="mb-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700"><Plus size={22} /></button>}
       </div>
-      <div role="group" aria-label="Раздел" className="mt-4 flex rounded-[11px] bg-black/[0.06] p-[3px] sm:w-[320px]">{([['list', 'Компании'], ['statement', 'Statement']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
-      {tab === 'statement' ? <AllStatements owner={owner} suppliers={list} onOpenOrder={onOpenOrder} /> : <>
+      <div role="group" aria-label="Раздел" className="mt-4 flex rounded-[11px] bg-black/[0.06] p-[3px] sm:w-[420px]">{([['list', 'Компании'], ['pay', 'Оплата'], ['statement', 'Statement']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
+      {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onOpenOrder={onOpenOrder} /> : <>
       <div className="relative mt-4 flex gap-2" data-filter>
         <div className="relative min-w-0 flex-1">
         <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />

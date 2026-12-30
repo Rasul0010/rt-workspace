@@ -17,7 +17,7 @@ export interface SupplierPayment { on: string; how: PaidHow | ''; sum: number }
 export interface StatementOrder {
   id: string; number: string; /** for the screen only: the files for the supplier never name the client */ client: string; currency: string; confirmed: boolean; date: string;
   lines: StatementLine[]; goods: number; discount: number; vat: number; total: number; paid: number; left: number; paidOn: string; payments: SupplierPayment[];
-  /** lines without a purchase price: the total is not whole yet */ noPrice: number;
+  /** lines without a purchase price: the total is not whole yet */ noPrice: number; /** of them not marked as paid */ unknown: number;
 }
 
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -48,7 +48,7 @@ export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): Stateme
     const payments = [...paidBy].filter(([, p]) => p.sum > 0.004).map(([n, p]): SupplierPayment => ({ on: p.all ? at(dates, n) ?? '' : '', how: p.all ? at(hows, n) ?? '' : '', sum: cents(p.sum) }));
     const paidOn = all ? Object.entries(dates).filter(([n]) => mine.some(i => sameName(i.supplier ?? '', n))).map(([, d]) => d).sort().reverse()[0] ?? '' : '';
     return [{ id: o.id, number: o.number, client: (o.client_code ?? '').trim(), currency: o.currency || 'AED', confirmed: !!o.confirmed, date: localDay(o.confirmed ? o.confirmed_at || o.created_at : o.created_at), lines,
-      goods: cents(goods), discount: cents(goods - net), vat: cents(vat), total, paid: all ? total : cents(paid), left: all ? 0 : cents(total - paid), paidOn, payments, noPrice: lines.filter(l => !(l.price > 0)).length }];
+      goods: cents(goods), discount: cents(goods - net), vat: cents(vat), total, paid: all ? total : cents(paid), left: all ? 0 : cents(total - paid), paidOn, payments, noPrice: lines.filter(l => !(l.price > 0)).length, unknown: mine.filter(i => !i.supplier_paid && !(Number(i.purchase_price) > 0)).length }];
   }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'en', { numeric: true }));
 }
 
