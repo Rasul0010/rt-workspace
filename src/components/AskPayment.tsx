@@ -10,15 +10,19 @@ const amount = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits:
 
 /** What the supplier has to do to receive the money for one order. */
 export const paymentText = (sum: number, order: string) => `*Instructions to Receive Payment*
+Amount: *AED ${amount(sum)}*
+Order Code: *${order}*
 
-To collect the *AED ${amount(sum)}* payment for order *${order}*, please follow these steps:
+1. The receiver must send a copy of their Emirates ID and the payment amount via WhatsApp message to:
 
-1. Send a copy of the receiver's ID card together with the payment amount via WhatsApp to:
 ${PAYER}
 
-2. You will then receive the payment collection location and time.
+2. Wait for confirmation of the payment collection location and time.
 
-*Important:* payments are available only on ${DAYS}.`;
+*Important:*
+
+* WhatsApp messages only. No calls.
+* Payments are available only on ${DAYS}.`;
 
 /** Opens WhatsApp of the supplier with the message ready; the user sends it there himself. With several sellers it first asks which one; which WhatsApp, only the first time. */
 export default function AskPayment({ supplier, sum, order }: { supplier?: Supplier; sum: number; order: string }) {
