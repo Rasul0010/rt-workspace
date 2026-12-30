@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell } from 'lucide-react';
+import { MessageCircle, LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell } from 'lucide-react';
 import { getCredentials, saveCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
 import type { DeviceMode } from '../App';
+import { WA_HOW, keepWaHow, onPhone, waHow } from '../lib/whatsapp';
 import AppearanceCard from './AppearanceCard';
 import VoiceCard from './VoiceCard';
 import { pushState, enablePush, disablePush, testPush, myDevices, type PushState } from '../lib/push';
@@ -25,6 +26,7 @@ export default function SettingsPage({ onLogout, onChangeDevice }: Props) {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
   const [devices, setDevices] = useState<string[]>([]);
+  const [wa, setWa] = useState(waHow);
   useEffect(() => { void pushState().then(setPush); void myDevices().then(setDevices); }, []);
   async function sendTest() {
     setPushMsg('Отправляю…');
@@ -133,6 +135,7 @@ export default function SettingsPage({ onLogout, onChangeDevice }: Props) {
     { icon: <Key size={16} />, label: 'Изменить пароль входа', sub: '••••••••', onClick: openPasswordModal },
     { icon: <Calculator size={16} />, label: 'Пароль раздела Бухгалтер', sub: '••••', onClick: openAccountantModal },
     { icon: <BookOpen size={16} />, label: 'Пароль раздела Бухгалтерия', sub: '••••', onClick: openDeliveryModal },
+    ...(onPhone() ? [] : [{ icon: <MessageCircle size={16} />, label: 'WhatsApp на этом компьютере', sub: wa ? `${WA_HOW.find(h => h.id === wa)?.label} · нажмите, чтобы сменить` : 'Ещё не выбран', onClick: () => { const to = wa === 'app' ? 'web' : 'app'; keepWaHow(to); setWa(to); } }]),
     ...(onChangeDevice ? [
       { icon: <Monitor size={16} />, label: 'Версия для компьютера', sub: 'Переключить вид', onClick: () => onChangeDevice('desktop') },
       { icon: <Smartphone size={16} />, label: 'Версия для телефона', sub: 'Переключить вид', onClick: () => onChangeDevice('phone') },

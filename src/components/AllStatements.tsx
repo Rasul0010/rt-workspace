@@ -10,6 +10,10 @@ import { SUPPLIER_CURRENCY } from '../lib/supplierSums';
 import { Statement, howName, type OpenOrder } from './SupplierStatement';
 
 const FEW = 5;
+/** Every supplier has a colour of his own, so it is seen at once where one ends and another begins. */
+const COLORS = ['#0071e3', '#f08a00', '#28a745', '#a04fd1', '#e8345a', '#1f9bb5', '#5856d6', '#9a7b52'];
+const color = (i: number) => COLORS[i % COLORS.length];
+const letters = (name: string) => { const w = name.trim().split(/[\s.,-]+/).filter(Boolean); return ((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase(); };
 const PRESS = 'transition-colors hover:bg-black/[0.02] active:bg-black/[0.04]';
 const chip = (on: boolean) => `h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`;
 const month = (d: string) => { if (!d) return 'Дата не указана'; const s = new Date(`${d}T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, ''); return s[0].toUpperCase() + s.slice(1); };
@@ -51,20 +55,31 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   const number = (o: StatementOrder) => `Заказ ${o.number || 'без номера'}`;
 
   /** One card for one supplier: his sum above, and every order it is made of below. */
-  const debt = (a: SupplierAccount) => {
+  const debt = (a: SupplierAccount, i: number) => {
     const l = a.orders.filter(o => o.left > 0.004).sort((x, y) => x.date.localeCompare(y.date)), all = whole.includes(a.key) || l.length <= FEW + 1;
     return (
-      <section key={a.key} aria-label={`К оплате ${a.company}`} className="rounded-[20px] bg-white">
-        <button type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 rounded-t-[20px] px-4 py-3.5 text-left sm:px-5 ${PRESS}`}>
-          <span className="min-w-0 flex-1"><span className="block break-words text-[19px] font-semibold leading-snug tracking-tight text-zinc-900">{a.company}</span><span className="block text-[14px] text-zinc-500">{orders(a.waiting)}</span></span>
-          <span className="shrink-0 text-[19px] font-semibold leading-snug tabular-nums tracking-tight text-zinc-900">{money(a.left)}</span>
-          <ChevronRight size={17} className="shrink-0 text-zinc-300" />
+      <section key={a.key} data-debt={a.key} aria-label={`К оплате ${a.company}`} className="rounded-[20px] bg-white">
+        <button type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 rounded-t-[20px] px-4 py-3.5 text-left transition active:opacity-70 sm:px-5`} style={{ backgroundColor: `${color(i)}1f` }}>
+          <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[15px] font-semibold text-white" style={{ backgroundColor: color(i) }}>{letters(a.company)}</span>
+          <span className="min-w-0 flex-1"><span className="block break-words text-[19px] font-semibold leading-snug tracking-tight text-zinc-900">{a.company}</span><span className="block text-[14px] text-zinc-600">{orders(a.waiting)}</span></span>
+          <span className="shrink-0 text-[21px] font-bold leading-snug tabular-nums tracking-tight text-zinc-900">{money(a.left)}</span>
+          <ChevronRight size={17} className="shrink-0 text-zinc-400" />
         </button>
-        <div className="divide-y divide-black/[0.07] border-t border-black/[0.07]">
+        <div className="divide-y divide-black/[0.07]">
           {(all ? l : l.slice(0, FEW)).map(o => ask(a, o))}
           {!all && more(a.key, l.length - FEW)}
         </div>
       </section>
+    );
+  };
+  /** Whose part of the debt is how large, as the storage of an iPhone. A press leads to the supplier. */
+  const share = () => {
+    const top = owed.slice(0, owed.length > 6 ? 5 : 6), rest = owed.slice(top.length).reduce((n, a) => n + a.left, 0);
+    return (
+      <div className="mt-4 px-1">
+        <div aria-hidden className="flex h-4 gap-[2px] overflow-hidden rounded-full">{top.map((a, i) => <span key={a.key} className="min-w-[4px]" style={{ flex: `${a.left} 0 0`, backgroundColor: color(i) }} />)}{rest > 0 && <span className="min-w-[4px] bg-zinc-400" style={{ flex: `${rest} 0 0` }} />}</div>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5">{top.map((a, i) => <button key={a.key} type="button" onClick={() => document.querySelector(`[data-debt="${CSS.escape(a.key)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="flex min-h-[28px] max-w-full items-center gap-1.5 text-[14px] text-zinc-600 active:opacity-50"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color(i) }} /><span className="truncate">{a.nick.trim() || a.company}</span><span className="font-medium tabular-nums text-zinc-900">{money(a.left)}</span></button>)}{rest > 0 && <span className="flex min-h-[28px] items-center gap-1.5 text-[14px] text-zinc-600"><span aria-hidden className="h-2.5 w-2.5 rounded-full bg-zinc-400" />Другие <span className="font-medium tabular-nums text-zinc-900">{money(rest)}</span></span>}</div>
+      </div>
     );
   };
   const pay = () => {
@@ -73,7 +88,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
     return <>
       <div className="mt-7 min-w-0 px-1"><p className="text-[15px] text-zinc-500">Осталось оплатить</p><p className="break-words text-[38px] font-bold leading-tight tabular-nums tracking-tight text-zinc-900 sm:text-[48px]">{money(left)} <span className="text-[20px] font-semibold text-zinc-400 sm:text-[24px]">{cur}</span></p>{owed.length > 0 && <p className="text-[15px] text-zinc-500">{plural(owed.length, 'поставщик', 'поставщика', 'поставщиков')} · {orders(owed.reduce((n, a) => n + a.waiting, 0))}</p>}
       </div>
-      {owed.length ? <div className="mt-5 space-y-3">{owed.map(debt)}</div> : <div className="mt-5 rounded-[20px] bg-white px-4 py-10 text-center"><p className="text-[19px] font-semibold tracking-tight text-zinc-900">Всё оплачено</p><p className="mt-0.5 text-[15px] text-zinc-500">Поставщикам ничего не должны</p></div>}
+      {owed.length ? <>{owed.length > 1 && share()}<div className="mt-6 space-y-5">{owed.map(debt)}</div></> : <div className="mt-5 rounded-[20px] bg-white px-4 py-10 text-center"><p className="text-[19px] font-semibold tracking-tight text-zinc-900">Всё оплачено</p><p className="mt-0.5 text-[15px] text-zinc-500">Поставщикам ничего не должны</p></div>}
       {blind.length > 0 && <section className="mt-7"><p className={GROUP_TITLE}>Сумма неизвестна: в заказе нет цены закупки</p><div className={GROUP}>{(all ? blind : blind.slice(0, FEW)).map(({ a, o }) => line(o, a.company, number(o)))}{!all && more('?', blind.length - FEW)}</div></section>}
     </>;
   };

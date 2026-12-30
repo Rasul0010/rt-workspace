@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, MessageCircle } from 'lucide-react';
 import { watchRows } from '../lib/dogLocal';
 import { isCalled, loadSuppliers } from '../lib/suppliers';
-import { waLink, waNumbers, waWeb } from '../lib/whatsapp';
+import { waHow, waNumbers, waTo, waWeb } from '../lib/whatsapp';
 import { LETTER_NAME, letterText, type Letter } from '../lib/dogLetter';
 
 /** A ready message for a client: the user may change it, opens it in WhatsApp or copies it, and sends it himself. */
@@ -37,7 +37,7 @@ export default function DogLetter({ owner, client, letter }: { owner: string; cl
       <textarea value={text} onChange={e => { setText(e.target.value); setCopied(''); }} rows={5} aria-label="Сообщение клиенту" className="mt-2 w-full resize-y rounded-xl bg-white p-3 text-[16px] leading-snug text-zinc-800 outline-none focus:ring-2 focus:ring-accent-500 sm:text-[15px]" />
       {numbers && numbers.length > 1 && <div role="group" aria-label="Кому написать" className="mt-1.5 flex flex-wrap gap-1.5">{numbers.map(({ n, who }, i) => <button key={n} type="button" onClick={() => setTo(i)} aria-pressed={to === i} className={`h-8 rounded-full px-3 text-[13px] font-medium tabular-nums ${to === i ? 'bg-accent-600 text-white' : 'bg-white text-zinc-600 hover:bg-zinc-50'}`}>{who && `${who} `}+{n}</button>)}</div>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {numbers && <a href={waLink(numbers[to]?.n ?? '', text)} onClick={() => setOpened(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-accent-600 px-3.5 text-[13.5px] font-medium text-white transition hover:bg-accent-700 active:scale-[0.97]"><MessageCircle size={15} />WhatsApp</a>}
+        {numbers && <a {...waTo(numbers[to]?.n ?? '', text, waHow())} onClick={() => setOpened(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-accent-600 px-3.5 text-[13.5px] font-medium text-white transition hover:bg-accent-700 active:scale-[0.97]"><MessageCircle size={15} />WhatsApp</a>}
         <button type="button" onClick={() => void copy()} className="flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13.5px] font-medium text-accent-600 transition hover:bg-zinc-50 active:scale-[0.97]">{copied === 'Скопировано' ? <Check size={14} /> : <Copy size={14} />}Скопировать</button>
         <span className="text-[12px] tabular-nums text-zinc-500">{copied || (numbers?.length === 1 ? `${numbers[0].who} +${numbers[0].n}`.trim() : numbers && !numbers.length ? 'Номера нет, контакт выберете в WhatsApp' : '')}</span>
       </div>

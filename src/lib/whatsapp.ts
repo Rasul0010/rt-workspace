@@ -28,3 +28,21 @@ export const waNumbers = (phones: string | null | undefined, country?: string | 
 export const waLink = (number: string, text: string) => `whatsapp://send?${number ? `phone=${number}&` : ''}text=${encodeURIComponent(text)}`;
 /** The same in the browser, for a device without the app. */
 export const waWeb = (number: string, text: string) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+
+// A computer may have two of them with different accounts: the app and WhatsApp Web. The user chooses once, this computer remembers.
+export type WaHow = 'app' | 'web';
+export const WA_HOW: { id: WaHow; label: string; about: string }[] = [{ id: 'app', label: 'Приложение WhatsApp', about: 'Программа на этом компьютере' }, { id: 'web', label: 'WhatsApp Web', about: 'Откроется в браузере' }];
+const HOW_KEY = 'workspace_whatsapp';
+export const WA_CHANGED = 'rt-whatsapp-chosen';
+/** A phone has its own app and is never asked. */
+export const onPhone = () => /iPhone|iPad|Android/i.test(navigator.userAgent) || navigator.maxTouchPoints > 0;
+/** '' = not chosen yet on this computer. */
+export function waHow(): WaHow | '' {
+  if (onPhone()) return 'app';
+  try { const v = localStorage.getItem(HOW_KEY); return v === 'app' || v === 'web' ? v : ''; } catch { return 'app'; }
+}
+export function keepWaHow(how: WaHow) { try { localStorage.setItem(HOW_KEY, how); } catch { /* storage unavailable: asked again next time */ } window.dispatchEvent(new Event(WA_CHANGED)); }
+/** Where a press leads: for <a>. */
+export const waTo = (number: string, text: string, how: WaHow | '') => how === 'web'
+  ? { href: `https://web.whatsapp.com/send?${number ? `phone=${number}&` : ''}text=${encodeURIComponent(text)}`, target: 'rt-whatsapp' }
+  : { href: waLink(number, text) };
