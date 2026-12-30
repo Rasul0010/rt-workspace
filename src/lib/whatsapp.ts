@@ -46,3 +46,20 @@ export function keepWaHow(how: WaHow) { try { localStorage.setItem(HOW_KEY, how)
 export const waTo = (number: string, text: string, how: WaHow | '') => how === 'web'
   ? { href: `https://web.whatsapp.com/send?${number ? `phone=${number}&` : ''}text=${encodeURIComponent(text)}`, target: 'rt-whatsapp' }
   : { href: waLink(number, text) };
+
+/** The panel of Claude shows the site, but lets no page start a program. */
+export const inClaude = () => /\bClaude\//.test(navigator.userAgent);
+let dropWait = () => { /* nothing is waited for */ };
+/** Goes to WhatsApp by itself: a link in a menu that closes at the press may be lost. `onStuck`: the app has not come to the front. */
+export function openWa(number: string, text: string, how: WaHow, onStuck: () => void) {
+  const to = waTo(number, text, how);
+  if (how === 'web') { if (!window.open(to.href, to.target)) onStuck(); return; }
+  dropWait();
+  const left = () => { clearTimeout(t); window.removeEventListener('blur', left); document.removeEventListener('visibilitychange', left); };
+  const t = setTimeout(() => { left(); onStuck(); }, inClaude() ? 300 : 2500);
+  window.addEventListener('blur', left); document.addEventListener('visibilitychange', left);
+  dropWait = left;
+  // A link that stays in the page: the one that was pressed may already be gone with its menu.
+  const a = Object.assign(document.createElement('a'), { href: to.href });
+  a.hidden = true; document.body.append(a); a.click(); setTimeout(() => a.remove(), 1000);
+}
