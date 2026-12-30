@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Fragment } from 'react';
 import { takeFocus } from '../lib/focus';
 import { DateButton } from './MiniCalendar';
+import AccountantCharts from './AccountantCharts';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
@@ -438,6 +439,16 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     }
     return { short, cover, left: short - cover };
   }, [monthEntries]);
+
+  // For the rings: suppliers paid this month and still to be paid; people who gave and who will give.
+  const ahead = useMemo(() => {
+    const now = todayISO().slice(0, 7);
+    return {
+      paid: entries.filter(isPaidArchive).flatMap(e => e.merged_children ?? []).filter(c => c.paid_at?.startsWith(now)).reduce((s, c) => s + (c.sum_amount || c.should_be_amount), 0),
+      toPay: monthEntries.filter(isSupplierGroup).flatMap(e => (e.merged_children?.length ? e.merged_children : isGroupRow(e) && !e.sum_amount && !e.should_be_amount ? [] : [e])).reduce((s, c) => s + (c.should_be_amount || c.sum_amount), 0),
+      gave: monthEntries.flatMap(e => [...splitNotes(e.notes).debtors, ...(e.merged_children ?? []).flatMap(c => cleanDebtors(c.debtors))]).filter(d => d.paid).reduce((s, d) => s + d.amount, 0),
+    };
+  }, [entries, monthEntries]);
 
   // ── «Кто даст» dialog for one line ──
 
@@ -1294,6 +1305,11 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                 );
               })()}
             </div>
+            <div className="mt-2 xl:mt-3"><AccountantCharts rings={[
+              { title: 'Оплата поставщикам', done: { label: 'Оплачено в этом месяце', sum: ahead.paid }, ahead: { label: 'Предстоит оплатить', sum: ahead.toPay }, hint: 'Показать, что уже оплачено', onOpen: () => setShowPaidArchive(true) },
+              { title: 'Деньги от людей', done: { label: 'Уже дали', sum: ahead.gave }, ahead: { label: 'Ещё дадут', sum: totals.mustGiveTotal }, hint: 'Показать, кто должен дать', onOpen: () => setBreakdown('mustGive') },
+              { title: 'Деньги в наличии', done: { label: 'В наличии', sum: totals.sumTotal }, ahead: { label: 'Не хватает', sum: -totals.restoreTotal }, hint: 'Показать, кому восстановить', onOpen: () => setBreakdown('restore') },
+            ]} /></div>
           </div>
         )}
 
