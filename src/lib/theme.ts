@@ -11,7 +11,7 @@ const STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
 
 export const COLORS: { id: ColorId; label: string; shades: string[] }[] = [
   { id: 'blue', label: 'Синий', shades: ['#f0f6ff', '#e1edfe', '#c2dbfd', '#8fbcfb', '#4f97f5', '#1a7fee', '#0071e3', '#0062c4', '#00519f', '#003f7d', '#002a55'] },
-  { id: 'emerald', label: 'Изумруд', shades: ['#eff7f2', '#dceee3', '#b7dac5', '#84bd9c', '#479a6d', '#1d754a', '#0e5736', '#0b452b', '#093823', '#072b1b', '#041a10'] },
+  { id: 'emerald', label: 'Изумруд', shades: ['#eff6f3', '#dcebe5', '#b7d5ca', '#84b3a2', '#4a8a75', '#1f5c49', '#0e3b2e', '#0b3025', '#09271e', '#071e17', '#04120e'] },
   { id: 'sunset', label: 'Закат', shades: ['#fff7ed', '#ffedd5', '#fed7aa', '#fdba74', '#fb923c', '#f97316', '#ea580c', '#c2410c', '#9a3412', '#7c2d12', '#431407'] },
   { id: 'violet', label: 'Лаванда', shades: ['#f5f3ff', '#ede9fe', '#ddd6fe', '#c4b5fd', '#a78bfa', '#8b5cf6', '#7c3aed', '#6d28d9', '#5b21b6', '#4c1d95', '#2e1065'] },
   { id: 'khaki', label: 'Хаки', shades: ['#f8f7ef', '#efeddc', '#dfdbb9', '#c8c28d', '#aaa365', '#8a8449', '#6b6736', '#56532b', '#434123', '#33321c', '#1d1c0f'] },
