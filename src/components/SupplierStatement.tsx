@@ -10,7 +10,7 @@ import { goodsOf, loadStatement, money, showDay, totalsOf, type StatementOrder }
 export type OpenOrder = (order: { id: string; confirmed: boolean }) => void;
 const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов');
 type Who = Pick<Supplier, 'company' | 'nick'>;
-export const howName = (h: string) => PAID_HOW.find(x => x.id === h)?.label ?? 'Способ не указан';
+export const howName = (h: string, archive = false) => archive ? 'Заказ в архиве' : PAID_HOW.find(x => x.id === h)?.label ?? 'Способ не указан';
 const mainCurrency = (l: StatementOrder[]) => { const by = new Map<string, number>(); for (const o of l) by.set(o.currency, (by.get(o.currency) ?? 0) + 1); return [...by].sort((a, b) => b[1] - a[1]).map(x => x[0]); };
 
 /** In the card of a supplier: how much was bought from him, and the way to the whole statement. */
@@ -83,7 +83,7 @@ export function Statement({ supplier, list, onClose, onOpenOrder }: { supplier: 
               <span className="shrink-0 text-right text-[14px] tabular-nums"><span className="block text-zinc-900">{l.price > 0 ? money(l.sum) : 'нет цены'}</span><span className="block text-[13px] text-zinc-500">{l.quantity} × {money(l.price)}</span></span>
             </div>
           ))}</div>
-          <div className="space-y-1">{(o.discount > 0 || o.vat > 0) && sum('Товары', money(o.goods))}{o.discount > 0 && sum('Скидка', `− ${money(o.discount)}`)}{o.vat > 0 && sum('НДС 5%', money(o.vat))}{sum('Итого', `${money(o.total)} ${o.currency}`, true)}{o.paid > 0 && o.left > 0 && sum('Оплачено', money(o.paid))}{o.payments.map((p, i) => <div key={i}>{sum(`Оплата${p.on ? ` ${showDay(p.on)}` : ', дата не указана'} · ${howName(p.how)}`, money(p.sum))}</div>)}</div>
+          <div className="space-y-1">{(o.discount > 0 || o.vat > 0) && sum('Товары', money(o.goods))}{o.discount > 0 && sum('Скидка', `− ${money(o.discount)}`)}{o.vat > 0 && sum('НДС 5%', money(o.vat))}{sum('Итого', `${money(o.total)} ${o.currency}`, true)}{o.paid > 0 && o.left > 0 && sum('Оплачено', money(o.paid))}{o.payments.map((p, i) => <div key={i}>{sum(`Оплата${p.on ? ` ${showDay(p.on)}` : ', дата не указана'} · ${howName(p.how, p.archive)}`, money(p.sum))}</div>)}</div>
           <div className="flex flex-wrap gap-2">{files(o)}{onOpenOrder && <button type="button" onClick={() => onOpenOrder(o)} className="h-9 rounded-full px-3 text-[14px] font-medium text-accent-600 active:opacity-50">Открыть заказ</button>}</div>
         </div>
       )}

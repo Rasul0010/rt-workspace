@@ -82,7 +82,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
 
   const fact = (name: string, value: number, tone = 'text-zinc-900') => <div className="min-w-0 rounded-[20px] bg-white px-4 py-3.5"><p className="text-[13px] text-zinc-500">{name}</p><p className={`break-words text-[19px] font-semibold tabular-nums tracking-tight sm:text-[22px] ${tone}`}>{money(value)}</p></div>;
   const history = () => {
-    const seen = payments.filter(p => !how || (how === 'none' ? !p.how : p.how === how)), months = [...new Set(seen.map(p => month(p.on)))], noPrice = sum(a => a.noPrice);
+    const seen = payments.filter(p => !how || (how === 'none' ? !p.how && !p.archive : p.how === how)), months = [...new Set(seen.map(p => month(p.on)))], noPrice = sum(a => a.noPrice);
     return <>
       {picker && <div className="mt-4">{picker}</div>}
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1">{fact(`Закуплено, ${cur}`, sum(a => a.total))}{fact('Оплачено', sum(a => a.paid))}{fact('Осталось оплатить', left, left > 0.004 ? 'text-red-600' : undefined)}</div>
@@ -95,7 +95,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
           <ChevronRight size={17} className="shrink-0 text-zinc-300" />
         </button>
       ))}</div> : <>
-        <div role="group" aria-label="Способ оплаты" className="mt-3 flex gap-4 overflow-x-auto px-1">{([['', 'Все'], ...PAID_HOW.map(h => [h.id, h.label]), ...(payments.some(p => !p.how) ? [['none', 'Не указан']] : [])] as [typeof how, string][]).map(([id, name]) => <button key={id} type="button" aria-pressed={how === id} onClick={() => setHow(id)} className={`h-8 shrink-0 text-[14px] font-medium ${how === id ? 'text-accent-600' : 'text-zinc-500'}`}>{name}</button>)}</div>
+        <div role="group" aria-label="Способ оплаты" className="mt-3 flex gap-4 overflow-x-auto px-1">{([['', 'Все'], ...PAID_HOW.map(h => [h.id, h.label]), ...(payments.some(p => !p.how && !p.archive) ? [['none', 'Не указан']] : [])] as [typeof how, string][]).map(([id, name]) => <button key={id} type="button" aria-pressed={how === id} onClick={() => setHow(id)} className={`h-8 shrink-0 text-[14px] font-medium ${how === id ? 'text-accent-600' : 'text-zinc-500'}`}>{name}</button>)}</div>
         {!seen.length && <div className={`mt-2 ${GROUP}`}><p className="px-4 py-6 text-center text-[15px] text-zinc-500">Таких оплат нет</p></div>}
         {months.map(m => { const l = seen.filter(p => month(p.on) === m); return (
           <section key={m} className="mb-6 mt-2">
@@ -103,7 +103,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
             <div className={GROUP}>{l.map(p => (
               <button key={p.id} type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(p.order)} aria-label={`Открыть заказ ${p.order.number}`} className={`flex w-full items-center gap-3 px-4 py-3 text-left sm:px-5 ${PRESS}`}>
                 <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-medium text-zinc-900">{p.supplier}</span><span className="block text-[14px] text-zinc-500">{[p.on && showDay(p.on), `заказ ${p.order.number || 'без номера'}`, p.order.client].filter(Boolean).join(' · ')}</span></span>
-                <span className="shrink-0 text-right"><span className="block text-[16px] font-medium tabular-nums text-zinc-900">{money(p.sum)}</span><span className={`block text-[13px] ${p.how ? 'text-zinc-500' : 'text-zinc-400'}`}>{howName(p.how)}</span></span>
+                <span className="shrink-0 text-right"><span className="block text-[16px] font-medium tabular-nums text-zinc-900">{money(p.sum)}</span><span className={`block text-[13px] ${p.how ? 'text-zinc-500' : 'text-zinc-400'}`}>{howName(p.how, p.archive)}</span></span>
               </button>
             ))}</div>
           </section>
