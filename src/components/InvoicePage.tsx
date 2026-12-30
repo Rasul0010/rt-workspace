@@ -100,7 +100,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
   const hideProfit = false;
   const [hoveredColumn, setHoveredColumn] = useState<string | null>(null);
   const canShowCost = role === 'admin' && showCost;
-  const dueOf = useOrderDues(owner, selected, items, canShowCost && view === 'detail');
+  const dueOf = useOrderDues(owner, selected, items, role === 'admin' && view === 'detail');
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [returnConfirm, setReturnConfirm] = useState(false);
   const [returnChoice, setReturnChoice] = useState(false);
@@ -2490,6 +2490,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     );
   };
   // With the supplier card on screen the client payment sits in its header line.
+  // While the costs are hidden: how many of the unpaid suppliers were already asked, without names and sums.
+  const waitingSup = canShowCost ? [] : Object.keys(supplierData).map(dueOf).filter(d => d !== null), askedSup = waitingSup.filter(d => d.asked).length;
   const hasSupCard = canShowCost && Object.keys(supplierData).length > 0;
 
   return createPortal(
@@ -2760,6 +2762,10 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
           <div className="bg-white rounded-2xl shadow-sm border border-gray-900 overflow-hidden">
             <fieldset disabled={locked} title={locked ? 'Чтобы изменить — нажмите «Изменить» вверху' : undefined} className={`min-w-0 border-0 p-0 m-0 ${locked ? '[&_button]:cursor-not-allowed' : ''}`}>
             <div className="px-6 py-3 min-h-[48px] flex items-center justify-end gap-3 flex-wrap bg-gray-100/70">
+              {/* a link and not a button: it opens also while the order is locked */}
+              {askedSup > 0 && <a href="#" onClick={e => { e.preventDefault(); setShowCost(true); }} title="Показать поставщиков"
+                className="mr-auto inline-flex items-center gap-1.5 rounded-full bg-accent-50 px-3 py-1.5 text-xs font-medium text-accent-700 hover:bg-accent-100">
+                <Check size={13} strokeWidth={3} className="shrink-0" /><span>Запрошено у поставщиков: {askedSup} из {waitingSup.length}</span></a>}
               {renderClientPay()}
             </div>
             </fieldset>
