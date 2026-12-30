@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { rememberSignIn } from './morning';
 
 // Accounts live in Supabase Auth; public.app_users says who is who
 // (see supabase/migrations/20261113120000_auth_roles_and_supplier_portal.sql).
@@ -24,6 +25,7 @@ export async function loadAccount(): Promise<Account | null> {
 export async function signIn(email: string, password: string): Promise<Account> {
   const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
   if (error) throw new Error('Неверный email или пароль');
+  rememberSignIn();
   const account = await loadAccount();
   if (!account) {
     await supabase.auth.signOut();

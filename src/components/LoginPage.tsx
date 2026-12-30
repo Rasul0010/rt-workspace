@@ -48,9 +48,11 @@ export function saveDeliveryPassword(password: string) {
 
 interface Props {
   onLogin: (account: Account) => void;
+  /** the site signed out by itself at 6:00 */
+  morning?: boolean;
 }
 
-export default function LoginPage({ onLogin }: Props) {
+export default function LoginPage({ onLogin, morning }: Props) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -93,6 +95,7 @@ export default function LoginPage({ onLogin }: Props) {
           </p>
         </div>
 
+        {morning && <p className="mb-4 text-center text-[15px] text-zinc-500">Новый день. Войдите снова</p>}
         <form onSubmit={handleSubmit}>
           <div className="overflow-hidden rounded-2xl border border-zinc-300 bg-white transition-shadow focus-within:border-accent-500 focus-within:shadow-[0_0_0_4px_rgb(0_113_227_/_0.12)]">
             <label className="block px-4 pt-2.5">

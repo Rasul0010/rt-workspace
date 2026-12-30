@@ -4,6 +4,7 @@ import Dashboard from './components/Dashboard';
 import SupplierPortal from './components/SupplierPortal';
 import { loadAccount, signOut, type Account } from './lib/auth';
 import { supabase } from './lib/supabase';
+import { endHere, isOver, watchMorning } from './lib/morning';
 import { Monitor, Smartphone } from 'lucide-react';
 
 function WelcomeToast({ onClose }: { onClose: () => void }) {
@@ -91,11 +92,12 @@ function DeviceSelector({ onSelect }: { onSelect: (m: DeviceMode) => void }) {
 export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [morning, setMorning] = useState(false); // signed out by the clock, not by the user
 
   // Restore the Supabase session after a page reload; sign out everywhere if it ends.
   useEffect(() => {
     let alive = true;
-    loadAccount().then(a => { if (alive) setAccount(a); }).catch(() => { if (alive) setAccount(null); })
+    isOver().then(async over => { if (!over) return loadAccount(); if (alive) setMorning(true); await endHere(); return null; }).then(a => { if (alive) setAccount(a); }).catch(() => { if (alive) setAccount(null); })
       .finally(() => { if (alive) setCheckingSession(false); });
     const { data: sub } = supabase.auth.onAuthStateChange(event => {
       if (event === 'SIGNED_OUT') setAccount(null);
@@ -103,6 +105,11 @@ export default function App() {
     return () => { alive = false; sub.subscription.unsubscribe(); };
   }, []);
   const [showWelcome, setShowWelcome] = useState(false);
+  const signedIn = !!account;
+  useEffect(() => {
+    if (!signedIn) return;
+    return watchMorning(() => { setMorning(true); setAccount(null); setShowWelcome(false); void endHere(); });
+  }, [signedIn]);
   const [deviceMode, setDeviceMode] = useState<DeviceMode | null>(() => {
     const stored = localStorage.getItem(DEVICE_KEY);
     if (stored === 'phone' || stored === 'desktop') return stored;
@@ -120,6 +127,7 @@ export default function App() {
   }
 
   function handleLogin(a: Account) {
+    setMorning(false);
     setAccount(a);
     setShowWelcome(a.role !== 'supplier');
   }
@@ -139,7 +147,7 @@ export default function App() {
   }
 
   if (!account) {
-    return <LoginPage onLogin={handleLogin} />;
+    return <LoginPage onLogin={handleLogin} morning={morning} />;
   }
   const acc = account;
 
