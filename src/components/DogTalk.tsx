@@ -21,6 +21,7 @@ import { countWork, topicOf } from '../lib/dogWork';
 import { saveTalk, type Talk, type TalkLine } from '../lib/dogTalks';
 import { wantsWeb } from '../lib/dogWeb';
 import { canSpeak } from '../lib/dogVoice';
+import { askRu, ownTask, toEn } from '../lib/dogEn';
 
 // Talk with Джорджик, by voice or text. What he understood is shown as cards, done after «Сделать»
 // or a spoken «да». After a spoken question he answers aloud and listens again.
@@ -28,7 +29,7 @@ import { canSpeak } from '../lib/dogVoice';
 // «review»: he tells the notifications one by one and waits what to do with each.
 
 type Card = DogAction & { state: 'new' | 'busy' | 'done' | 'error'; note: string; /** result not shown yet, to not lose an unfinished form */ place?: Place | null; /** can be put back */ undo?: string };
-const ABOUT_TABLE = /файл|прайс|таблиц|excel|эксел|(?:^|\s)лист|позици|строк|колонк|в н[её]м|(?:^|\s)(?:там|оттуда)(?:\s|$)|из него|сравни|дешевле|дороже/i;
+const ABOUT_TABLE = /\b(?:files?|price ?lists?|tables?|sheets?|rows?|columns?|cheaper|compare|in it|there)\b|файл|прайс|таблиц|excel|эксел|(?:^|\s)лист|позици|строк|колонк|в н[её]м|(?:^|\s)(?:там|оттуда)(?:\s|$)|из него|сравни|дешевле|дороже/i;
 type Line = ChatLine & { /** the report he gave by himself: read from its beginning */ story?: boolean; cards?: Card[]; files?: string[]; /** ready message to a client */ letter?: Letter & { client: string }; /** row in the base (chat of an order) */ row?: number | null };
 /** One notification to talk about. */
 export interface ReviewItem { id: string; client: string; text: string; todo?: string; target: Target; /** what to write to the client */ letter?: Letter }
@@ -112,7 +113,7 @@ const Table = ({ rows }: { rows: string[][] }) => {
   <div className="mb-3 overflow-x-auto">
     <table className="w-full border-collapse text-[14px] tabular-nums">
       <thead><tr>{rows[0].map((c, i) => <th key={i} className={`whitespace-nowrap pb-1.5 pr-4 text-[12px] font-normal text-zinc-400 last:pr-0 ${right[i] ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
-      <tbody>{rows.slice(1).map((r, n) => <tr key={n} className={`border-t border-black/[0.07] ${/^Итого/.test(r[0]) ? 'font-semibold [&>td]:text-zinc-900' : ''}`}>{rows[0].map((_, i) => <td key={i} className={`py-2 pr-4 align-top last:pr-0 ${right[i] ? 'whitespace-nowrap text-right' : 'text-left'} ${i ? 'text-zinc-700' : 'font-medium text-zinc-900'}`}>{r[i] ?? ''}</td>)}</tr>)}</tbody>
+      <tbody>{rows.slice(1).map((r, n) => <tr key={n} className={`border-t border-black/[0.07] ${/^(?:Итого|Total)/.test(r[0]) ? 'font-semibold [&>td]:text-zinc-900' : ''}`}>{rows[0].map((_, i) => <td key={i} className={`py-2 pr-4 align-top last:pr-0 ${right[i] ? 'whitespace-nowrap text-right' : 'text-left'} ${i ? 'text-zinc-700' : 'font-medium text-zinc-900'}`}>{r[i] ?? ''}</td>)}</tr>)}</tbody>
     </table>
   </div>
   );
@@ -122,7 +123,7 @@ const Table = ({ rows }: { rows: string[][] }) => {
 const Answer = memo(function Answer({ text, onRead }: { text: string; onRead?: (t: string) => void }) {
   return (
     <div className="break-words text-[15px] leading-[1.45] text-zinc-900">
-      {blocks(text).map((b, i) => b.kind === 'title' ? <p key={i} className={`pb-1 text-[16px] font-semibold tracking-tight text-zinc-900 ${i ? 'pt-5' : ''}`}>{b.text.split(' · ')[0]}{/ · \d+$/.test(b.text) ? <span className="ml-1.5 font-normal text-zinc-400">{b.text.split(' · ')[1]}</span> : b.text.includes(' · ') && ` · ${b.text.split(' · ').slice(1).join(' · ')}`}</p>
+      {blocks(toEn(text)).map((b, i) => b.kind === 'title' ? <p key={i} className={`pb-1 text-[16px] font-semibold tracking-tight text-zinc-900 ${i ? 'pt-5' : ''}`}>{b.text.split(' · ')[0]}{/ · \d+$/.test(b.text) ? <span className="ml-1.5 font-normal text-zinc-400">{b.text.split(' · ')[1]}</span> : b.text.includes(' · ') && ` · ${b.text.split(' · ').slice(1).join(' · ')}`}</p>
         : b.kind === 'table' ? <Table key={i} rows={b.rows} /> : b.kind === 'text' ? <p key={i} className="py-0.5">{b.text}</p>
           : (
             <div key={i} className="border-t border-zinc-100 py-1.5">
@@ -322,7 +323,8 @@ export default function DogTalk(props: Props) {
   // The tables of this talk: the next questions about them need no new file.
   const tables = useRef<{ order: string; files: DogFile[] }>({ order: '', files: [] });
   async function send(value: string, spoken = false) {
-    const sent = files, here = order?.id ?? '';
+    const own = value.trim(), sent = files, here = order?.id ?? '';
+    value = askRu(value); // «open orders» → «открой заказы»
     const kept = sent.filter(f => f.kind === 'table');
     if (kept.length) tables.current = { order: here, files: kept };
     let task = value.trim().slice(0, 2000) || (sent.length ? (sent.length > 1 ? 'Разбери эти файлы' : 'Разбери этот файл') : '');
@@ -332,13 +334,13 @@ export default function DogTalk(props: Props) {
     if (onlyStop(task)) { onHush(); setText(''); return; }
     if (reading) { waits.current = { text: value, spoken }; setText(value); return; } // said while the file is still being read
     const after = pastStop(task);
-    if (after !== null) { onHush(); if (after) task = after; }
+    if (after !== null) { onHush(); if (after) task = askRu(after); }
     if (order) { working.current = true; await ready.current; working.current = false; if (!alive.current) return; }
     // Cards go along, so «поменяй количество на пять» is understood.
     const history = all.current.map(({ role, text, cards }) => ({ role, text: cards?.length ? `${text}\n[карточки: ${JSON.stringify(cards.map(c => ({ type: c.type, client: c.client, article: c.article || undefined, supplier: c.supplier || undefined, lines: c.lines?.length ? c.lines : undefined, done: c.state === 'done' })))}]`.slice(0, 6000) : text }));
     const lastLine = all.current.length - 1;
     const waiting = (all.current[lastLine]?.cards ?? []).flatMap((c, i) => (c.state === 'new' ? [i] : []));
-    setLines(l => [...l, { role: 'user', text: task, files: sent.length ? sent.map(f => f.name) : undefined }]);
+    setLines(l => [...l, { role: 'user', text: value.trim() === task && own ? own.slice(0, 2000) : task, files: sent.length ? sent.map(f => f.name) : undefined }]);
     keep(all.current.length - 1);
     setText(''); setNote(''); setFiles([]);
     onTalk(spoken);
@@ -358,7 +360,7 @@ export default function DogTalk(props: Props) {
       told.say(spoken ? () => listen(true) : undefined);
       return;
     }
-    const choice = waiting.length > 1 && /выберите|на какой|какой (?:из|нужен|заказ|запрос)/i.test(all.current[lastLine].text);
+    const choice = waiting.length > 1 && /выберите|на какой|какой (?:из|нужен|заказ|запрос)|\bwhich\b|\bchoose\b/i.test(all.current[lastLine].text);
     const nth = waiting.length > 1 && !sent.length && task.split(/\s+/).length <= 3 ? ORDINAL.find(([r]) => r.test(task))?.[1] : undefined;
     if (!sent.length && nth !== undefined && nth < waiting.length) { await doCards(lastLine, [waiting[nth]], spoken); return; }
     if (!sent.length && choice && (YES.test(task) || EVERY.test(task))) { reply('Скажите, какой: первый, второй?'); answer('Скажите, какой: первый, второй?', spoken); return; }
@@ -394,7 +396,7 @@ export default function DogTalk(props: Props) {
     };
     try {
       const about = itemNow.current, open = openOrder();
-      const r = await askDog(task, history, owner, { stopped: () => !alive.current || !!cut.current, files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
+      const r = await askDog(task, history, owner, { ...(value.trim() !== own ? { said: own.slice(0, 2000) } : {}), stopped: () => !alive.current || !!cut.current, files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
       if (!alive.current) return;
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
       if (!cut.current && !r.letter && doesItself(task, r, sent.length)) {
@@ -422,7 +424,7 @@ export default function DogTalk(props: Props) {
       }
     } catch (e) {
       setLines(l => l.slice(0, -1));
-      setText(task); setFiles(sent); // nothing typed, dictated or attached is lost
+      setText(own || task); setFiles(sent); // nothing typed, dictated or attached is lost
       setNote((e as Error).message);
     }
     working.current = false;
@@ -594,7 +596,7 @@ export default function DogTalk(props: Props) {
       {over && <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-[20px] bg-white/90 text-[17px] font-semibold text-accent-600 ring-2 ring-inset ring-accent-500">Отпустите, чтобы добавить</div>}
       {order && (
         <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 pt-2.5">
-          {chats.map(n => <button key={n} type="button" onClick={() => showChat(n)} disabled={busy} className={`h-7 shrink-0 rounded-full px-3 text-[12.5px] font-medium ${n === chat ? 'bg-accent-600 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>{chatName(n)}</button>)}
+          {chats.map(n => <button key={n} type="button" onClick={() => showChat(n)} disabled={busy} className={`h-7 shrink-0 rounded-full px-3 text-[12.5px] font-medium ${n === chat ? 'bg-accent-600 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>{toEn(chatName(n))}</button>)}
           <button type="button" onClick={newChat} disabled={busy || loading} className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium text-accent-600 hover:bg-zinc-100"><Plus size={13} />Новый чат</button>
         </div>
       )}
@@ -605,7 +607,7 @@ export default function DogTalk(props: Props) {
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-1 pt-3">
           {lines.map((l, li) => (
             <div key={li} data-last={li === lastRow ? '' : undefined}>
-              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-[20px] bg-accent-600 px-3.5 py-2 text-[15px] leading-[1.35] text-white">{l.text}{[...(l.files ?? []).slice(0, (l.files?.length ?? 0) > 5 ? 3 : 5), ...((l.files?.length ?? 0) > 5 ? [`и ещё ${l.files!.length - 3}`] : [])].map((f, i) => <span key={i} className="flex items-center gap-1 text-[13px] text-white/80"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={readLine} />}
+              {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-[20px] bg-accent-600 px-3.5 py-2 text-[15px] leading-[1.35] text-white">{ownTask(l.text)}{[...(l.files ?? []).slice(0, (l.files?.length ?? 0) > 5 ? 3 : 5), ...((l.files?.length ?? 0) > 5 ? [`и ещё ${l.files!.length - 3}`] : [])].map((f, i) => <span key={i} className="flex items-center gap-1 text-[13px] text-white/80"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={readLine} />}
               {l.letter && <DogLetter owner={owner} client={l.letter.client} letter={l.letter} />}
               {toDo(l).length > 2 && <button type="button" disabled={busy} onClick={() => { drop(); onHush(); void doCards(li, toDo(l), false); }} className="mt-2 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98] hover:bg-accent-700 disabled:opacity-50">Сделать всё: {toDo(l).length}</button>}
               {l.cards?.map((c, ci) => {
@@ -614,15 +616,15 @@ export default function DogTalk(props: Props) {
                   <div key={ci} className="mt-2 rounded-2xl bg-[#f5f5f7] px-3.5 py-3">
                     <div className="flex items-center gap-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block break-words text-[15px] font-semibold leading-snug text-zinc-900">{d.title}</span>
-                      <span className="mt-0.5 block break-words text-[13px] leading-snug text-zinc-500">{d.text}</span>
-                      {c.note && <span className={`mt-0.5 block text-[13px] ${c.state === 'error' ? 'text-red-500' : 'text-emerald-600'}`}>{c.note}</span>}
+                      <span className="block break-words text-[15px] font-semibold leading-snug text-zinc-900">{toEn(d.title)}</span>
+                      <span className="mt-0.5 block break-words text-[13px] leading-snug text-zinc-500">{toEn(d.text)}</span>
+                      {c.note && <span className={`mt-0.5 block text-[13px] ${c.state === 'error' ? 'text-red-500' : 'text-emerald-600'}`}>{toEn(c.note)}</span>}
                     </span>
                     {c.state === 'done' && c.place && <button onClick={() => { onGo(c.place!, true); onOpenPlace(li, ci); }} className="h-8 shrink-0 rounded-full bg-white px-3.5 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-zinc-50">Показать</button>}
                     {c.state === 'done' && c.undo && <button onClick={() => { drop(); void putBack(c.undo!, false); }} className="h-8 shrink-0 rounded-full bg-white px-3.5 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-zinc-50">Отменить</button>}
-                    {c.state !== 'done' && <button onClick={() => { drop(); void act(li, ci); }} disabled={c.state === 'busy'} className="h-8 shrink-0 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700 disabled:opacity-50">{c.state === 'busy' ? '…' : d.button}</button>}
+                    {c.state !== 'done' && <button onClick={() => { drop(); void act(li, ci); }} disabled={c.state === 'busy'} className="h-8 shrink-0 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700 disabled:opacity-50">{c.state === 'busy' ? '…' : toEn(d.button)}</button>}
                     </div>
-                    {goods.length > 0 && <Table rows={goods} />}
+                    {goods.length > 0 && <Table rows={goods.map(r => r.map(toEn))} />}
                   </div>
                 );
               })}
@@ -644,16 +646,16 @@ export default function DogTalk(props: Props) {
         <div className="flex max-h-[122px] shrink-0 flex-wrap gap-1.5 overflow-y-auto px-3 pt-2">
           {files.length > 5 && <span className="flex h-8 items-center gap-2 rounded-full bg-accent-50 pl-3 pr-3 text-[13px] font-medium text-accent-600">Файлов: {files.length}<button type="button" onClick={() => setFiles([])} className="text-zinc-500 hover:text-zinc-800">Убрать все</button></span>}
           {files.map((f, i) => <span key={i} className="flex h-8 max-w-[220px] items-center gap-1 rounded-full bg-[#f5f5f7] pl-3 pr-1 text-[13px] text-zinc-800"><span className="truncate">{f.name}{f.kind === 'table' ? ` · ${f.rows.toLocaleString('ru-RU')} строк` : ''}</span><button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Убрать ${f.name}`} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full hover:bg-zinc-200"><X size={11} /></button></span>)}
-          {reading && <span className="py-1.5 text-[13px] text-zinc-500">{step || 'Готовлю файл…'}</span>}
+          {reading && <span className="py-1.5 text-[13px] text-zinc-500">{toEn(step) || 'Готовлю файл…'}</span>}
         </div>
       )}
-      {note && <p className="px-4 pt-2 text-[12px] text-red-500">{note}</p>}
+      {note && <p className="px-4 pt-2 text-[12px] text-red-500">{toEn(note)}</p>}
       <form onSubmit={e => { e.preventDefault(); void send(text); }} className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-2.5">
         <input ref={picker} type="file" multiple accept={FILE_TYPES} className="hidden" aria-label="Файлы для Джорджика" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; void attach(l); }} />
         <button type="button" onClick={() => picker.current?.click()} disabled={busy || reading} title="Фото или файл" aria-label="Фото или файл" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-zinc-600 transition active:scale-95 hover:bg-black/[0.08] disabled:opacity-50"><Plus size={19} /></button>
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-black/[0.12] bg-white pr-1 transition-colors focus-within:border-black/[0.22]">
-        <input value={props.held ?? text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); else openMic?.(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label={props.hint ?? 'Задание для Джорджика'}
-          placeholder={listening || props.held !== null ? 'Слушаю…' : props.hint ?? 'Спросите Джорджика'} className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
+        <input value={props.held ?? text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); else openMic?.(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label={(props.hint && toEn(props.hint)) ?? 'Задание для Джорджика'}
+          placeholder={listening || props.held !== null ? 'Слушаю…' : (props.hint && toEn(props.hint)) ?? 'Спросите Джорджика'} className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
         {canHear && (listening || props.talking || !text.trim()) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
           className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition active:scale-95 disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
         {(filled || !canHear) && !listening && <button type="submit" disabled={busy || reading || !filled} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}

@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import { Volume2, Square } from 'lucide-react';
 import { canSpeak, isMale, russianVoices, saveVoiceChoice, speak, stopSpeaking, voiceChoice, type VoiceChoice } from '../lib/dogVoice';
 
+import { lang } from '../lib/lang';
+import { toEn } from '../lib/dogEn';
+
 const SAMPLE = 'Здравствуйте. Вот так я теперь говорю. Сегодня получили две оплаты, и три клиента ждут ответа.'; // without his name: he would hear it and answer
 const PHONE = /iphone|ipad|android/i.test(navigator.userAgent) || (/mac/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const nameOf = (v: SpeechSynthesisVoice) => `${v.name.replace(/\s*\((?:русский|russian)[^)]*\)+/i, '').trim()}${isMale(v) ? ', мужской' : ''}`;
+const nameOf = (v: SpeechSynthesisVoice) => `${v.name.replace(/\s*\((?:русский|russian|english|английский)[^)]*\)+/i, '').trim()}${isMale(v) ? toEn(', мужской') : ''}`;
 
 /** Настройки → Голос Джорджика: only the free voices of this device, so nothing he says leaves it. */
 export default function VoiceCard() {
@@ -23,7 +26,7 @@ export default function VoiceCard() {
 
   const play = () => {
     setNote(''); setPlaying(true);
-    speak(SAMPLE.split(/(?<=[.!])\s/).map(text => ({ text })), () => undefined, failed => { setPlaying(false); if (failed) setNote('Голос здесь не прозвучал. Проверьте звук и нажмите ещё раз'); });
+    speak(SAMPLE.split(/(?<=[.!])\s/).map(text => ({ text: toEn(text) })), () => undefined, failed => { setPlaying(false); if (failed) setNote('Голос здесь не прозвучал. Проверьте звук и нажмите ещё раз'); });
   };
   const set = (c: Partial<VoiceChoice>) => { const next = { ...like, ...c }; setLike(next); saveVoiceChoice(next); play(); };
   const chosen = voices.find(v => v.voiceURI === like.voice) ?? voices[0];
@@ -54,12 +57,12 @@ export default function VoiceCard() {
           <Row label="Скорость"><Pick value={like.speed} onPick={speed => set({ speed })} list={[['slow', 'Медленно'], ['usual', 'Обычно'], ['fast', 'Быстро']]} /></Row>
         </div>
       )}
-      {!voices.some(isMale) && (
+      {lang === 'ru' && !voices.some(isMale) && (
         <p className="mt-3 text-[12.5px] text-zinc-500">
           Мужского голоса на этом устройстве пока нет. Скачайте Yuri бесплатно: {PHONE ? 'Настройки' : 'Системные настройки'} → Универсальный доступ → {PHONE ? 'Устный контент → Голоса → Русский' : 'Устный контент → Системный голос → Русский'}. Потом откройте сайт заново.
         </p>
       )}
-      {note && <p className="mt-2 text-[12.5px] text-red-600">{note}</p>}
+      {note && <p className="mt-2 text-[12.5px] text-red-600">{toEn(note)}</p>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { toEn } from '../lib/dogEn';
 import { Check, Copy, MessageCircle } from 'lucide-react';
 import { watchRows } from '../lib/dogLocal';
 import { isCalled, loadSuppliers } from '../lib/suppliers';
@@ -26,7 +27,7 @@ export default function DogLetter({ owner, client, letter }: { owner: string; cl
   }, [owner, client]);
   const pick = (l: 'ru' | 'en') => { setLang(l); setText(letterText(letter, l)); setCopied(''); };
   async function copy() {
-    try { await navigator.clipboard.writeText(text); setCopied('Скопировано'); } catch { setCopied('Не удалось скопировать'); }
+    try { await navigator.clipboard.writeText(text); setCopied(toEn('Скопировано')); } catch { setCopied(toEn('Не удалось скопировать')); }
   }
   return (
     <div className="mt-2 rounded-2xl bg-[#f5f5f7] p-3.5">

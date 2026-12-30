@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Archive, ChevronDown, X } from 'lucide-react';
 import { listChats, type ChatOrder } from '../lib/orderWork';
 import { chatTitle } from '../lib/openOrder';
+import { toEn } from '../lib/dogEn';
 import DogTeach, { type TeachVoice } from './DogTeach';
 import { forget, loadMemory, titled, type Memory } from '../lib/dogMemory';
 
@@ -47,17 +48,17 @@ export default function DogChats({ owner, memory = false, voice, onPick }: { own
             <button type="button" onClick={() => { forget(m.id).then(() => setKnown(l => (l ?? []).filter(x => x.id !== m.id)), e => setKnownError((e as Error).message)); }} title="Забыть" aria-label={`Забыть: ${title}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100"><X size={14} /></button>
           </div>
         ); })}
-        {memory && (knownError || !known?.length) && <p className="px-4 py-3 text-[13px] text-zinc-500">{knownError || (!known ? 'Загружаю…' : 'Здесь будет то, что вы попросите запомнить.')}</p>}
+        {memory && (knownError || !known?.length) && <p className="px-4 py-3 text-[13px] text-zinc-500">{toEn(knownError) || (!known ? 'Загружаю…' : 'Здесь будет то, что вы попросите запомнить.')}</p>}
         {!memory && shown.map(o => (
           <button key={o.id} type="button" onClick={() => onPick(o)} className="block w-full px-4 py-2.5 text-left hover:bg-zinc-50">
             <span className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-[15px] font-medium leading-snug text-zinc-900">{chatTitle(o)}</span>
+              <span className="truncate text-[15px] font-medium leading-snug text-zinc-900">{toEn(chatTitle(o))}</span>
               <span className="shrink-0 text-[11.5px] text-zinc-400">{s && o.archived ? 'архив · ' : ''}{new Date(o.at).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}</span>
             </span>
-            <span className="block truncate text-[12.5px] text-zinc-500">{o.last}</span>
+            <span className="block truncate text-[12.5px] text-zinc-500">{toEn(o.last)}</span>
           </button>
         ))}
-        {!memory && !shown.length && <p className="px-4 py-3 text-[13px] text-zinc-500">{error || (!list ? 'Загружаю…' : s ? 'Ничего не найдено' : archive ? 'В архиве пусто' : 'Нет чатов. Откройте заказ и нажмите «Чат».')}</p>}
+        {!memory && !shown.length && <p className="px-4 py-3 text-[13px] text-zinc-500">{toEn(error) || (!list ? 'Загружаю…' : s ? 'Ничего не найдено' : archive ? 'В архиве пусто' : 'Нет чатов. Откройте заказ и нажмите «Чат».')}</p>}
       </div>
       {memory && voice && <DogTeach owner={owner} voice={voice} onSaved={() => void again()} />}
     </div>

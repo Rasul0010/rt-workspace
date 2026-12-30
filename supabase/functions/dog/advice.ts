@@ -73,14 +73,14 @@ export function adviceInput(d: WatchData, findings: Finding[], now = new Date())
   };
 }
 
-export async function askForAdvice(ai: Anthropic, d: WatchData, findings: Finding[], work: unknown = null): Promise<DailyAdvice> {
+export async function askForAdvice(ai: Anthropic, d: WatchData, findings: Finding[], work: unknown = null, /** the site is in English */ english = false): Promise<DailyAdvice> {
   const res = await ai.beta.messages.create({
     model: 'claude-opus-5-6',
     max_tokens: 8000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default', // a request declined by mistake is answered by another Claude model
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-    system: SYSTEM,
+    system: english ? `${SYSTEM}\n\nThe site is in English now: write summary, push, advice and ideas in English, plain and short, although these rules and the data are in Russian.` : SYSTEM,
     messages: [{ role: 'user', content: JSON.stringify({ ...adviceInput(d, findings), ...(work ? { work } : {}) }) }],
   });
   if (res.stop_reason !== 'end_turn') throw new Error(`AI stopped: ${res.stop_reason}`);

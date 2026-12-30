@@ -1,5 +1,7 @@
 import { supabase } from './supabase';
+import { lang } from './lang';
 import { withoutProfit } from './monthFull';
+import { inEnglish } from './dogEn';
 import type { ChatLine, DogReply } from './dogActions';
 
 // Teaching him: the owner explains in own words, he says back how he understood, and only a «запомни» puts it in the memory.
@@ -15,8 +17,8 @@ export function parts(reply: string): { title: string; rule: string; ask: string
 export async function understand(text: string, talk: ChatLine[]): Promise<Understood> {
   const own = [...talk.filter(l => l.role === 'user').map(l => l.text), text].join('. ').slice(0, 600);
   // The server takes 2000 signs of one text: the beginning of a longer explanation goes as a line before it.
-  const room = 1950 - TASK.length, head = text.slice(0, Math.max(0, text.length - room)), before: ChatLine[] = head ? [...talk, { role: 'user', text: head }] : talk;
-  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', teach: true, text: TASK + text.slice(head.length), history: before.slice(-10).map(l => ({ ...l, text: withoutProfit(l.text) })), files: [], stream: false } });
+  const room = (lang === 'en' ? 1450 : 1950) - TASK.length, head = text.slice(0, Math.max(0, text.length - room)), before: ChatLine[] = head ? [...talk, { role: 'user', text: head }] : talk;
+  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', teach: true, text: inEnglish(TASK + text.slice(head.length), ' Here reply is the title and the rule in English; only the word «Вопрос:» before a question stays.'), history: before.slice(-10).map(l => ({ ...l, text: withoutProfit(l.text) })), files: [], stream: false } });
   const p = !error && typeof (data as DogReply | null)?.reply === 'string' ? parts((data as DogReply).reply) : null;
   return p && (p.rule || p.ask) ? { ...p, plain: false } : { title: '', rule: own, ask: '', plain: true };
 }

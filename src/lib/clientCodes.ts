@@ -6,8 +6,12 @@ export const CODE_SOUNDS: Record<string, string> = {
   TJ: 'ти джей', YER: 'йер', FLY: 'флай', MUZ: 'муз', OMEGA: 'омега',
 };
 
+let plain = false;
+/** The English voice reads the codes as they are written. */
+export const asWritten = (on: boolean) => { plain = on; };
 /** «TJ-181» → «ти джей 181». Codes not in the list stay as they are. */
 export function sayCode(code: string): string {
+  if (plain) return code.trim();
   const c = code.trim().toUpperCase().replace(/С/g, 'C'); // one code is typed with the Russian С
   if (CODE_SOUNDS[c]) return CODE_SOUNDS[c];
   const m = c.match(/^([A-Z]+)-?(\d+)$/);

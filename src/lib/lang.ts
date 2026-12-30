@@ -37,3 +37,8 @@ export function toRu(label: string): string {
   back ??= new Map(Object.entries(words).reverse().map(([ru, e]) => [e.toLowerCase(), ru]));
   return back.get(label.replace(/\s+/g, ' ').trim().toLowerCase()) ?? label;
 }
+
+/** true once after the language was changed on this device: Джорджик tells the server. */
+export function langChosen(): boolean {
+  try { const kept = localStorage.getItem('rt_lang'); if (!kept || kept === localStorage.getItem('rt_lang_told')) return false; localStorage.setItem('rt_lang_told', kept); return true; } catch { return false; }
+}

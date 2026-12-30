@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileSpreadsheet, FileText } from 'lucide-react';
+import { toEn } from '../lib/dogEn';
 import { watchRows } from '../lib/dogLocal';
 import { forSuppliers, offerLists, type Offer, type OfferRow } from '../lib/offerLists';
 import { offerExcel, offerPdf } from '../lib/offerFiles';
@@ -29,7 +30,7 @@ export default function DogOffers({ owner }: { owner: string }) {
   const all = list ? forSuppliers(list) : [];
   return (
     <div className="min-h-[25vh] flex-1 overflow-y-auto pb-2">
-      {note && <p className="px-4 pt-3 text-[12.5px] text-red-500">{note}</p>}
+      {note && <p className="px-4 pt-3 text-[12.5px] text-red-500">{toEn(note)}</p>}
       {!list && !note && <p className="px-4 pt-3 text-[13px] text-zinc-500">Составляю…</p>}
       {list && !list.length && <p className="px-4 pt-3 text-[13px] text-zinc-500">Подтверждённых заказов пока нет.</p>}
       {list && list.length > 0 && <>

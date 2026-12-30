@@ -2,6 +2,7 @@
 // Safari on Apple's or on the device, so the microphone is on only when the user turned it on.
 
 import { micReleased } from './dogVoice';
+import { SPEECH } from './dogEn';
 
 interface Recognition {
   lang: string; interimResults: boolean; continuous: boolean; maxAlternatives?: number; onstart?: (() => void) | null;
@@ -18,7 +19,7 @@ export const canHear = !!Speech;
 export function hearOnce(onText: (t: string) => void, onEnd: (heard: string, error: string) => void, /** a long explanation: the silence that ends it, ms */ pause = 0): { stop: () => void; abort: () => void } {
   let heard = '', error = '', dropped = false, still: ReturnType<typeof setTimeout> | undefined;
   const r = new Speech!();
-  r.lang = 'ru-RU'; r.interimResults = true; r.continuous = pause > 0;
+  r.lang = SPEECH; r.interimResults = true; r.continuous = pause > 0;
   r.onresult = e => { heard = Array.from(e.results, x => x[0].transcript).join(' ').trim(); onText(heard);
     // Said and silent: do not wait for the browser, which may listen for some seconds more. A long task has longer pauses.
     clearTimeout(still); if (heard) still = setTimeout(() => r.stop(), pause || (heard.split(' ').length <= 4 ? 900 : 1500)); };
@@ -35,7 +36,7 @@ export function hearHold(onText: (t: string) => void, onEnd: (heard: string, err
   const finish = () => { if (ended) return; ended = true; clearTimeout(late); micReleased(); onEnd(all(), error); };
   const run = () => {
     r = new Speech!();
-    r.lang = 'ru-RU'; r.interimResults = true; r.continuous = true;
+    r.lang = SPEECH; r.interimResults = true; r.continuous = true;
     r.onresult = e => { heard = Array.from(e.results, x => x[0].transcript.trim()).join(' ').trim(); onText(all()); };
     r.onerror = e => { error = e.error; };
     // The browser may stop by itself: go on while it is held.
@@ -50,7 +51,7 @@ export function hearHold(onText: (t: string) => void, onEnd: (heard: string, err
 }
 
 // Speech recognition often writes the name as «джойстик», «жоржик», «джорчик», «дёртик», «чертик».
-const NAME = /(?:^|[^\p{L}])(?:д?жо[рй]\p{L}*|[дтч][жшч]?[оеё]р(?:[дт][жшч]?|[жшч])ик\p{L}*|д?ж[аеёуы]р(?:[дт][жшч]?|[жшч])ик\p{L}*|george|georgie?|joystick)(?![\p{L}])/iu;
+const NAME = /(?:^|[^\p{L}])(?:д?жо[рй]\p{L}*|[дтч][жшч]?[оеё]р(?:[дт][жшч]?|[жшч])ик\p{L}*|д?ж[аеёуы]р(?:[дт][жшч]?|[жшч])ик\p{L}*|georg\p{L}*|jorg\p{L}*|jurg\p{L}*|jor[dj]\p{L}*|joystick)(?![\p{L}])/iu;
 /** Text after the name «Джорджик», or null when the name was not said. */
 export function afterName(t: string): string | null {
   const m = NAME.exec(t);
@@ -58,13 +59,13 @@ export function afterName(t: string): string | null {
 }
 
 /** Only «слушай»: the microphone opens for one task. More words mean that it was said to somebody else. */
-export const onlyListen = (t: string) => /^[\s,.!?]*(?:(?:ну|а|так|вс[её]|стоп|стой|теперь)[\s,.!]+)*(?:по)?слушай(?:те)?(?:[\s,]+(?:меня|сюда|внимательно))*[\s,.!?]*$/i.test(unnamed(t));
+export const onlyListen = (t: string) => /^[\s,.!?]*(?:(?:ну|а|так|вс[её]|стоп|стой|теперь)[\s,.!]+)*(?:(?:по)?слушай(?:те)?|listen)(?:[\s,]+(?:меня|сюда|внимательно|to me))*[\s,.!?]*$/i.test(unnamed(t));
 const unnamed = (t: string) => t.replace(NAME, ' ');
 
-const STOPS = 'стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи|замолкни|помолчи|молчи';
-const TURN = new RegExp(`(?:^|[^\\p{L}])(${STOPS}|(?:по)?слушай(?:те)?)(?![\\p{L}])`, 'giu');
-const ONLY_STOP = new RegExp(`^(?:(?:${STOPS}|вс[её]|ну|а|да|я|тебе|сказала?|говорю|говорить|разговаривать|болтать|уже|пожалуйста|спасибо)(?![а-яё])[\\s,.!?]*)+$`, 'i');
-const STOP_FIRST = new RegExp(`^[\\s,.!?]*(?:(?:${STOPS})(?![а-яё])[\\s,.!?]*)+`, 'i');
+const STOPS = 'стоп|стой|подожди|погоди|хватит|остановись|тихо|замолчи|замолкни|помолчи|молчи|stop|wait|enough|be quiet|quiet|silence|hush|shut up';
+const TURN = new RegExp(`(?:^|[^\\p{L}])(${STOPS}|(?:по)?слушай(?:те)?|listen)(?![\\p{L}])`, 'giu');
+const ONLY_STOP = new RegExp(`^(?:(?:${STOPS}|вс[её]|ну|а|да|я|тебе|сказала?|говорю|говорить|разговаривать|болтать|уже|пожалуйста|спасибо|please|ok|okay|now|it|talking|thanks|thank you)(?![а-яёa-z])[\\s,.!?]*)+$`, 'i');
+const STOP_FIRST = new RegExp(`^[\\s,.!?]*(?:(?:${STOPS})(?![а-яёa-z])[\\s,.!?]*)+`, 'i');
 const HAS_STOP = new RegExp(`(?:^|[^\\p{L}])(?:${STOPS})(?![\\p{L}])`, 'iu');
 /** Only «стоп»: he is silent and waits until he is called. */
 export const onlyStop = (t: string) => { const x = unnamed(t).replace(/^[\s,.!?]+/, ''); return HAS_STOP.test(x) && ONLY_STOP.test(x); };
@@ -99,7 +100,7 @@ export function waitForName(onName: (rest: string) => void, onRefused: () => voi
   const run = () => {
     if (stopped) return;
     const me = r = new Speech!();
-    r.lang = 'ru-RU'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 5;
+    r.lang = SPEECH; r.interimResults = true; r.continuous = true; r.maxAlternatives = 5;
     // This ear is closed and a new one is opened, also when the browser does not say that it has ended.
     const renew = () => {
       if (stopped || r !== me) return;

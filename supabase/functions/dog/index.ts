@@ -69,20 +69,20 @@ async function notify(title: string, body: string, target = 'today') {
 async function speaking() {
   const { data } = await db.from('dog_state').select('key, value').eq('owner', OWNER).in('key', ['hidden', 'learned', 'work']);
   const of = (k: string) => (data ?? []).find(r => r.key === k)?.value, hidden = of('hidden');
-  return { say: speaks(Array.isArray(hidden) ? hidden as string[] : [], asLearned(of('learned'))), asked: of('work') ?? null };
+  return { say: speaks(Array.isArray(hidden) ? hidden as string[] : [], asLearned(of('learned'))), asked: of('work') ?? null, english: (of('work') as { l?: unknown[] } | undefined)?.l?.[0] === 'en' };
 }
 
 async function walk(day: string, notified: boolean) {
   let findings: Finding[] = [], daily: DailyAdvice | null = null, error: string | null = null;
   try {
     const data = await loadWatchData(db, OWNER);
-    const { say, asked } = await speaking();
+    const { say, asked, english } = await speaking();
     findings = inspect(data).filter(say);
     const saturday = new Date(Date.now() + 4 * 3600000).getUTCDay() === 6;
     const { key, problem } = aiKey();
     if (problem) error = problem;
     else {
-      try { daily = await askForAdvice(new Anthropic({ apiKey: key, timeout: 55_000, maxRetries: 1 }), data, findings, saturday ? { process: workFacts(data), asked } : null); }
+      try { daily = await askForAdvice(new Anthropic({ apiKey: key, timeout: 55_000, maxRetries: 1 }), data, findings, saturday ? { process: workFacts(data), asked } : null, english); }
       catch (e) { error = e instanceof Anthropic.APIError ? `AI ${e.status ?? 'connection'}: ${e.message}`.slice(0, 300) : String(e).slice(0, 300); }
     }
   } catch (e) {

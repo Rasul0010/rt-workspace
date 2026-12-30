@@ -27,7 +27,7 @@ export const cleanSaid = (text: string) => text.toLowerCase().replace(/ё/g, 'е
 export const RESTS = /^(?:(?:все|иди|можешь|ты|ложись|пора|давай|где)\s+)*(?:отдыха[а-я]*|отдохни|отдых|поспи|спи|спать|засыпай|отключ[а-я]*|выключ[а-я]*|на место|свободен)(?:\s+(?:пока|спасибо|джордж[а-я]*))*$/;
 
 /** «Джорджик, проснись»: the only words he hears while he sleeps. */
-export const WAKES = /(?:^|\s)(?:проснись|просыпайся|просыпаться|вставай|подъем|подъём|пора вставать)(?![а-яё])[\s,.!]*/i;
+export const WAKES = /(?:^|\s)(?:проснись|просыпайся|просыпаться|вставай|подъем|подъём|пора вставать|wake up)(?![а-яёa-z])[\s,.!]*/i;
 
 /** What to do on the site, or null when it is a question or a task. codes: for «найди клиента …». */
 export function moveOf(text: string, codes: string[] = []): Move | null {

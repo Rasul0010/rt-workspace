@@ -4,6 +4,7 @@ import { canHear, hearOnce } from '../lib/dogEars';
 import { clientCodes } from '../lib/dogLocal';
 import { remember } from '../lib/dogMemory';
 import { agrees, denies, understand, type Understood } from '../lib/dogTeach';
+import { askRu, toEn } from '../lib/dogEn';
 
 // «Память»: explain something by voice or in writing. He says how he understood it; it is kept only after «Запомнить».
 interface Line { role: 'user' | 'assistant'; text: string }
@@ -69,11 +70,11 @@ export default function DogTeach({ owner, voice, onSaved }: { owner: string; voi
     const t = value.trim().slice(0, 1500);
     if (!t || working.current) return;
     now.current.onHush();
-    if (ruleNow.current?.rule && agrees(t)) { setText(''); await save(spoken); return; }
+    if (ruleNow.current?.rule && agrees(askRu(t))) { setText(''); await save(spoken); return; }
     const before = all.current.filter((l, i) => i || l.role === 'user'); // «Запомнил…» of the last rule is not a part of this one
     if (all.current.length && !before.length) all.current = [];
-    add({ role: 'user', text: t }); setText(''); setNote('');
-    if (ruleNow.current && denies(t)) { answer('Объясните ещё раз, что не так.', spoken); return; }
+    add({ role: 'user', text: toEn(t) }); setText(''); setNote('');
+    if (ruleNow.current && denies(askRu(t))) { answer('Объясните ещё раз, что не так.', spoken); return; }
     working.current = true; setDoing('think'); setRule(null);
     let r: Understood;
     try { r = await understand(t, before); } catch { r = { title: '', rule: [...before.filter(l => l.role === 'user').map(l => l.text), t].join('. ').slice(0, 600), ask: '', plain: true }; }
@@ -88,7 +89,7 @@ export default function DogTeach({ owner, voice, onSaved }: { owner: string; voi
     <div className="flex max-h-[60%] shrink-0 flex-col border-t border-zinc-100">
       {(lines.length > 0 || busy) && (
         <div className="min-h-0 space-y-2 overflow-y-auto px-4 pt-3">
-          {lines.map((l, i) => <p key={i} className={`w-fit max-w-[88%] whitespace-pre-line break-words text-[15px] leading-[1.4] ${l.role === 'user' ? 'ml-auto rounded-[20px] bg-accent-600 px-3.5 py-2 text-white' : 'text-zinc-900'}`}>{l.text}</p>)}
+          {lines.map((l, i) => <p key={i} className={`w-fit max-w-[88%] whitespace-pre-line break-words text-[15px] leading-[1.4] ${l.role === 'user' ? 'ml-auto rounded-[20px] bg-accent-600 px-3.5 py-2 text-white' : 'text-zinc-900'}`}>{l.role === 'user' ? l.text : toEn(l.text)}</p>)}
           {busy && <p role="status" aria-label="Думаю…" className="dog-dots"><i /><i /><i /></p>}
           <div ref={end} />
         </div>
@@ -99,7 +100,7 @@ export default function DogTeach({ owner, voice, onSaved }: { owner: string; voi
           <button type="button" onClick={() => { drop(); now.current.onHush(); void send('Не так'); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-accent-100">Не так</button>
         </div>
       )}
-      {note && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-zinc-500">{note}</p>}
+      {note && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-zinc-500">{toEn(note)}</p>}
       <form onSubmit={e => { e.preventDefault(); void send(text); }} className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-black/[0.12] bg-white pr-1 transition-colors focus-within:border-black/[0.22]">
         <input value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); }} maxLength={1500} aria-label="Объяснить Джорджику" placeholder={listening ? 'Слушаю…' : 'Что запомнить?'}

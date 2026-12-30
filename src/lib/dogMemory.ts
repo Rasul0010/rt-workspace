@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { askDates } from './dogEn';
 import { findClient, findDate } from './dogBrain';
 import { column } from './dogText';
 import { keepUndo } from './dogUndo';
@@ -59,10 +60,10 @@ export async function remember(wish: MemoryWish, owner: string, codes: string[],
     const list = await loadMemory(owner);
     return list.length ? column(`Помню: ${list.length}`, list.map(m => [m.client || 'Общее', m.remind_on ? `напомню ${dm(m.remind_on)}` : '', titled(m.text).title]), 20) : 'Пока ничего не запоминал. Скажите: запомни, что…';
   }
-  const text = wish.text.slice(0, 600), day = findDate(text.toLowerCase(), now), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const text = wish.text.slice(0, 600), dated = askDates(text), day = findDate(dated.toLowerCase(), now), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   // A day to remind, not any day in the words: «платит по пятницам» and «25 декабря оплатил» are only facts.
   const soon = new Date(now.getTime() + 300 * 86400000).toISOString().slice(0, 10);
-  const on = day && day >= today && day < soon && TO_REMIND.test(text) ? day : null, who = findClient(text.toLowerCase(), codes)?.code ?? client;
+  const on = day && day >= today && day < soon && TO_REMIND.test(dated) ? day : null, who = findClient(text.toLowerCase(), codes)?.code ?? client;
   const { data, error } = await supabase.from('dog_memory').insert([{ owner, text, client: who, remind_on: on }]).select('id').maybeSingle();
   if (error) throw new Error(NOT_ON);
   if (data) keepUndo({ what: 'запись в памяти', light: true, steps: [], forget: data.id as number });
