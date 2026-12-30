@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageCircle, X } from 'lucide-react';
 import type { Supplier } from '../lib/suppliers';
@@ -43,16 +43,30 @@ async function copyPicture(): Promise<boolean> {
   return navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]).then(() => true, () => false);
 }
 
+// What is said after the press. Kept apart from the button: a requested order goes to another place on the page, and its button with it.
+type Note = { is: 'paste' } | { is: 'stuck'; text: string; copied: boolean; onCopy: () => void };
+let note: Note | null = null, hide: ReturnType<typeof setTimeout> | undefined;
+const heard = new Set<() => void>();
+function tell(n: Note | null) { note = n; clearTimeout(hide); if (n?.is === 'paste') hide = setTimeout(() => tell(null), 20_000); heard.forEach(f => f()); }
+/** Once on every page with the button. */
+export function AskNotes() {
+  const now = useSyncExternalStore(f => { heard.add(f); return () => { heard.delete(f); }; }, () => note);
+  useEffect(() => () => tell(null), []);
+  if (!now) return null;
+  if (now.is === 'paste') return createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'В чате подержите палец на поле сообщения и нажмите «Вставить».' : 'В чате WhatsApp нажмите Cmd + V, и она добавится к сообщению.'}</p></div>, document.body);
+  return createPortal(
+    <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
+      <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => tell(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
+      <button type="button" onClick={() => void navigator.clipboard.writeText(now.text).then(() => { tell({ ...now, copied: true }); now.onCopy(); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{now.copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
+    </div>, document.body);
+}
+
 /** Shows how much will be asked for, the user may change it. Then opens WhatsApp of the supplier with the message ready; the user sends it there himself. Which WhatsApp, it asks only the first time. */
 export default function AskPayment({ supplier, sum, order, asked = false, onAsked, small = false }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; onAsked?: (sum: number) => void; /** the round icon alone */ small?: boolean }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [how, setHow] = useState(waHow);
-  const [stuck, setStuck] = useState<string | null>(null); // the number: WhatsApp has not opened
-  const [copied, setCopied] = useState(false);
-  const [paste, setPaste] = useState(false); // the picture waits on the clipboard
   useEffect(loadPicture, []);
-  useEffect(() => { if (!paste) return; const t = setTimeout(() => setPaste(false), 20_000); return () => clearTimeout(t); }, [paste]);
   const go = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -64,21 +78,15 @@ export default function AskPayment({ supplier, sum, order, asked = false, onAske
   const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i);
   const asking = readSum(typed), changed = Math.abs(asking - sum) > 0.004;
   const text = paymentText(asking, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
-  const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium transition active:scale-[0.96] ' + (small ? '' : 'sm:w-auto sm:px-3.5 ') + (asked ? 'bg-black/[0.05] text-zinc-500 hover:bg-black/[0.08]' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100');
-  const inside = <><MessageCircle size={17} />{!small && <span className="hidden sm:inline">WhatsApp</span>}</>;
-  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; setOpen(false); setStuck(null); setCopied(false); setPaste(false); 
+  const look = 'flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[14px] font-medium transition active:scale-[0.96] ' + (small ? 'w-9 ' : 'px-3.5 ') + (asked ? 'bg-black/[0.05] text-zinc-600 hover:bg-black/[0.08]' : small ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-accent-600 text-white hover:bg-accent-700');
+  const inside = <><MessageCircle size={17} />{!small && <span>{asked ? 'Ещё раз' : 'Запросить'}</span>}</>;
+  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; setOpen(false); tell(null);
     // Both in the press itself: Safari opens a program only then, never after a wait.
-    void copyPicture().then(setPaste);
-    openWa(n, text, h, () => { setPaste(false); setStuck(n); });
+    void copyPicture().then(ok => { if (ok && note?.is !== 'stuck') tell({ is: 'paste' }); });
+    openWa(n, text, h, () => tell({ is: 'stuck', text, copied: false, onCopy: () => onAsked?.(asking) }));
     if (!how) keepWaHow(h);
     if (!inClaude()) onAsked?.(asking); // there nothing can open; copied by hand counts below
   };
-  const tip = paste && createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'В чате подержите палец на поле сообщения и нажмите «Вставить».' : 'В чате WhatsApp нажмите Cmd + V, и она добавится к сообщению.'}</p></div>, document.body);
-  const help = stuck !== null && createPortal(
-    <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
-      <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => setStuck(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
-      <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); onAsked?.(asking); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
-    </div>, document.body);
   const line = 'block w-full rounded-[14px] px-4 py-2.5 text-left transition ' + (asking ? 'bg-black/[0.04] hover:bg-black/[0.07] active:bg-black/[0.1]' : 'pointer-events-none bg-black/[0.03] opacity-40');
   const main = 'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98] ' + (asking ? '' : 'pointer-events-none opacity-40');
   const two = (a: string, b: string) => <><span className="block break-words text-[16px] font-medium text-zinc-900">{a}</span>{b && <span className="block text-[13px] tabular-nums text-zinc-500">{b}</span>}</>;
@@ -104,5 +112,5 @@ export default function AskPayment({ supplier, sum, order, asked = false, onAske
         </div>
       </div>
     </div>, document.body);
-  return <><button type="button" aria-haspopup="dialog" onClick={() => { setTyped(amount(sum)); setOpen(true); }} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</button>{sheet}{help}{tip}</>;
+  return <><button type="button" aria-haspopup="dialog" onClick={() => { setTyped(amount(sum)); setOpen(true); }} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</button>{sheet}</>;
 }

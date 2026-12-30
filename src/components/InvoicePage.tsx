@@ -12,7 +12,7 @@ import * as XLSX from 'xlsx-js-style';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import SupplierInput from './SupplierInput';
-import AskPayment from './AskPayment';
+import AskPayment, { AskNotes } from './AskPayment';
 import { useOrderDues } from '../lib/useOrderDues';
 import { askedDay } from '../lib/paymentRequests';
 import { downloadBlob } from '../lib/download';
@@ -2804,6 +2804,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
               </div>
               <div className="rounded-xl border border-gray-200 divide-y divide-gray-200 [&>*:first-child]:rounded-t-xl [&>*:last-child]:rounded-b-xl">
                 {/* Every other supplier lightly grey, so the lines are easy to tell apart */}
+                <AskNotes />
                 {Object.entries(supplierData).map(([name, data], si) => { const due = dueOf(name), asked = due?.asked; return (
                   <div key={name} className={`flex flex-wrap items-center gap-3 px-3 py-2.5 md:grid ${SUP_COLS} ${si % 2 ? 'bg-gray-100' : 'bg-white'}`}>
                     <button type="button" onClick={() => toggleSupplierPaid(name)} disabled={locked}
