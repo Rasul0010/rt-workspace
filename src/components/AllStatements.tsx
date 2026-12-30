@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ChevronRight, X } from 'lucide-react';
 import { GROUP_TITLE } from '../lib/sheet';
 import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
@@ -8,6 +9,7 @@ import AskPayment, { AskNotes } from './AskPayment';
 import SupplierFace, { colorsFor } from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
 import { useAsked } from '../lib/useOrderDues';
+import { paySupplier, undoPaid, type PaidUndo } from '../lib/paySupplier';
 import { loadAccounts, money, showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import { SUPPLIER_CURRENCY } from '../lib/supplierSums';
 import { Statement, howName, type OpenOrder } from './SupplierStatement';
@@ -32,13 +34,24 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   useEffect(() => { const el = box.current; if (!el) return; const f = () => setWide(el.clientWidth >= 820); f(); const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect(); }, []);
   const [open, setOpen] = useState('');
   const [whole, setWhole] = useState(false); // all the orders without a price are shown
+  const [again, setAgain] = useState(0); // read the orders once more
+  const [paying, setPaying] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null); // «Оплатил» is pressed
+  const [done, setDone] = useState<{ text: string; undo: PaidUndo | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState('');
   const requests = useAsked(owner, view === 'pay'); // who was already sent how to receive the money
   useEffect(() => {
     if (!suppliers) return;
     let on = true;
     loadAccounts(owner, suppliers).then(l => { if (on) { setList(l); setError(''); } }, e => { if (on) setError((e as Error).message); });
     return () => { on = false; };
-  }, [owner, suppliers]);
+  }, [owner, suppliers, again]);
+  useEffect(() => {
+    if (!paying) return;
+    const off = (e: KeyboardEvent) => { if (e.key === 'Escape') setPaying(null); };
+    window.addEventListener('keydown', off);
+    return () => window.removeEventListener('keydown', off);
+  }, [paying]);
   const mine = list ?? [], cur = SUPPLIER_CURRENCY, sum = (f: (a: SupplierAccount) => number) => mine.reduce((s, a) => s + f(a), 0);
   const owed = mine.filter(a => a.left > 0.004), left = sum(a => a.left);
   const payments = useMemo(() => (list ?? []).flatMap(a => a.orders.flatMap(o => o.payments.map((p, i) => ({ ...p, id: `${a.key}|${o.id}|${i}`, supplier: a.company, order: o })))).sort((a, b) => b.on.localeCompare(a.on) || b.order.date.localeCompare(a.order.date)), [list]);
@@ -53,7 +66,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   const mark = (a: SupplierAccount, o: StatementOrder, on: boolean, sum = o.left) => requests.mark(o.id, a.key, on, sum);
   /** One order: which one, how much, what to do. */
   const row = (o: StatementOrder, under: ReactNode, right: ReactNode) => { const number = `Заказ ${o.number || 'без номера'}`; return (
-    <div key={o.id} className="flex items-center gap-3 px-4 py-3 sm:gap-5 sm:px-5">
+    <div key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 sm:flex-nowrap sm:gap-x-5 sm:px-5">
       <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="group min-w-0 flex-1 text-left">
         <span className="block break-words text-[15px] font-medium text-zinc-900 group-enabled:group-hover:text-accent-700">{o.client || number}</span>
         <span className="block break-words text-[13px] text-zinc-500">{[o.client && number, showDay(o.date)].filter(Boolean).join(' · ')}</span>
@@ -65,12 +78,13 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   /** Why the payment is not requested yet: the client has not paid us. */
   const CLIENT = { yes: ['Клиент оплатил', 'bg-accent-50 text-accent-700', 'bg-accent-600'], part: ['Клиент оплатил частично', 'bg-amber-50 text-amber-800', 'bg-amber-400'], no: ['Клиент не оплатил', 'bg-rose-50 text-rose-700', 'bg-rose-500'] } as const;
   const client = (o: StatementOrder) => { const [text, look, dot] = CLIENT[o.clientPaid]; return <span className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium leading-none ${look}`}><span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />{text}</span>; };
+  const nameOf = (a: SupplierAccount) => a.nick.trim() || a.company;
   const due = (a: SupplierAccount, o: StatementOrder) => {
     const m = wasAsked(a, o), more = [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · ');
-    return row(o, <>{more && <span className="block text-[13px] text-zinc-500">{more}</span>}{client(o)}</>, <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-5">
-      <div className="text-right"><p className="text-[17px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(o.left)}</p>{m && <p className="text-[13px] tabular-nums text-accent-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `: ${money(m.sum)}`}</p>}</div>
-      <div className="flex items-center justify-end gap-1 sm:w-[190px]">{m && <button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Убрать</button>}<AskPayment supplier={suppliers?.find(s => isCalled(s, a.company))} sum={o.left} order={o.client || o.number} asked={!!m} onAsked={sum => mark(a, o, true, sum)} /></div>
-    </div>);
+    return row(o, <>{more && <span className="block text-[13px] text-zinc-500">{more}</span>}{client(o)}</>, <>
+      <div className="shrink-0 self-start text-right sm:self-auto"><p className="text-[17px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(o.left)}</p>{m && <p className="text-[13px] tabular-nums text-accent-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `: ${money(m.sum)}`}</p>}</div>
+      <div className="flex w-full items-center justify-end gap-1.5 sm:w-[285px] sm:shrink-0">{m && <button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Убрать</button>}<AskPayment supplier={suppliers?.find(s => isCalled(s, a.company))} sum={o.left} order={o.client || o.number} asked={!!m} quiet={o.clientPaid !== 'yes'} onAsked={sum => mark(a, o, true, sum)} /><button type="button" aria-haspopup="dialog" onClick={() => { setWrong(''); setPaying({ a, o }); }} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.96] ${m ? 'bg-accent-600 text-white hover:bg-accent-700' : 'bg-accent-50 text-accent-700 hover:bg-accent-100'}`}>Оплатил</button></div>
+    </>);
   };
   type Part = { a: SupplierAccount; orders: StatementOrder[] };
   /** Suppliers one under another, each with his orders beside the name. */
@@ -93,7 +107,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   );
   const waitingOf = (a: SupplierAccount) => a.orders.filter(o => o.left > 0.004).sort((x, y) => x.date.localeCompare(y.date));
   const pay = () => {
-    const parts = (yes: boolean): Part[] => owed.map(a => ({ a, orders: waitingOf(a).filter(o => !!wasAsked(a, o) === yes) })).filter(p => p.orders.length);
+    const parts = (fits: (o: StatementOrder, asked: boolean) => boolean): Part[] => owed.map(a => ({ a, orders: waitingOf(a).filter(o => fits(o, !!wasAsked(a, o))) })).filter(p => p.orders.length);
     const sent = owed.reduce((s, a) => s + waitingOf(a).reduce((n, o) => n + Math.min(wasAsked(a, o)?.sum ?? 0, o.left), 0), 0);
     // Nothing is known about these sums yet, so they must not look as paid.
     const blind = mine.flatMap(a => a.orders.filter(o => o.unknown > 0 && !(o.left > 0.004)).map(o => ({ a, o }))).sort((x, y) => y.o.date.localeCompare(x.o.date)), seen = whole || blind.length <= FEW + 1 ? blind : blind.slice(0, FEW);
@@ -108,8 +122,9 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
           </div>
           {owed.length > 0 && <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${sent / left * 100}%` }} /></div>}
         </div>
-        {group('Надо запросить', parts(false), due)}
-        {group('Уже запрошено', parts(true), due)}
+        {group('Клиент оплатил, можно запрашивать', parts((o, asked) => !asked && o.clientPaid === 'yes'), due)}
+        {group('Уже запрошено', parts((_, asked) => asked), due)}
+        {group('Ждём оплату клиента', parts((o, asked) => !asked && o.clientPaid !== 'yes'), due)}
         {group('Сумма неизвестна', unknown, (_, o) => row(o, null, <span className="shrink-0 text-right text-[14px] text-zinc-500">Нет цены закупки</span>), seen.length < blind.length && <button type="button" onClick={() => setWhole(true)} className={`min-h-[48px] w-full px-4 text-left text-[15px] text-accent-600 sm:px-5 ${PRESS}`}>Показать ещё {orders(blind.length - FEW)}</button>)}
       </div>
     );
@@ -159,5 +174,33 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
       </div>
     );
   };
-  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <AskNotes />}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
+  async function run(f: () => Promise<void>) {
+    setBusy(true); setWrong('');
+    try { await f(); setList(await loadAccounts(owner, suppliers ?? [])); } catch (e) { setWrong((e as Error).message); setAgain(n => n + 1); } finally { setBusy(false); }
+  }
+  const paid = (h: PaidHow) => paying && void run(async () => {
+    const { a, o } = paying, undo = await paySupplier(owner, o.id, a.key, suppliers ?? [], h);
+    setPaying(null); setDone({ text: `${nameOf(a)}: ${money(o.left)} ${cur}, ${howName(h)}`, undo });
+  });
+  const back = () => done?.undo && void run(async () => { await undoPaid(owner, done.undo!); setDone(null); });
+  const askHow = paying && createPortal(
+    <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-[18vh]" onClick={e => { if (e.target === e.currentTarget && !busy) setPaying(null); }}>
+      <div role="dialog" aria-modal="true" aria-label="Как оплатили" className="w-full max-w-[340px] rounded-[26px] bg-white p-5 text-center shadow-[0_24px_64px_rgb(0_0_0_/_0.28)]">
+        <p className="text-[17px] font-semibold tracking-tight text-zinc-900">Как оплатили?</p>
+        <p className="mt-0.5 break-words text-[14px] text-zinc-500">{[nameOf(paying.a), paying.o.client, paying.o.number && `Заказ ${paying.o.number}`].filter(Boolean).join(' · ')}</p>
+        <p className="mt-3 text-[30px] font-bold tabular-nums tracking-tight text-zinc-900">{money(paying.o.left)} <span className="text-[16px] font-medium text-zinc-500">{cur}</span></p>
+        {paying.o.unknown > 0 && <p className="mt-1 text-[14px] text-amber-700">Без цены закупки: {paying.o.unknown}. Тоже будет отмечено как оплаченное</p>}
+        <div className="mt-4 space-y-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy} onClick={() => paid(h.id)} className="h-12 w-full rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98] disabled:opacity-40">{h.label}</button>)}
+          <button type="button" disabled={busy} onClick={() => setPaying(null)} className="h-10 w-full text-[16px] text-accent-600 active:opacity-50">Отмена</button></div>
+        {wrong && <p role="alert" className="mt-1 text-[14px] text-red-600">{wrong}</p>}
+      </div>
+    </div>, document.body);
+  const told = done && !paying && createPortal(
+    <div role="status" className="fixed inset-x-4 bottom-24 z-[160] mx-auto max-w-[420px] rounded-[20px] bg-zinc-900 px-4 py-3 text-white shadow-[0_12px_40px_rgb(0_0_0_/_0.3)]">
+      <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><p className="text-[15px] font-medium">Оплата отмечена</p><p className="break-words text-[13px] text-white/70">{done.text}</p></div>
+        <button type="button" disabled={busy} onClick={back} className="h-9 shrink-0 rounded-full bg-white/15 px-3.5 text-[14px] font-medium disabled:opacity-40">Отменить</button>
+        <button type="button" onClick={() => setDone(null)} aria-label="Закрыть сообщение об оплате" className="-mr-1 shrink-0 p-1 text-white/60"><X size={18} /></button></div>
+      {wrong && <p role="alert" className="mt-1 text-[13px] text-red-300">{wrong}</p>}
+    </div>, document.body);
+  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <><AskNotes />{askHow}{told}</>}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
 }
