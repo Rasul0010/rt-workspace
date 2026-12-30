@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, FileSpreadsheet, FileText, X } from 'lucide-react';
+import { SUPPLIER_CURRENCY } from '../lib/supplierSums';
 import { GROUP, GROUP_TITLE } from '../lib/sheet';
 import { PAID_HOW } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
@@ -11,7 +12,6 @@ export type OpenOrder = (order: { id: string; confirmed: boolean }) => void;
 const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов');
 type Who = Pick<Supplier, 'company' | 'nick'>;
 export const howName = (h: string, archive = false) => archive ? 'Заказ в архиве' : PAID_HOW.find(x => x.id === h)?.label ?? 'Способ не указан';
-const mainCurrency = (l: StatementOrder[]) => { const by = new Map<string, number>(); for (const o of l) by.set(o.currency, (by.get(o.currency) ?? 0) + 1); return [...by].sort((a, b) => b[1] - a[1]).map(x => x[0]); };
 
 /** In the card of a supplier: how much was bought from him, and the way to the whole statement. */
 export default function SupplierStatement({ owner, supplier, onOpenOrder }: { owner: string; supplier: Supplier; onOpenOrder?: OpenOrder }) {
@@ -28,7 +28,7 @@ export default function SupplierStatement({ owner, supplier, onOpenOrder }: { ow
         {error ? <p className="px-4 py-3 text-[15px] text-red-600">{error}</p> : !list ? <p className="px-4 py-3 text-[15px] text-zinc-500">Считаю…</p> : !list.length ? <p className="px-4 py-3 text-[15px] text-zinc-500">Заказов с этим поставщиком пока нет</p> : (
           <button type="button" onClick={() => setOpen(true)} aria-label="Открыть statement" className="flex w-full items-center gap-3 px-4 py-3 text-left transition active:bg-black/[0.04]">
             <span className="min-w-0 flex-1">
-              {bought.length ? mainCurrency(bought).map(c => { const t = totalsOf(bought.filter(o => o.currency === c)); return <span key={c} className="block"><span className="block text-[20px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(t.total)} {c}</span><span className={`block text-[14px] tabular-nums ${t.left > 0 ? 'text-red-600' : 'text-zinc-500'}`}>{t.left > 0 ? `Осталось оплатить ${money(t.left)}` : 'Всё оплачено'}</span></span>; }) : <span className="block text-[16px] text-zinc-900">Подтверждённых заказов нет</span>}
+              {bought.length ? [SUPPLIER_CURRENCY].map(c => { const t = totalsOf(bought); return <span key={c} className="block"><span className="block text-[20px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(t.total)} {c}</span><span className={`block text-[14px] tabular-nums ${t.left > 0 ? 'text-red-600' : 'text-zinc-500'}`}>{t.left > 0 ? `Осталось оплатить ${money(t.left)}` : 'Всё оплачено'}</span></span>; }) : <span className="block text-[16px] text-zinc-900">Подтверждённых заказов нет</span>}
               <span className="block text-[14px] text-zinc-500">{[bought.length && orders(bought.length), waiting && `не подтверждено: ${waiting}`].filter(Boolean).join(' · ')}</span>
             </span>
             <ChevronRight size={18} className="shrink-0 text-zinc-300" />
@@ -41,8 +41,7 @@ export default function SupplierStatement({ owner, supplier, onOpenOrder }: { ow
 }
 
 export function Statement({ supplier, list, onClose, onOpenOrder }: { supplier: Who; list: StatementOrder[]; onClose: () => void; onOpenOrder?: OpenOrder }) {
-  const currencies = useMemo(() => mainCurrency([...list.filter(o => o.confirmed), ...list]), [list]);
-  const [currency, setCurrency] = useState(currencies[0]);
+  const currency = SUPPLIER_CURRENCY;
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [tab, setTab] = useState<'orders' | 'goods'>('orders');
@@ -51,7 +50,7 @@ export function Statement({ supplier, list, onClose, onOpenOrder }: { supplier: 
   const [error, setError] = useState('');
   // Escape closes the statement, not the card under it.
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } }; window.addEventListener('keydown', f, true); return () => window.removeEventListener('keydown', f, true); }, [onClose]);
-  const inView = list.filter(o => o.currency === currency && (!from || o.date >= from) && (!to || o.date <= to));
+  const inView = list.filter(o => (!from || o.date >= from) && (!to || o.date <= to));
   const bought = inView.filter(o => o.confirmed), waiting = inView.filter(o => !o.confirmed), t = totalsOf(bought), goods = tab === 'goods' ? goodsOf(bought) : [];
   const period = from || to ? `${from ? showDay(from) : 'Start'} — ${to ? showDay(to) : 'today'}` : 'All time';
   async function save(kind: 'pdf' | 'excel', one?: StatementOrder) {
@@ -99,7 +98,6 @@ export function Statement({ supplier, list, onClose, onOpenOrder }: { supplier: 
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex w-full gap-3 sm:w-auto">{date('С', from, setFrom)}{date('По', to, setTo)}</div>
           {(from || to) && <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="text-[14px] font-medium text-accent-600 active:opacity-50">За всё время</button>}
-          {currencies.length > 1 && <div role="group" aria-label="Валюта" className="flex gap-1">{currencies.map(c => <button key={c} type="button" aria-pressed={c === currency} onClick={() => { setCurrency(c); setShown(''); }} className={`h-9 rounded-full px-3.5 text-[14px] font-medium transition ${c === currency ? 'bg-accent-600 text-white' : 'bg-white text-zinc-900'}`}>{c}</button>)}</div>}
           <div className="flex gap-2 sm:ml-auto [&>button]:bg-white">{files()}</div>
         </div>
         {error && <p className="mt-3 text-[14px] text-red-600">{error}</p>}
