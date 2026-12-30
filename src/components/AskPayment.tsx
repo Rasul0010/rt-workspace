@@ -31,11 +31,10 @@ function loadPicture() {
   asked = true;
   fetch(`${import.meta.env.BASE_URL}payment-whatsapp-only.png`).then(async r => { if (!r.ok) throw new Error(String(r.status)); picture = await r.blob(); }).catch(() => { asked = false; });
 }
-/** true = it is on the clipboard. Never holds WhatsApp back for long. */
+/** true = it is on the clipboard. Nobody waits for it. */
 async function copyPicture(): Promise<boolean> {
   if (!picture || typeof ClipboardItem === 'undefined') return false;
-  const put = navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]).then(() => true, () => false);
-  return Promise.race([put, new Promise<boolean>(r => setTimeout(() => r(false), 700))]);
+  return navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]).then(() => true, () => false);
 }
 
 /** Opens WhatsApp of the supplier with the message ready; the user sends it there himself. With several sellers it first asks which one; which WhatsApp, only the first time. */
@@ -59,7 +58,12 @@ export default function AskPayment({ supplier, sum, order }: { supplier?: Suppli
   const text = paymentText(sum, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
   const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full bg-emerald-50 text-[14px] font-medium text-emerald-700 transition hover:bg-emerald-100 active:scale-[0.96] sm:w-auto sm:px-3.5';
   const inside = <><MessageCircle size={17} /><span className="hidden sm:inline">WhatsApp</span></>;
-  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); setOpen(false); setStuck(null); setCopied(false); setPaste(false); if (!how) keepWaHow(h); void copyPicture().then(ok => { setPaste(ok); openWa(n, text, h, () => { setPaste(false); setStuck(n); }); }); };
+  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); setOpen(false); setStuck(null); setCopied(false); setPaste(false); 
+    // Both in the press itself: Safari opens a program only then, never after a wait.
+    void copyPicture().then(setPaste);
+    openWa(n, text, h, () => { setPaste(false); setStuck(n); });
+    if (!how) keepWaHow(h);
+  };
   const tip = paste && createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'В чате подержите палец на поле сообщения и нажмите «Вставить».' : 'В чате WhatsApp нажмите Cmd + V, и она добавится к сообщению.'}</p></div>, document.body);
   const help = stuck !== null && createPortal(
     <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
