@@ -6,6 +6,7 @@ import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
 import { type Supplier } from '../lib/suppliers';
 import SameNames from './SameNames';
+import NoPrices from './NoPrices';
 import AskPayment, { AskNotes } from './AskPayment';
 import SupplierFace, { colorsFor } from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
@@ -148,7 +149,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         </div>
         <div className="min-w-0">
           <div role="group" aria-label="Показать" className="flex rounded-[12px] bg-black/[0.06] p-[3px]">{part('all', 'По поставщикам')}{part('paid', 'История оплат')}</div>
-          {tab === 'all' ? <><SameNames owner={owner} list={mine} suppliers={suppliers ?? []} onChanged={onSupplier} /><div className={`mt-4 divide-y divide-black/[0.07] ${CARD}`}>{[...mine].sort((a, b) => b.total - a.total || a.company.localeCompare(b.company, 'ru')).map(a => (
+          {tab === 'all' ? <><SameNames owner={owner} list={mine} suppliers={suppliers ?? []} onChanged={onSupplier} /><NoPrices owner={owner} list={mine} onSaved={() => setAgain(n => n + 1)} onOpenOrder={onOpenOrder} /><div className={`mt-4 divide-y divide-black/[0.07] ${CARD}`}>{[...mine].sort((a, b) => b.total - a.total || a.company.localeCompare(b.company, 'ru')).map(a => (
             <button key={a.key} type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 px-4 py-3 text-left ${PRESS}`}>
               <SupplierFace name={a.company} color={color(a)} />
               <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{a.company}</span><span className="block text-[13px] text-zinc-500">{orders(a.orders.length)}</span></span>
