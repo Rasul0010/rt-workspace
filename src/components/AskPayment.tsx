@@ -6,8 +6,6 @@ import { WA_CHANGED, WA_HOW, inClaude, keepWaHow, onPhone, openWa, waHow, waNumb
 
 // The person who gives the money out. The supplier writes to him and comes for the payment.
 const PAYER = '+971 50 874 5744', DAYS = 'Wednesday and Saturday';
-/** WhatsApp shows the picture of this page (public/pay.html) by itself, in the same message. */
-const PICTURE_PAGE = 'https://rasul0010.github.io/rt-workspace/pay.html';
 const amount = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
 
 /** What the supplier has to do to receive the money for one order. */
@@ -24,11 +22,9 @@ ${PAYER}
 *Important:*
 
 * WhatsApp messages only. No calls.
-* Payments are available only on ${DAYS}.
+* Payments are available only on ${DAYS}.`;
 
-${PICTURE_PAGE}`;
-
-// The picture is also put on the clipboard: when WhatsApp does not show it by itself, it can be pasted in the chat.
+// The same picture goes with every message. A link to WhatsApp can carry text only, so the picture is put on the clipboard and pasted in the chat.
 let picture: Blob | null = null, asked = false;
 function loadPicture() {
   if (picture || asked) return;
@@ -68,7 +64,7 @@ export default function AskPayment({ supplier, sum, order }: { supplier?: Suppli
     openWa(n, text, h, () => { setPaste(false); setStuck(n); });
     if (!how) keepWaHow(h);
   };
-  const tip = paste && createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'Если она не появилась в чате сама, подержите палец на поле сообщения и нажмите «Вставить».' : 'Если она не появилась в чате сама, нажмите там Cmd + V.'}</p></div>, document.body);
+  const tip = paste && createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'В чате подержите палец на поле сообщения и нажмите «Вставить».' : 'В чате WhatsApp нажмите Cmd + V, и она добавится к сообщению.'}</p></div>, document.body);
   const help = stuck !== null && createPortal(
     <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => setStuck(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
