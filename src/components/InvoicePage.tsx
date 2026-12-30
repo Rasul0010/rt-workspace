@@ -2831,10 +2831,10 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                     <div className={`${due ? 'order-first basis-full md:basis-auto' : ''} md:order-2 flex min-w-0 items-center gap-2`}>
                       <div className="min-w-0 flex-1">
                         <span className="block font-medium text-sm text-gray-800 truncate">{name}</span>
-                        {asked && <span className="flex flex-wrap items-center gap-x-1 text-xs text-emerald-700"><Check size={12} strokeWidth={3} className="shrink-0" /><span className="whitespace-nowrap">Запрошено {askedDay(asked.at)}</span>
+                        {asked && <span className="flex flex-wrap items-center gap-x-1 text-xs text-emerald-700"><Check size={12} strokeWidth={3} className="shrink-0" /><span className="whitespace-nowrap">Запрошено {askedDay(asked.at)}{Math.abs(asked.sum - due.left) > 0.004 && `: ${asked.sum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</span>
                           {!locked && <button type="button" onClick={() => due.mark(false)} aria-label={`Убрать отметку «Запрошено» у ${name}`} className="px-1 py-0.5 text-gray-400 hover:text-gray-700">Убрать</button>}</span>}
                       </div>
-                      {due && !locked && <AskPayment small supplier={due.supplier} sum={due.left} order={due.code} asked={!!asked} onAsked={() => due.mark(true)} />}
+                      {due && !locked && <AskPayment small supplier={due.supplier} sum={due.left} order={due.code} asked={!!asked} onAsked={sum => due.mark(true, sum)} />}
                     </div>
                     <div className="md:order-4 flex items-center gap-1">
                       <div className="flex p-0.5 rounded-lg bg-gray-100 flex-shrink-0">

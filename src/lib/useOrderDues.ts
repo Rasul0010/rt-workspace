@@ -33,6 +33,6 @@ export function useOrderDues(owner: string, order: Proforma | null, items: Profo
     if (!on || !saved || !order?.confirmed) return null;
     const key = supplierKey(name, saved), left = accountsOf([order as BoughtOrder], items, saved).find(a => a.key === key)?.left ?? 0;
     if (!(left > 0.004)) return null;
-    return { left, code: (order.client_code ?? '').trim() || order.number, supplier: saved.find(s => isCalled(s, name)), asked: of(order.id, key), mark: (yes: boolean) => mark(order.id, key, yes, left) };
+    return { left, code: (order.client_code ?? '').trim() || order.number, supplier: saved.find(s => isCalled(s, name)), asked: of(order.id, key), mark: (yes: boolean, sum = left) => mark(order.id, key, yes, sum) };
   };
 }

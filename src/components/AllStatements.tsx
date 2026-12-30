@@ -60,9 +60,9 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   );
   /** The order is known to everybody by the code of the client, as TJ-181. */
   const wasAsked = (a: SupplierAccount, o: StatementOrder) => requests.of(o.id, a.key);
-  const mark = (a: SupplierAccount, o: StatementOrder, on: boolean) => requests.mark(o.id, a.key, on, o.left);
-  const ask = (a: SupplierAccount, o: StatementOrder) => { const m = wasAsked(a, o); return <div key={o.id}><div className="flex items-center pr-3 sm:pr-4"><div className="min-w-0 flex-1">{line(o, number(o), money(o.left), [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · '))}</div><AskPayment supplier={suppliers?.find(s => isCalled(s, a.company))} sum={o.left} order={o.client || o.number} asked={!!m} onAsked={() => mark(a, o, true)} /></div>
-    {m && <div className="-mt-1.5 flex items-center gap-1.5 pb-1.5 pl-4 pr-3 text-[14px] sm:pl-5 sm:pr-4"><Check size={15} strokeWidth={2.5} className="shrink-0 text-emerald-600" /><span className="min-w-0 flex-1 text-emerald-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `, тогда было ${money(m.sum)}`}</span><button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 shrink-0 px-2 text-zinc-500 active:opacity-50">Убрать</button></div>}</div>; };
+  const mark = (a: SupplierAccount, o: StatementOrder, on: boolean, sum = o.left) => requests.mark(o.id, a.key, on, sum);
+  const ask = (a: SupplierAccount, o: StatementOrder) => { const m = wasAsked(a, o); return <div key={o.id}><div className="flex items-center pr-3 sm:pr-4"><div className="min-w-0 flex-1">{line(o, number(o), money(o.left), [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · '))}</div><AskPayment supplier={suppliers?.find(s => isCalled(s, a.company))} sum={o.left} order={o.client || o.number} asked={!!m} onAsked={sum => mark(a, o, true, sum)} /></div>
+    {m && <div className="-mt-1.5 flex items-center gap-1.5 pb-1.5 pl-4 pr-3 text-[14px] sm:pl-5 sm:pr-4"><Check size={15} strokeWidth={2.5} className="shrink-0 text-emerald-600" /><span className="min-w-0 flex-1 text-emerald-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `: ${money(m.sum)}`}</span><button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 shrink-0 px-2 text-zinc-500 active:opacity-50">Убрать</button></div>}</div>; };
   const number = (o: StatementOrder) => `Заказ ${o.number || 'без номера'}`;
 
   const waitingOf = (a: SupplierAccount) => a.orders.filter(o => o.left > 0.004).sort((x, y) => x.date.localeCompare(y.date));
@@ -71,7 +71,7 @@ export default function AllStatements({ view, owner, suppliers, onOpenOrder }: {
   const pay = () => {
     // Nothing is known about these sums yet, so they must not look as paid.
     const blind = mine.flatMap(a => a.orders.filter(o => o.unknown > 0 && !(o.left > 0.004)).map(o => ({ a, o }))).sort((x, y) => y.o.date.localeCompare(x.o.date)), all = whole.includes('?') || blind.length <= FEW + 1;
-    const now = owed.find(a => a.key === sel) ?? (sel === null || wide ? owed[0] : undefined), sent = owed.reduce((s, a) => s + waitingOf(a).reduce((n, o) => n + (wasAsked(a, o) ? o.left : 0), 0), 0);
+    const now = owed.find(a => a.key === sel) ?? (sel === null || wide ? owed[0] : undefined), sent = owed.reduce((s, a) => s + waitingOf(a).reduce((n, o) => n + Math.min(wasAsked(a, o)?.sum ?? 0, o.left), 0), 0);
     const unknown = blind.length > 0 && <section><p className={GROUP_TITLE}>Сумма неизвестна: в заказе нет цены закупки</p><div className={`divide-y divide-black/[0.07] ${CARD}`}>{(all ? blind : blind.slice(0, FEW)).map(({ a, o }) => line(o, a.company, number(o)))}{!all && more('?', blind.length - FEW)}</div></section>;
     return (
       <div className={COLS} style={wide ? { gridTemplateColumns: 'minmax(0, 360px) minmax(0, 1fr)' } : undefined}>

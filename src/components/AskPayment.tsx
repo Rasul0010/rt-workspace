@@ -8,6 +8,12 @@ import { WA_CHANGED, WA_HOW, inClaude, keepWaHow, onPhone, openWa, waHow, waNumb
 const PAYER = '+971 50 874 5744', DAYS = 'Wednesday and Saturday';
 const amount = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
 
+/** What was typed: «14 350», «14,350.50» or «14350,5». 0 = not a sum. */
+export function readSum(t: string): number {
+  const s = t.replace(/[\s\u00a0]/g, '').replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  return /^\d+(\.\d*)?$|^\.\d+$/.test(s) ? Math.round(Number(s) * 100) / 100 : 0;
+}
+
 /** What the supplier has to do to receive the money for one order. */
 export const paymentText = (sum: number, order: string) => `*Instructions to Receive Payment*
 Amount: *AED ${amount(sum)}*
@@ -37,52 +43,66 @@ async function copyPicture(): Promise<boolean> {
   return navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]).then(() => true, () => false);
 }
 
-/** Opens WhatsApp of the supplier with the message ready; the user sends it there himself. With several sellers it first asks which one; which WhatsApp, only the first time. */
-export default function AskPayment({ supplier, sum, order, asked = false, onAsked, small = false }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; onAsked?: () => void; /** the round icon alone */ small?: boolean }) {
+/** Shows how much will be asked for, the user may change it. Then opens WhatsApp of the supplier with the message ready; the user sends it there himself. Which WhatsApp, it asks only the first time. */
+export default function AskPayment({ supplier, sum, order, asked = false, onAsked, small = false }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; onAsked?: (sum: number) => void; /** the round icon alone */ small?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
   const [how, setHow] = useState(waHow);
   const [stuck, setStuck] = useState<string | null>(null); // the number: WhatsApp has not opened
   const [copied, setCopied] = useState(false);
   const [paste, setPaste] = useState(false); // the picture waits on the clipboard
   useEffect(loadPicture, []);
   useEffect(() => { if (!paste) return; const t = setTimeout(() => setPaste(false), 20_000); return () => clearTimeout(t); }, [paste]);
-  const box = useRef<HTMLDivElement>(null);
+  const go = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (!open) return;
-    const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', off); document.addEventListener('keydown', off);
-    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', off); };
+    const off = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }; // the order under it stays open
+    window.addEventListener('keydown', off, true);
+    return () => window.removeEventListener('keydown', off, true);
   }, [open]);
   useEffect(() => { const f = () => setHow(waHow()); window.addEventListener(WA_CHANGED, f); return () => window.removeEventListener(WA_CHANGED, f); }, []);
   const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i);
-  const text = paymentText(sum, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
+  const asking = readSum(typed), changed = Math.abs(asking - sum) > 0.004;
+  const text = paymentText(asking, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
   const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium transition active:scale-[0.96] ' + (small ? '' : 'sm:w-auto sm:px-3.5 ') + (asked ? 'bg-black/[0.05] text-zinc-500 hover:bg-black/[0.08]' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100');
   const inside = <><MessageCircle size={17} />{!small && <span className="hidden sm:inline">WhatsApp</span>}</>;
-  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); setOpen(false); setStuck(null); setCopied(false); setPaste(false); 
+  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; setOpen(false); setStuck(null); setCopied(false); setPaste(false); 
     // Both in the press itself: Safari opens a program only then, never after a wait.
     void copyPicture().then(setPaste);
     openWa(n, text, h, () => { setPaste(false); setStuck(n); });
     if (!how) keepWaHow(h);
-    if (!inClaude()) onAsked?.(); // there nothing can open; copied by hand counts below
+    if (!inClaude()) onAsked?.(asking); // there nothing can open; copied by hand counts below
   };
   const tip = paste && createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'В чате подержите палец на поле сообщения и нажмите «Вставить».' : 'В чате WhatsApp нажмите Cmd + V, и она добавится к сообщению.'}</p></div>, document.body);
   const help = stuck !== null && createPortal(
     <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => setStuck(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
-      <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); onAsked?.(); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
+      <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(true); onAsked?.(asking); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
     </div>, document.body);
-  if (to.length < 2 && how) return <><a {...waTo(to[0]?.n ?? '', text, how)} onClick={press(to[0]?.n ?? '', how)} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</a>{help}{tip}</>;
-  return (
-    <div ref={box} className="relative">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)} title={title} aria-label={title} className={look}>{inside}</button>
-      {open && <div role="menu" aria-label={how ? 'Кому написать' : 'Через какой WhatsApp'} className="absolute right-0 top-11 z-20 w-[250px] overflow-hidden rounded-2xl bg-white py-1.5 shadow-[0_12px_40px_rgb(0_0_0_/_0.18)] ring-1 ring-black/[0.06]">
-        {!how ? <>
-          <p className="px-4 pb-1 pt-1.5 text-[13px] text-zinc-500">Через какой WhatsApp писать? Спросим один раз</p>
-          {WA_HOW.map(h => { const c = 'block w-full px-4 py-2 text-left hover:bg-black/[0.04] active:bg-black/[0.06]', name = <><span className="block text-[15px] font-medium text-zinc-900">{h.label}</span><span className="block text-[13px] text-zinc-500">{h.about}</span></>;
-            return to.length < 2 ? <a key={h.id} role="menuitem" {...waTo(to[0]?.n ?? '', text, h.id)} onClick={press(to[0]?.n ?? '', h.id)} className={c}>{name}</a> : <button key={h.id} type="button" role="menuitem" onClick={() => { keepWaHow(h.id); }} className={c}>{name}</button>; })}
-        </> : to.map(({ n, who }) => <a key={n} role="menuitem" {...waTo(n, text, how)} onClick={press(n, how)} className="block px-4 py-2 hover:bg-black/[0.04] active:bg-black/[0.06]"><span className="block break-words text-[15px] font-medium text-zinc-900">{who || `+${n}`}</span>{who && <span className="block text-[13px] tabular-nums text-zinc-500">+{n}</span>}</a>)}
-      </div>}
-      {help}{tip}
-    </div>
-  );
+  const line = 'block w-full rounded-[14px] px-4 py-2.5 text-left transition ' + (asking ? 'bg-black/[0.04] hover:bg-black/[0.07] active:bg-black/[0.1]' : 'pointer-events-none bg-black/[0.03] opacity-40');
+  const main = 'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98] ' + (asking ? '' : 'pointer-events-none opacity-40');
+  const two = (a: string, b: string) => <><span className="block break-words text-[16px] font-medium text-zinc-900">{a}</span>{b && <span className="block text-[13px] tabular-nums text-zinc-500">{b}</span>}</>;
+  const sheet = open && createPortal(
+    <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-[14vh]" onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget) setOpen(false); }}>
+      <div role="dialog" aria-modal="true" aria-label="Запросить оплату" className="w-full max-w-[340px] rounded-[26px] bg-white p-5 shadow-[0_24px_64px_rgb(0_0_0_/_0.28)]">
+        <p className="text-center text-[17px] font-semibold tracking-tight text-zinc-900">Сколько запросить</p>
+        <p className="mt-0.5 break-words text-center text-[14px] text-zinc-500">{[supplier?.nick.trim() || supplier?.company, order].filter(Boolean).join(' · ')}</p>
+        <label className="mt-4 flex h-16 items-center gap-2 rounded-[16px] bg-black/[0.05] px-4 focus-within:ring-2 focus-within:ring-accent-600">
+          <input value={typed} onChange={e => setTyped(e.target.value)} onFocus={e => e.target.select()} onBlur={() => { if (asking) setTyped(amount(asking)); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go.current?.click(); } }} autoFocus={!onPhone()} inputMode="decimal" autoComplete="off" aria-label="Сумма запроса" className="min-w-0 flex-1 bg-transparent text-[28px] font-bold tabular-nums tracking-tight text-zinc-900 !shadow-none !outline-none !ring-0" />
+          <span className="shrink-0 text-[16px] font-medium text-zinc-500">AED</span>
+        </label>
+        <div className="mt-2 flex min-h-[24px] items-center justify-between gap-3 px-1 text-[14px] text-zinc-500"><span>Осталось оплатить: {amount(sum)} AED</span>{changed && <button type="button" onClick={() => setTyped(amount(sum))} className="shrink-0 text-accent-600 active:opacity-50">Вернуть сумму</button>}</div>
+        <div className="mt-3 space-y-2">
+          {!how ? <>
+            <p className="px-1 text-[13px] text-zinc-500">Через какой WhatsApp писать? Спросим один раз</p>
+            {WA_HOW.map(h => to.length < 2 ? <a key={h.id} {...waTo(to[0]?.n ?? '', text, h.id)} onClick={press(to[0]?.n ?? '', h.id)} className={line}>{two(h.label, h.about)}</a> : <button key={h.id} type="button" onClick={() => keepWaHow(h.id)} className={line}>{two(h.label, h.about)}</button>)}
+          </> : to.length < 2 ? <a ref={go} {...waTo(to[0]?.n ?? '', text, how)} onClick={press(to[0]?.n ?? '', how)} className={main}>Открыть WhatsApp</a> : <>
+            <p className="px-1 text-[13px] text-zinc-500">Кому написать</p>
+            {to.map(({ n, who }) => <a key={n} {...waTo(n, text, how)} onClick={press(n, how)} className={line}>{two(who || `+${n}`, who && `+${n}`)}</a>)}
+          </>}
+          <button type="button" onClick={() => setOpen(false)} className="h-10 w-full text-[16px] text-accent-600 active:opacity-50">Отмена</button>
+        </div>
+      </div>
+    </div>, document.body);
+  return <><button type="button" aria-haspopup="dialog" onClick={() => { setTyped(amount(sum)); setOpen(true); }} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</button>{sheet}{help}{tip}</>;
 }
