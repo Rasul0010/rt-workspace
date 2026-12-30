@@ -13,7 +13,7 @@ import html2canvas from 'html2canvas';
 import SupplierInput from './SupplierInput';
 import { downloadBlob } from '../lib/download';
 import { setOrderGroup } from '../lib/orderGroup';
-import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, supplierPaidHow, PAID_HOW, type PaidHow, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
+import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, supplierPaidHow, offerKey, PAID_HOW, type PaidHow, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
 import { supabase, type Proforma, type ProformaItem, type Client } from '../lib/supabase';
 import { takeOpenProforma, takeOpenArchive } from '../lib/openProforma';
 import { openOrderChat, setOpenOrder } from '../lib/openOrder';
@@ -1031,6 +1031,28 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       purchase_price: 0, supplier: '', supplier_payment: 0, purchase_tax: 0, purchase_tax_enabled: false, supplier_paid: false,
       supplier_discount_percent: 0, supplier_discount_fixed: 0, supplier_discount_mode: 'percent', created_at: new Date().toISOString(),
     } as ProformaItem]);
+  }
+  /** Another supplier for a line. The payment, discount and VAT belong to a supplier, not to the line: they come from his other lines here, else he is not paid yet. */
+  function changeSupplier(idx: number, name: string, price?: number) {
+    const n = name.trim();
+    setItems(prev => prev.map((x, j) => {
+      if (j !== idx) return x;
+      const same = (i?: ProformaItem) => (i && n && (i.supplier ?? '').trim() === n ? i : undefined);
+      const of = same(prev.find((i, k) => k !== idx && same(i))) ?? same(editOrig?.items.find(i => i.id === x.id));
+      return { ...x, supplier: name, ...(price !== undefined ? { purchase_price: price } : {}), ...(of
+        ? { supplier_paid: of.supplier_paid, purchase_tax_enabled: of.purchase_tax_enabled, supplier_discount_mode: of.supplier_discount_mode, supplier_discount_percent: of.supplier_discount_percent, supplier_discount_fixed: of.supplier_discount_fixed }
+        : { supplier_paid: false, supplier_discount_percent: 0, supplier_discount_fixed: 0 }) };
+    }));
+  }
+  /** Takes a price saved in the smeta for this line; the present supplier takes its place among the saved ones. */
+  function takeOffer(idx: number, oi: number) {
+    const item = items[idx];
+    if (!selected || locked || !item) return;
+    const l = parseExpenseLabels(selected.extra_delivery_label), key = offerKey(item.article, idx), list = [...(l.offers?.[key] ?? [])], chosen = list[oi];
+    if (!chosen) return;
+    list[oi] = { supplier: item.supplier ?? '', price: item.purchase_price ?? 0 };
+    setSelected({ ...selected, extra_delivery_label: serializeExpenseLabels({ ...l, offers: { ...l.offers, [key]: list.filter(o => o.supplier.trim() || o.price > 0) } }) });
+    changeSupplier(idx, chosen.supplier, chosen.price);
   }
   // Columns of a line written by «Сохранить»
   function itemRow(i: ProformaItem, idx: number) {
@@ -2950,7 +2972,14 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                                 {canShowCost && <>
                                   <td className={`py-1.5 px-3 text-right text-sm tabular-nums text-red-600 ${redBg} border-l border-red-100`}><MoneyCell value={item.purchase_price ?? 0} onChange={v => set({ purchase_price: v })} /></td>
                                   <td className={`py-1.5 px-3 text-right text-sm tabular-nums text-red-600 ${redBg}`}>{fmt(costTotal)}</td>
-                                  <td className={`py-1.5 px-3 text-left border-l border-red-100 ${redBg}`}><input value={item.supplier ?? ''} onChange={e => set({ supplier: e.target.value })} placeholder="—" className={CELL_IN} /></td>
+                                  <td className={`py-1.5 px-3 text-left border-l border-red-100 ${redBg}`}>
+                                    <SupplierInput owner={owner} value={item.supplier ?? ''} onChange={v => changeSupplier(idx, v)} className={`${CELL_IN} min-h-[24px] cursor-pointer`} />
+                                    {(parseExpenseLabels(selected?.extra_delivery_label ?? null).offers?.[offerKey(item.article, idx)] ?? []).map((o, oi) => (
+                                      <button key={oi} type="button" onClick={() => takeOffer(idx, oi)} title="Взять у этого поставщика по этой цене" className="mt-1 flex min-h-[24px] w-full items-center justify-between gap-2 text-left text-xs text-accent-600 active:opacity-50">
+                                        <span className="truncate">{o.supplier || '—'}</span><span className="tabular-nums">{fmt(o.price)}</span>
+                                      </button>
+                                    ))}
+                                  </td>
                                   {!hideProfit && (
                                     <td className={`py-1.5 px-3 text-right text-sm tabular-nums font-bold border-l border-emerald-100 ${itemProfit >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>{fmt(itemProfit)}</td>
                                   )}
