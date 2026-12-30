@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { Truck, Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
+import { Store, Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
 import { getAccountantPassword, getDeliveryPassword } from './LoginPage';
 import { supabase } from '../lib/supabase';
 import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib/openProforma';
@@ -50,7 +50,7 @@ function buildTabs(role: StaffRole): { id: Tab; label: string; icon: (size: numb
     { id: 'requests',   label: 'Запросы',     icon: (s) => <ClipboardList size={s} /> },
     { id: 'orders',     label: 'Заказы',      icon: (s) => <ScrollText size={s} /> },
     { id: 'clients',    label: 'Клиенты',     icon: (s) => <UsersRound size={s} /> },
-    { id: 'suppliers',  label: 'Поставщики',  icon: (s) => <Truck size={s} /> },
+    { id: 'suppliers',  label: 'Поставщики',  icon: (s) => <Store size={s} /> },
     { id: 'products',   label: 'Товары',      icon: (s) => <Boxes size={s} /> },
     { id: 'delivery',   label: 'Бухгалтерия', icon: (s) => <PieChart size={s} /> },
   ];
