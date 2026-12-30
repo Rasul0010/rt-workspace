@@ -471,7 +471,7 @@ export default function DeliveryPage({ owner, onOpenProforma }: { owner: string;
 
         {/* Month scroll picker */}
         <div ref={scrollRef} className={`-mx-1 flex gap-2 overflow-x-auto scrollbar-hide px-1 py-1 ${view === 'stats' ? 'hidden' : ''}`}>
-          {yearMonths.length === 0 && <span className="text-xs text-zinc-400 py-2">За {year} год оплаченных счетов в {cur} нет</span>}
+          {yearMonths.length === 0 && <span className="text-xs text-zinc-400 py-2">{`За ${year} год оплаченных счетов в ${cur} нет`}</span>}
           {yearMonths.map(key => {
             const isSelected = selectedMonth === key;
             const total = monthNetProfit(monthlyTotals[key]);

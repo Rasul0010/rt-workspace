@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell } from 'lucide-react';
+import { MessageCircle, LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell, Globe } from 'lucide-react';
 import { getCredentials, saveCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
 import type { DeviceMode } from '../App';
 import { WA_HOW, keepWaHow, onPhone, waHow } from '../lib/whatsapp';
 import AppearanceCard from './AppearanceCard';
+import LangSwitch from './LangSwitch';
 import VoiceCard from './VoiceCard';
 import { pushState, enablePush, disablePush, testPush, myDevices, type PushState } from '../lib/push';
 
@@ -157,6 +158,12 @@ export default function SettingsPage({ onLogout, onChangeDevice }: Props) {
         <div className="mx-auto w-full max-w-[640px] px-5 pb-10 pt-6">
           <h2 className="text-[26px] font-semibold leading-none tracking-[-0.025em] text-zinc-900">Настройки</h2>
           <p className="mt-1.5 text-[13px] text-zinc-500">Управление аккаунтом</p>
+
+          <div className="mt-6 flex items-center gap-3.5 rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]">
+            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[9px] bg-accent-600 text-white"><Globe size={16} /></span>
+            <p className="min-w-0 flex-1 text-[14.5px] font-medium text-zinc-900">Язык</p>
+            <LangSwitch />
+          </div>
 
           <AppearanceCard />
           <VoiceCard />

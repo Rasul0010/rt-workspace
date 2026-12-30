@@ -288,7 +288,7 @@ export default function AccountingStats({ year, cur, months, clients, products, 
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-zinc-400">за {year} год · {cur}</span>
+          <span className="text-[11px] text-zinc-400">{`за ${year} год · ${cur}`}</span>
           {needsSearch.includes(tab) && (
             <label className="ml-auto flex items-center gap-1.5 rounded-[10px] bg-black/[0.05] px-3 py-2 focus-within:bg-white focus-within:ring-4 focus-within:ring-accent-500/15">
               <Search size={13} className="text-zinc-400" />

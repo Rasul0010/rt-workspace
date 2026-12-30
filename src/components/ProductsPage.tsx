@@ -1073,7 +1073,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
                           <span className="tabular-nums font-semibold text-slate-900">{priceCell(r.unit_price, 'en-US') || '0.00'} {r.currency}</span>
                         </div>
                       ))}
-                      {sales.length > 6 && <div className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-400">и ещё {sales.length - 6}</div>}
+                      {sales.length > 6 && <div className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-400">{`и ещё ${sales.length - 6}`}</div>}
                     </div>
                   )}
                 </div>

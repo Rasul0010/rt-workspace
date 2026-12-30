@@ -30,7 +30,7 @@ const PRODUCTS = 'Товары';
 const DAY = 86400000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 export const daysBetween = (iso: string, now: Date) => Math.max(0, Math.round((midnight(now) - midnight(new Date(iso))) / DAY));
-export const plural = (n: number, one: string, few: string, many: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
+export const plural = (n: number, one: string, few: string, many: string) => /^[a-z]/i.test(one) ? `${n} ${n === 1 ? one : many}` : `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
 const daysWord = (n: number) => plural(n, 'день', 'дня', 'дней');
 /** How long ago, said in days: «сегодня», «вчера», «4 дня назад». Джорджик never names a past date. */
 export const ago = (n: number) => (n <= 0 ? 'сегодня' : n === 1 ? 'вчера' : `${daysWord(n)} назад`);

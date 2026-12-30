@@ -25,6 +25,7 @@ interface MergedChild {
 // «Оплачено поставщикам»: a hidden row (not in the table, not in totals) whose
 // merged_children are the supplier payments that were marked «Оплачено».
 const PAID_ARCHIVE_TITLE = '⟦Оплачено поставщикам⟧';
+const PAID_ROW = 'Оплачено поставщикам'; // kept in the base, the same in both languages
 const isPaidArchive = (e: { merged_title?: string | null }) => e.merged_title === PAID_ARCHIVE_TITLE;
 /** Groups whose lines are supplier payments (they get the «Оплачено» button). */
 const isSupplierGroup = (e: { merged_title?: string | null; description?: string }) =>
@@ -529,7 +530,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
       } else {
         next = [...next, {
           id: crypto.randomUUID(), created_at: new Date().toISOString(), month: parent.month,
-          description: 'Оплачено поставщикам', merged_title: PAID_ARCHIVE_TITLE, merged_children: [item],
+          description: PAID_ROW, merged_title: PAID_ARCHIVE_TITLE, merged_children: [item],
           sum_amount: 0, should_be_amount: 0, must_give_amount: 0, restore_amount: 0,
           notes: '', position: 100000, is_pinned: false, row_color: 'gray',
         }];

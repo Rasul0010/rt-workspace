@@ -96,7 +96,7 @@ export default function AppearanceCard() {
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-start gap-3">
-      <p className="w-12 flex-shrink-0 pt-1.5 text-[12.5px] text-zinc-500">{label}</p>
+      <p className="w-[72px] flex-shrink-0 pt-1.5 text-[12.5px] text-zinc-500">{label}</p>
       <div className="flex flex-1 flex-wrap items-center gap-2.5">{children}</div>
     </div>
   );

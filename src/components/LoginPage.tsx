@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import LangSwitch from './LangSwitch';
 import { Eye, EyeOff } from 'lucide-react';
 
 import { signIn, type Account } from '../lib/auth';
@@ -135,6 +136,7 @@ export default function LoginPage({ onLogin, morning }: Props) {
             {loading ? 'Входим…' : 'Войти'}
           </button>
         </form>
+        <div className="mt-6 text-center"><LangSwitch /></div>
       </div>
     </div>
   );

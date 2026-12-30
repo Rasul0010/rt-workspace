@@ -1743,7 +1743,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full"><CreditCard size={10} />Не оплачено</span>
                         )}
                         {p.delivered && <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full"><Truck size={10} />Доставлено</span>}
-                        {fromYear < year && <span className="inline-flex items-center text-[10px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full">с {fromYear} года</span>}
+                        {fromYear < year && <span className="inline-flex items-center text-[10px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full">{`с ${fromYear} года`}</span>}
                       </span>
                       <ChevronRight size={15} className="hidden md:block text-slate-300 group-hover:text-slate-900 transition-colors" />
                     </button>

@@ -1,5 +1,6 @@
 import type { Place } from './dogActions';
 import { findClient, toArticle } from './dogBrain';
+import { toRu } from './lang';
 
 // «Открой раздел товары», «назад», «вниз», «найди артикул…»: driving the site by voice, at once and
 // without the AI.
@@ -7,7 +8,7 @@ import { findClient, toArticle } from './dogBrain';
 export type Move = { do: 'go'; place: Place; said: string } | { do: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom' } | { do: 'press'; name: string } | { do: 'no'; said: string } | { do: 'close' } | { do: 'rest' } | { do: 'review'; /** the rest, not urgent */ rest?: boolean } | { do: 'offers' } | { do: 'wide'; on: boolean } | { do: 'chats'; memory?: boolean } | { do: 'chat'; fresh: boolean } | { do: 'history' };
 
 /** «Бухгалтер» and «Бухгалтерия» are closed for him: he is not shown there and does not open them. */
-const CLOSED = /бухгалт/;
+const CLOSED = /бухгалт|account/;
 export const NO_ENTRY = 'В разделы «Бухгалтер» и «Бухгалтерия» у меня нет доступа. Откройте их сами.';
 const SECTIONS: [RegExp, Exclude<Place['section'], 'order'>, string][] = [
   [/настро[а-я]*/, 'settings', 'Открыл настройки.'],
@@ -90,11 +91,11 @@ export function scrollPage(to: 'down' | 'up' | 'top' | 'bottom') {
 }
 
 // Buttons that change or lose something are never pressed by a word that may be misheard.
-const RISKY = /измен|удал|очист|корзин|подтверд|отмен|сохран|оплач|оплат|достав|объедин|разъедин|отказ|выйти|выход|архив|импорт|загруз|сброс|создать|добавить|вернуть|готово/i;
+const RISKY = /измен|удал|очист|корзин|подтверд|отмен|сохран|оплач|оплат|достав|объедин|разъедин|отказ|выйти|выход|архив|импорт|загруз|сброс|создать|добавить|вернуть|готово|delet|remov|clear|trash|confirm|cancel|undo|save|paid|pay|deliver|merge|split|lost|log out|archiv|import|upload|reset|creat|\badd\b|return|done|chang|edit/i;
 export function pressButton(name: string): string {
   const want = cleanSaid(name);
   const all = [...document.querySelectorAll<HTMLElement>('button,a[href],[role=button],[role=tab]')].filter(e => outside(e) && e.offsetParent && !(e as HTMLButtonElement).disabled);
-  const label = (e: HTMLElement) => cleanSaid(e.innerText || e.getAttribute('aria-label') || e.title || '');
+  const label = (e: HTMLElement) => cleanSaid(toRu(e.innerText || e.getAttribute('aria-label') || e.title || ''));
   const hits = all.filter(e => label(e) === want), near = hits.length ? hits : want.length > 3 ? all.filter(e => label(e).startsWith(want)) : [];
   if (near.some(e => CLOSED.test(label(e)))) return NO_ENTRY;
   if (!near.length) return `Не нашёл кнопку «${name}».`;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { tr } from '../lib/lang';
 import { takeFocus } from '../lib/focus';
 import { DateButton } from './MiniCalendar';
 import { createPortal } from 'react-dom';
@@ -579,7 +580,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><FileText size={18} /></div>
               <div className="min-w-0">
-                <h3 className="text-base font-semibold text-zinc-900">Сметы {missingSmeta.number} нет</h3>
+                <h3 className="text-base font-semibold text-zinc-900">{`Сметы ${missingSmeta.number} нет`}</h3>
                 <p className="mt-1 text-[13px] text-zinc-500">
                   У запроса «{missingSmeta.title}» указан номер сметы {missingSmeta.number}, но такой сметы на сайте нет
                   (её ещё не создали, номер с опечаткой или смета удалена).
@@ -894,7 +895,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
                 <button key={r} type="button" onClick={() => setLostReason(r)}
                   className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition-colors ${lostReason === r ? 'border-zinc-800 bg-zinc-50 font-semibold text-zinc-900' : 'border-zinc-200 text-zinc-700 hover:border-zinc-300'}`}>
                   <span className={`h-3.5 w-3.5 shrink-0 rounded-full border ${lostReason === r ? 'border-[4px] border-zinc-800' : 'border-zinc-300'}`} />
-                  {r === 'other' ? 'Другое' : r}
+                  {r === 'other' ? 'Другое' : tr(r)}
                 </button>
               ))}
               {lostReason === 'other' && (
@@ -928,7 +929,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
                 {Object.entries(lostRequests.reduce<Record<string, number>>((acc, r) => { const k = r.lost!.reason || 'Без причины'; acc[k] = (acc[k] ?? 0) + 1; return acc; }, {}))
                   .sort((a, b) => b[1] - a[1])
                   .map(([reason, n]) => (
-                    <span key={reason} className="rounded-full bg-zinc-100 px-2.5 py-1 text-[12px] text-zinc-600">{reason} <span className="font-semibold tabular-nums text-zinc-900">{n}</span></span>
+                    <span key={reason} className="rounded-full bg-zinc-100 px-2.5 py-1 text-[12px] text-zinc-600">{tr(reason)} <span className="font-semibold tabular-nums text-zinc-900">{n}</span></span>
                   ))}
               </div>
             )}
@@ -943,7 +944,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
                       <span className="truncate text-[13.5px] font-semibold text-zinc-900">{r.title}</span>
                       <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{shortDate(r.lost!.at)}</span>
                     </div>
-                    <p className="truncate text-[12px] text-zinc-500">{r.lost!.reason}{r.comment ? ` · ${r.comment}` : ''}</p>
+                    <p className="truncate text-[12px] text-zinc-500">{tr(r.lost!.reason)}{r.comment ? ` · ${r.comment}` : ''}</p>
                   </div>
                   <button onClick={() => void restoreLost(r)} className="shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1 text-[12px] font-medium text-zinc-600 hover:bg-white hover:text-zinc-900">Вернуть</button>
                 </div>

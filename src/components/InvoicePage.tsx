@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { lang } from '../lib/lang';
 import { createPortal } from 'react-dom';
 import {
   Receipt, ChevronRight, X, FileSpreadsheet, FileText as FilePdf,
@@ -58,7 +59,7 @@ const SUP_COLS = 'md:grid-cols-[140px_minmax(0,1fr)_76px_142px_76px_130px_126px_
 function positionsLabel(n: number): string {
   const m10 = n % 10, m100 = n % 100;
   const w = m10 === 1 && m100 !== 11 ? 'позиция' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'позиции' : 'позиций';
-  return `${n} ${w}`;
+  return `${n} ${n !== 1 && lang === 'en' ? 'позиций' : w}`;
 }
 // Editable cell of the invoice table (edit mode): looks like plain text, no border or spinners
 const CELL_IN = 'w-full bg-transparent border-0 p-0 m-0 [font:inherit] [color:inherit] [letter-spacing:inherit] placeholder-gray-300 rounded-sm outline-none focus:outline-none focus:ring-0 focus:bg-amber-50 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
