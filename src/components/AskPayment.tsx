@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageCircle, X } from 'lucide-react';
 import type { Supplier } from '../lib/suppliers';
-import { WA_CHANGED, WA_HOW, inClaude, keepWaHow, openWa, waHow, waNumbers, waTo, type WaHow } from '../lib/whatsapp';
+import { WA_CHANGED, WA_HOW, inClaude, keepWaHow, onPhone, openWa, waHow, waNumbers, waTo, type WaHow } from '../lib/whatsapp';
 
 // The person who gives the money out. The supplier writes to him and comes for the payment.
 const PAYER = '+971 50 874 5744', DAYS = 'Wednesday and Saturday';
@@ -24,12 +24,29 @@ ${PAYER}
 * WhatsApp messages only. No calls.
 * Payments are available only on ${DAYS}.`;
 
+// The same picture goes with every message. A link can carry text only, so the picture is put on the clipboard and pasted in the chat.
+let picture: Blob | null = null, asked = false;
+function loadPicture() {
+  if (picture || asked) return;
+  asked = true;
+  fetch(`${import.meta.env.BASE_URL}payment-whatsapp-only.png`).then(async r => { if (!r.ok) throw new Error(String(r.status)); picture = await r.blob(); }).catch(() => { asked = false; });
+}
+/** true = it is on the clipboard. Never holds WhatsApp back for long. */
+async function copyPicture(): Promise<boolean> {
+  if (!picture || typeof ClipboardItem === 'undefined') return false;
+  const put = navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]).then(() => true, () => false);
+  return Promise.race([put, new Promise<boolean>(r => setTimeout(() => r(false), 700))]);
+}
+
 /** Opens WhatsApp of the supplier with the message ready; the user sends it there himself. With several sellers it first asks which one; which WhatsApp, only the first time. */
 export default function AskPayment({ supplier, sum, order }: { supplier?: Supplier; sum: number; order: string }) {
   const [open, setOpen] = useState(false);
   const [how, setHow] = useState(waHow);
   const [stuck, setStuck] = useState<string | null>(null); // the number: WhatsApp has not opened
   const [copied, setCopied] = useState(false);
+  const [paste, setPaste] = useState(false); // the picture waits on the clipboard
+  useEffect(loadPicture, []);
+  useEffect(() => { if (!paste) return; const t = setTimeout(() => setPaste(false), 20_000); return () => clearTimeout(t); }, [paste]);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -42,13 +59,14 @@ export default function AskPayment({ supplier, sum, order }: { supplier?: Suppli
   const text = paymentText(sum, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
   const look = 'flex h-9 w-9 items-center justify-center gap-1.5 rounded-full bg-emerald-50 text-[14px] font-medium text-emerald-700 transition hover:bg-emerald-100 active:scale-[0.96] sm:w-auto sm:px-3.5';
   const inside = <><MessageCircle size={17} /><span className="hidden sm:inline">WhatsApp</span></>;
-  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); setOpen(false); setStuck(null); setCopied(false); openWa(n, text, h, () => setStuck(n)); if (!how) keepWaHow(h); };
+  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); setOpen(false); setStuck(null); setCopied(false); setPaste(false); if (!how) keepWaHow(h); void copyPicture().then(ok => { setPaste(ok); openWa(n, text, h, () => { setPaste(false); setStuck(n); }); }); };
+  const tip = paste && createPortal(<div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Картинка скопирована</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{onPhone() ? 'В чате подержите палец на поле сообщения и нажмите «Вставить».' : 'В чате WhatsApp нажмите Cmd + V, и она добавится к сообщению.'}</p></div>, document.body);
   const help = stuck !== null && createPortal(
     <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => setStuck(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
       <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
     </div>, document.body);
-  if (to.length < 2 && how) return <><a {...waTo(to[0]?.n ?? '', text, how)} onClick={press(to[0]?.n ?? '', how)} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</a>{help}</>;
+  if (to.length < 2 && how) return <><a {...waTo(to[0]?.n ?? '', text, how)} onClick={press(to[0]?.n ?? '', how)} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</a>{help}{tip}</>;
   return (
     <div ref={box} className="relative">
       <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)} title={title} aria-label={title} className={look}>{inside}</button>
@@ -59,7 +77,7 @@ export default function AskPayment({ supplier, sum, order }: { supplier?: Suppli
             return to.length < 2 ? <a key={h.id} role="menuitem" {...waTo(to[0]?.n ?? '', text, h.id)} onClick={press(to[0]?.n ?? '', h.id)} className={c}>{name}</a> : <button key={h.id} type="button" role="menuitem" onClick={() => { keepWaHow(h.id); }} className={c}>{name}</button>; })}
         </> : to.map(({ n, who }) => <a key={n} role="menuitem" {...waTo(n, text, how)} onClick={press(n, how)} className="block px-4 py-2 hover:bg-black/[0.04] active:bg-black/[0.06]"><span className="block break-words text-[15px] font-medium text-zinc-900">{who || `+${n}`}</span>{who && <span className="block text-[13px] tabular-nums text-zinc-500">+{n}</span>}</a>)}
       </div>}
-      {help}
+      {help}{tip}
     </div>
   );
 }
