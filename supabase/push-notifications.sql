@@ -3,7 +3,7 @@
 --  • «Напомнить» date on a request (from 9:00 Dubai that day, once a day until moved/removed;
 --    text by column; Confirmed stops once «Оплата от клиента» is ticked)
 --  • «Бухгалтер» → «Кто даст» with a «Срок» (from 9:00 that day, once a day until «Оплатил»)
--- Safe to run more than once.
+-- Safe to run more than once. After it run supplier-reminders.sql again: it adds «Поставщики → Оплата» to the functions here.
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net with schema extensions;

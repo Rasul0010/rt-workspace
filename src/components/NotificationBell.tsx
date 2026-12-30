@@ -85,7 +85,7 @@ export default function NotificationBell({ onOpen, className = '' }: { onOpen: (
     }
   }
   function go(kind: string, target: string | null) {
-    if (!target || (kind !== 'request' && kind !== 'debt' && kind !== 'dog')) return;
+    if (!target || (kind !== 'request' && kind !== 'debt' && kind !== 'dog' && kind !== 'pay')) return;
     setOpen(false);
     onOpen(kind, target);
   }

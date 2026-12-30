@@ -178,8 +178,8 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   useEffect(() => { if (noDog) setDogCall({ n: 0, what: '' }); }, [noDog]);
   function openTarget(kind: FocusKind, target: string) {
     if (kind === 'dog') { if (noDog) navigate('requests'); setDogCall(c => ({ n: c.n + 1, what: target })); return; }
-    requestFocus(kind, target);
-    const t: Tab = kind === 'request' ? 'requests' : 'accountant';
+    if (kind !== 'pay') requestFocus(kind, target);
+    const t: Tab = kind === 'pay' ? 'suppliers' : kind === 'request' ? 'requests' : 'accountant';
     setShowSettings(false);
     if (t === tab) setRefreshKey(k => k + 1); // remount → the page reads the target
     else navigate(t);
