@@ -41,10 +41,10 @@ export default function SupplierStatement({ owner, supplier, onOpenOrder }: { ow
   );
 }
 
-export function Statement({ supplier, list, onClose, onOpenOrder }: { supplier: Who; list: StatementOrder[]; onClose: () => void; onOpenOrder?: OpenOrder }) {
+export function Statement({ supplier, list, since = '', till = '', onClose, onOpenOrder }: { supplier: Who; list: StatementOrder[]; /** the days chosen before */ since?: string; till?: string; onClose: () => void; onOpenOrder?: OpenOrder }) {
   const currency = SUPPLIER_CURRENCY;
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [from, setFrom] = useState(since);
+  const [to, setTo] = useState(till);
   const [tab, setTab] = useState<'orders' | 'goods'>('orders');
   const [shown, setShown] = useState('');
   const [busy, setBusy] = useState(false);

@@ -48,6 +48,8 @@ type Note = { is: 'paste' } | { is: 'stuck'; text: string; copied: boolean; onCo
 let note: Note | null = null, hide: ReturnType<typeof setTimeout> | undefined;
 const heard = new Set<() => void>();
 function tell(n: Note | null) { note = n; clearTimeout(hide); if (n?.is === 'paste') hide = setTimeout(() => tell(null), 20_000); heard.forEach(f => f()); }
+/** WhatsApp has not opened: the text can be copied. */
+export const tellStuck = (text: string) => tell({ is: 'stuck', text, copied: false, onCopy: () => undefined });
 /** Once on every page with the button. */
 export function AskNotes() {
   const now = useSyncExternalStore(f => { heard.add(f); return () => { heard.delete(f); }; }, () => note);

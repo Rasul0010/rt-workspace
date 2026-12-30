@@ -121,7 +121,7 @@ const deskLine = (part: string): string => {
   return n ? `${n}${total.length ? `, итого ${total.join(' и ')}` : ''}.` : rows[1] ?? '';
 };
 
-export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner: string; onOpen: (t: NonNullable<Target>) => void; onGo: (p: Place, force?: boolean) => boolean; onShow: (t: NonNullable<Target>) => boolean; call: { n: number; what: string } }) {
+export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, call }: { owner: string; /** on a phone he waits half behind the edge, so he covers no sums and buttons */ aside?: boolean; onOpen: (t: NonNullable<Target>) => void; onGo: (p: Place, force?: boolean) => boolean; onShow: (t: NonNullable<Target>) => boolean; call: { n: number; what: string } }) {
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
@@ -501,7 +501,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
   const [stroll, setStroll] = useState({ x: 0, dir: 0, ms: 0 });
   const dog = useRef<HTMLButtonElement>(null);
   const at = clamp({ right: home.right - stroll.x, bottom: home.bottom }); // where he goes to or stands
-  const canStroll = !open && !bubbleOn && !resting && !busy && !talking && !carried && visible;
+  const canStroll = !open && !bubbleOn && !resting && !busy && !talking && !carried && visible && !(aside && window.innerWidth < 640);
   useEffect(() => {
     if (!canStroll || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     let end: ReturnType<typeof setTimeout> | undefined, next = Date.now() + 9000, mouse = { x: -999, y: -999 };
@@ -529,6 +529,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
       setStroll(s => (s.dir ? { x: r ? Math.round(r.right - (window.innerWidth - homeNow.current.right)) : s.x, dir: 0, ms: 0 } : s));
     };
   }, [canStroll]);
+  const tucked = aside && window.innerWidth < 640 && !carried, onLeft = home.right > window.innerWidth / 2;
   const homeNow = useRef(home);
   homeNow.current = home;
 
@@ -643,7 +644,7 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
         aria-label={`Джорджик: отчёт${count ? `, осталось обсудить ${count}` : ''}`}
         title={resting ? 'Джорджик спит. Нажмите, чтобы разбудить' : canHear ? 'Джорджик. Зажмите его или клавишу Option (Alt) и говорите. Можно перетащить' : 'Джорджик. Его можно перетащить'}
         onContextMenu={e => e.preventDefault()}
-        style={{ right: home.right, bottom: home.bottom, transform: `translateX(${home.right - at.right}px)`, transition: stroll.dir ? `transform ${stroll.ms}ms linear` : undefined, touchAction: 'none', WebkitTouchCallout: 'none' }}
+        style={{ ...(tucked ? (onLeft ? { left: -28 } : { right: -28 }) : { right: home.right }), bottom: home.bottom, transform: tucked ? undefined : `translateX(${home.right - at.right}px)`, transition: stroll.dir ? `transform ${stroll.ms}ms linear` : undefined, touchAction: 'none', WebkitTouchCallout: 'none' }}
         onPointerDown={e => { drag.current = { x: e.clientX, y: e.clientY, right: window.innerWidth - e.currentTarget.getBoundingClientRect().right, bottom: home.bottom, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); if (!e.button) pressDown(); }}
         onPointerMove={e => {
           const s = drag.current;
@@ -656,11 +657,11 @@ export default function WatchDog({ owner, onOpen, onGo, onShow, call }: { owner:
         onPointerUp={() => { pressUp(); setCarried(false); if (drag.current?.moved) write(POS_KEY, home); }}
         onPointerCancel={() => { pressUp(); setCarried(false); drag.current = null; }}
         onClick={() => { const skip = drag.current?.moved || press.current.held; drag.current = null; press.current.held = false; if (!skip) openReport(); }}
-        className="fixed z-[35] h-[88px] w-[88px] cursor-pointer select-none outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500"
+        className={`${tucked ? 'h-[60px] w-[60px]' : 'h-[88px] w-[88px]'} fixed z-[35] cursor-pointer select-none outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500`}
       >
         <span className="relative block h-full w-full">
-          <DogFace mood={mood} state={doing} walk={stroll.dir} plays={!bubble && !deaf && !stroll.dir} className="h-full w-full" />
-          {count > 0 && !busy && !resting && held === null && <span className={`absolute -right-0.5 top-0 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white ring-2 ring-white ${alarm ? 'bg-red-500' : 'bg-amber-500'}`}>{count > 99 ? '99+' : count}</span>}
+          <DogFace mood={mood} state={doing} walk={stroll.dir} plays={!bubble && !deaf && !stroll.dir && !tucked} className="h-full w-full" />
+          {count > 0 && !busy && !resting && held === null && <span className={`absolute top-0 ${tucked && !onLeft ? '-left-1' : '-right-0.5'} flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white ring-2 ring-white ${alarm ? 'bg-red-500' : 'bg-amber-500'}`}>{count > 99 ? '99+' : count}</span>}
         </span>
       </button>}
 

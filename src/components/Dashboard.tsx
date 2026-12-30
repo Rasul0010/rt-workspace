@@ -216,7 +216,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     return true;
   }
   const dogShow = (t: NonNullable<Target>) => { if (typed.current || openOrder()?.dirty) return false; openFinding(t); return true; };
-  const dog = role === 'admin' && !noDog && <Suspense fallback={null}><WatchDog owner={owner} onOpen={openFinding} onGo={dogGo} onShow={dogShow} call={dogCall} /></Suspense>;
+  const dog = role === 'admin' && !noDog && <Suspense fallback={null}><WatchDog owner={owner} aside={tab === 'suppliers'} onOpen={openFinding} onGo={dogGo} onShow={dogShow} call={dogCall} /></Suspense>;
   const openRef = useRef(openTarget);
   openRef.current = openTarget;
   useEffect(() => {

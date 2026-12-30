@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Paperclip, X } from 'lucide-react';
 import { GROUP_TITLE } from '../lib/sheet';
 import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
@@ -8,6 +8,9 @@ import { type Supplier } from '../lib/suppliers';
 import SameNames from './SameNames';
 import NoPrices from './NoPrices';
 import AskPayment, { AskNotes } from './AskPayment';
+import DeliveryView from './DeliveryView';
+import Receipts from './Receipts';
+import { RECEIPT_TYPES, receiptWrong, refsOf, useReceipts } from '../lib/supplierDelivery';
 import SupplierFace, { colorsFor } from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
 import { useAsked } from '../lib/useOrderDues';
@@ -26,8 +29,17 @@ const month = (d: string) => { if (!d) return 'Дата не указана'; co
 const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов');
 const note = (text: string) => <p className="py-16 text-center text-[15px] text-zinc-500">{text}</p>;
 
+const day = (d: Date) => d.toLocaleDateString('sv-SE');
+/** «Всё время», the usual periods, then every month there is something in. */
+function periods(days: string[]): { id: string; name: string; from: string; to: string }[] {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth(), of = (id: string, name: string, a: Date, b: Date) => ({ id, name, from: day(a), to: day(b) });
+  const usual = [of('this', 'Этот месяц', new Date(y, m, 1), new Date(y, m + 1, 0)), of('last', 'Прошлый месяц', new Date(y, m - 1, 1), new Date(y, m, 0)), of('year', 'Этот год', new Date(y, 0, 1), new Date(y, 11, 31))];
+  const old = [...new Set(days.filter(Boolean).map(d => d.slice(0, 7)))].sort().reverse().filter(k => !usual.slice(0, 2).some(u => u.from.startsWith(k))).map(k => { const [a, b] = k.split('-').map(Number); return of(k, month(`${k}-01`), new Date(a, b - 1, 1), new Date(a, b, 0)); });
+  return [{ id: '', name: 'Всё время', from: '', to: '' }, ...usual, ...old];
+}
+
 /** The money side of the suppliers. «pay»: whom to pay now and for which order. «statement»: everything bought and every payment. */
-export default function AllStatements({ view, owner, suppliers, onSupplier, onOpenOrder }: { view: 'pay' | 'statement'; owner: string; suppliers: Supplier[] | null; /** a name was joined to him */ onSupplier: (s: Supplier) => void; onOpenOrder?: OpenOrder }) {
+export default function AllStatements({ view, owner, suppliers, onSupplier, onOpenOrder }: { view: 'pay' | 'delivery' | 'statement'; owner: string; suppliers: Supplier[] | null; /** a name was joined to him */ onSupplier: (s: Supplier) => void; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<SupplierAccount[] | null>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'all' | 'paid'>('all');
@@ -41,6 +53,11 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [done, setDone] = useState<{ text: string; undo: PaidUndo | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState('');
+  const [period, setPeriod] = useState('');
+  const [slip, setSlip] = useState<File | null>(null); // the bank receipt chosen in «Оплатил»
+  const slipInput = useRef<HTMLInputElement>(null);
+  const [slipsOf, setSlipsOf] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
+  const receipts = useReceipts(owner, view !== 'delivery');
   const requests = useAsked(owner, view === 'pay'); // who was already sent how to receive the money
   useEffect(() => {
     if (!suppliers) return;
@@ -56,13 +73,16 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   }, [paying]);
   const mine = list ?? [], cur = SUPPLIER_CURRENCY, sum = (f: (a: SupplierAccount) => number) => mine.reduce((s, a) => s + f(a), 0);
   const owed = mine.filter(a => a.left > 0.004), left = sum(a => a.left);
-  const payments = useMemo(() => (list ?? []).flatMap(a => a.orders.flatMap(o => o.payments.map((p, i) => ({ ...p, id: `${a.key}|${o.id}|${i}`, supplier: a.company, order: o })))).sort((a, b) => b.on.localeCompare(a.on) || b.order.date.localeCompare(a.order.date)), [list]);
+  const payments = useMemo(() => (list ?? []).flatMap(a => a.orders.flatMap(o => o.payments.map((p, i) => ({ ...p, id: `${a.key}|${o.id}|${i}`, supplier: a.company, a, order: o })))).sort((a, b) => b.on.localeCompare(a.on) || b.order.date.localeCompare(a.order.date)), [list]);
   const colors = useMemo(() => colorsFor((list ?? []).map(a => a.company)), [list]), color = (a: SupplierAccount) => colors.get(a.company) ?? '#8e8e93';
   const frame = (what: ReactNode) => <div ref={box}>{what}</div>;
   if (error) return frame(note(error));
   if (!list) return frame(note('Считаю…'));
   if (!list.length) return frame(note('Подтверждённых заказов с поставщиками пока нет'));
 
+  const refs = (a: SupplierAccount) => refsOf(whoIs(suppliers ?? [], a.company), a.key);
+  if (view === 'delivery') return frame(<><DeliveryView owner={owner} list={mine} suppliers={suppliers ?? []} wide={wide} onOpenOrder={onOpenOrder} /><AskNotes /></>);
+  const all = periods([...mine.flatMap(a => a.orders.map(o => o.date)), ...payments.map(p => p.on)]), when = all.find(p => p.id === period) ?? all[0], inside = (d: string) => !when.from || (d >= when.from && d <= when.to);
   const shown = open ? list.filter(a => a.key === open) : [];
   const wasAsked = (a: SupplierAccount, o: StatementOrder) => requests.of(o.id, a.key);
   const mark = (a: SupplierAccount, o: StatementOrder, on: boolean, sum = o.left) => requests.mark(o.id, a.key, on, sum);
@@ -85,7 +105,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
     const m = wasAsked(a, o), more = [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · ');
     return row(o, <>{more && <span className="block text-[13px] text-zinc-500">{more}</span>}{client(o)}</>, <>
       <div className="shrink-0 self-start text-right sm:self-auto"><p className="text-[17px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(o.left)}</p>{m && <p className="text-[13px] tabular-nums text-accent-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `: ${money(m.sum)}`}</p>}</div>
-      <div className="flex w-full items-center justify-end gap-1.5 sm:w-[285px] sm:shrink-0">{m && <button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Убрать</button>}<AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} quiet={o.clientPaid !== 'yes'} onAsked={sum => mark(a, o, true, sum)} /><button type="button" aria-haspopup="dialog" onClick={() => { setWrong(''); setPaying({ a, o }); }} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.96] ${m ? 'bg-accent-600 text-white hover:bg-accent-700' : 'bg-accent-50 text-accent-700 hover:bg-accent-100'}`}>Оплатил</button></div>
+      <div className="flex w-full items-center justify-end gap-1.5 sm:w-[285px] sm:shrink-0">{m && <button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Убрать</button>}<AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} quiet={o.clientPaid !== 'yes'} onAsked={sum => mark(a, o, true, sum)} /><button type="button" aria-haspopup="dialog" onClick={() => { setWrong(''); setSlip(null); setPaying({ a, o }); }} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.96] ${m ? 'bg-accent-600 text-white hover:bg-accent-700' : 'bg-accent-50 text-accent-700 hover:bg-accent-100'}`}>Оплатил</button></div>
     </>);
   };
   type Part = { a: SupplierAccount; orders: StatementOrder[] };
@@ -124,7 +144,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           </div>
           {owed.length > 0 && <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${sent / left * 100}%` }} /></div>}
         </div>
-        {group('Клиент оплатил, можно запрашивать', parts((o, asked) => !asked && o.clientPaid === 'yes'), due)}
+        {group('Можно запрашивать', parts((o, asked) => !asked && o.clientPaid === 'yes'), due)}
         {group('Уже запрошено', parts((_, asked) => asked), due)}
         {group('Ждём оплату клиента', parts((o, asked) => !asked && o.clientPaid !== 'yes'), due)}
         {group('Сумма неизвестна', unknown, (_, o) => row(o, null, <span className="shrink-0 text-right text-[14px] text-zinc-500">Нет цены закупки</span>), seen.length < blind.length && <button type="button" onClick={() => setWhole(true)} className={`min-h-[48px] w-full px-4 text-left text-[15px] text-accent-600 sm:px-5 ${PRESS}`}>Показать ещё {orders(blind.length - FEW)}</button>)}
@@ -133,14 +153,16 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   };
 
   const history = () => {
-    const seen = payments.filter(p => !how || (how === 'none' ? !p.how && !p.archive : p.how === how)), months = [...new Set(seen.map(p => month(p.on)))], noPrice = sum(a => a.noPrice), total = sum(a => a.total), paid = sum(a => a.paid);
+    // The purchases by the day of the order, the payments by their own day.
+    const bought = (when.from ? mine.map(a => { const l = a.orders.filter(o => inside(o.date)), s = (f: (o: StatementOrder) => number) => l.reduce((n, o) => n + f(o), 0); return { ...a, orders: l, total: s(o => o.total), paid: s(o => o.paid), left: s(o => o.left), noPrice: s(o => o.noPrice) }; }) : mine).filter(a => a.orders.length), sum = (f: (a: SupplierAccount) => number) => bought.reduce((s, a) => s + f(a), 0), left = sum(a => a.left);
+    const seen = payments.filter(p => inside(p.on)).filter(p => !how || (how === 'none' ? !p.how && !p.archive : p.how === how)), months = [...new Set(seen.map(p => month(p.on)))], noPrice = sum(a => a.noPrice), total = sum(a => a.total), paid = sum(a => a.paid);
     const fact = (name: string, value: number, dot: string) => <div className="flex items-center gap-2 text-[15px]"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: dot }} /><span className="flex-1 text-white/60">{name}</span><span className="font-semibold tabular-nums">{money(value)}</span></div>;
     const part = (id: 'all' | 'paid', name: string) => <button type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`h-9 flex-1 rounded-[9px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>;
     return (
       <div className={COLS} style={wide ? { gridTemplateColumns: 'minmax(0, 360px) minmax(0, 1fr)' } : undefined}>
         <div className="min-w-0">
           <div className={HERO}>
-            <p className="text-[14px] text-white/60">Закуплено, {cur}</p>
+            <div className="flex items-center justify-between gap-3"><p className="text-[14px] text-white/60">Закуплено, {cur}</p><label className="relative flex h-8 min-w-0 items-center rounded-full bg-white/15 pl-3 pr-2 text-[14px] font-medium transition hover:bg-white/20"><span className="truncate">{when.name}</span><ChevronDown size={16} className="ml-1 shrink-0 text-white/70" /><select value={when.id} onChange={e => setPeriod(e.target.value)} aria-label="Период" className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-[16px] text-zinc-900 opacity-0">{all.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
             <p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight sm:text-[40px]">{money(total)}</p>
             <div className="mt-4 flex h-2.5 gap-[2px] overflow-hidden rounded-full bg-white/10">{paid > 0.004 && <span className="bg-[#30d158]" style={{ flex: `${paid} 0 0` }} />}{left > 0.004 && <span className="bg-[#ff9f0a]" style={{ flex: `${left} 0 0` }} />}</div>
             <div className="mt-4 space-y-1.5">{fact('Оплачено', paid, '#30d158')}{fact('Осталось оплатить', left, '#ff9f0a')}</div>
@@ -149,7 +171,8 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         </div>
         <div className="min-w-0">
           <div role="group" aria-label="Показать" className="flex rounded-[12px] bg-black/[0.06] p-[3px]">{part('all', 'По поставщикам')}{part('paid', 'История оплат')}</div>
-          {tab === 'all' ? <><SameNames owner={owner} list={mine} suppliers={suppliers ?? []} onChanged={onSupplier} /><NoPrices owner={owner} list={mine} onSaved={() => setAgain(n => n + 1)} onOpenOrder={onOpenOrder} /><div className={`mt-4 divide-y divide-black/[0.07] ${CARD}`}>{[...mine].sort((a, b) => b.total - a.total || a.company.localeCompare(b.company, 'ru')).map(a => (
+          {when.from && <p className="mt-3 px-1 text-[13px] text-zinc-500">{tab === 'all' ? 'По дате заказа' : 'По дате оплаты'}: {showDay(when.from)} – {showDay(when.to)}</p>}
+          {tab === 'all' ? <><SameNames owner={owner} list={mine} suppliers={suppliers ?? []} onChanged={onSupplier} /><NoPrices owner={owner} list={mine} onSaved={() => setAgain(n => n + 1)} onOpenOrder={onOpenOrder} />{!bought.length && <div className={`mt-4 ${CARD}`}><p className="px-4 py-6 text-center text-[15px] text-zinc-500">За этот период закупок нет</p></div>}<div className={`mt-4 divide-y divide-black/[0.07] ${CARD}`}>{[...bought].sort((a, b) => b.total - a.total || a.company.localeCompare(b.company, 'ru')).map(a => (
             <button key={a.key} type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 px-4 py-3 text-left ${PRESS}`}>
               <SupplierFace name={a.company} color={color(a)} />
               <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{a.company}</span><span className="block text-[13px] text-zinc-500">{orders(a.orders.length)}</span></span>
@@ -163,11 +186,11 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
               <section key={m} className="mb-6 mt-2">
                 <p className={`${GROUP_TITLE} flex justify-between gap-3`}><span>{m}</span><span className="tabular-nums">{money(l.reduce((s, p) => s + p.sum, 0))}</span></p>
                 <div className={`divide-y divide-black/[0.07] ${CARD}`}>{l.map(p => (
-                  <button key={p.id} type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(p.order)} aria-label={`Открыть заказ ${p.order.number}`} className={`flex w-full items-center gap-3 px-4 py-3 text-left ${PRESS}`}>
+                  <div key={p.id} className="flex items-center"><button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(p.order)} aria-label={`Открыть заказ ${p.order.number}`} className={`flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left ${receipts.ready === 'ok' ? 'pr-2' : 'pr-4'} ${PRESS}`}>
                     <SupplierFace name={p.supplier} color={colors.get(p.supplier)} />
                     <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{p.supplier}</span><span className="block text-[13px] text-zinc-500">{[p.on && showDay(p.on), `заказ ${p.order.number || 'без номера'}`, p.order.client].filter(Boolean).join(' · ')}</span></span>
                     <span className="shrink-0 text-right"><span className="block text-[16px] font-semibold tabular-nums text-zinc-900">{money(p.sum)}</span><span className={`block text-[13px] ${p.how ? 'text-zinc-500' : 'text-zinc-400'}`}>{howName(p.how, p.archive)}</span></span>
-                  </button>
+                  </button>{receipts.ready === 'ok' && (() => { const n = receipts.of(p.order.id, refs(p.a)).length; return <button type="button" aria-haspopup="dialog" onClick={() => setSlipsOf({ a: p.a, o: p.order })} title={n ? 'Чек из банка' : 'Добавить чек'} aria-label={n ? `Чек: ${p.supplier}, заказ ${p.order.number}` : `Добавить чек: ${p.supplier}, заказ ${p.order.number}`} className={`mr-2.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95 ${n ? 'bg-accent-50 text-accent-700' : 'text-zinc-300 hover:text-zinc-500'}`}><Paperclip size={17} /></button>; })()}</div>
                 ))}</div>
               </section>
             ); })}
@@ -182,7 +205,10 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   }
   const paid = (h: PaidHow) => paying && void run(async () => {
     const { a, o } = paying, undo = await paySupplier(owner, o.id, a.key, suppliers ?? [], h);
-    setPaying(null); setDone({ text: `${nameOf(a)}: ${money(o.left)} ${cur}, ${howName(h)}`, undo });
+    // The payment is written already: a receipt that failed must not look like a failed payment.
+    let without = '';
+    if (slip) try { await receipts.add(o.id, refs(a), slip); } catch { without = 'Чек не загрузился. Добавьте его в SSOA, «История оплат»'; }
+    setPaying(null); setSlip(null); setDone({ text: `${nameOf(a)}: ${money(o.left)} ${cur}, ${howName(h)}`, undo }); setWrong(without);
   });
   const back = () => done?.undo && void run(async () => { await undoPaid(owner, done.undo!); setDone(null); });
   const askHow = paying && createPortal(
@@ -192,6 +218,8 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <p className="mt-0.5 break-words text-[14px] text-zinc-500">{[nameOf(paying.a), paying.o.client, paying.o.number && `Заказ ${paying.o.number}`].filter(Boolean).join(' · ')}</p>
         <p className="mt-3 text-[30px] font-bold tabular-nums tracking-tight text-zinc-900">{money(paying.o.left)} <span className="text-[16px] font-medium text-zinc-500">{cur}</span></p>
         {paying.o.unknown > 0 && <p className="mt-1 text-[14px] text-amber-700">Без цены закупки: {paying.o.unknown}. Тоже будет отмечено как оплаченное</p>}
+        {receipts.ready === 'ok' && <><input ref={slipInput} type="file" accept={RECEIPT_TYPES} className="hidden" aria-label="Файл чека" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const no = receiptWrong(f); setWrong(no); setSlip(no ? null : f); }} />
+          <button type="button" disabled={busy} onClick={() => (slip ? setSlip(null) : slipInput.current?.click())} aria-label={slip ? 'Убрать чек' : 'Приложить чек'} className={`mt-3 inline-flex h-9 max-w-full items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${slip ? 'bg-accent-50 text-accent-700' : 'bg-black/[0.05] text-zinc-600'}`}>{slip ? <><Check size={16} className="shrink-0" /><span className="min-w-0 truncate">{slip.name}</span><X size={15} className="shrink-0" /></> : <><Paperclip size={16} className="shrink-0" />Чек из банка, необязательно</>}</button></>}
         <div className="mt-4 space-y-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy} onClick={() => paid(h.id)} className="h-12 w-full rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98] disabled:opacity-40">{h.label}</button>)}
           <button type="button" disabled={busy} onClick={() => setPaying(null)} className="h-10 w-full text-[16px] text-accent-600 active:opacity-50">Отмена</button></div>
         {wrong && <p role="alert" className="mt-1 text-[14px] text-red-600">{wrong}</p>}
@@ -204,5 +232,5 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <button type="button" onClick={() => setDone(null)} aria-label="Закрыть сообщение об оплате" className="-mr-1 shrink-0 p-1 text-white/60"><X size={18} /></button></div>
       {wrong && <p role="alert" className="mt-1 text-[13px] text-red-300">{wrong}</p>}
     </div>, document.body);
-  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <><AskNotes />{askHow}{told}</>}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
+  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <><AskNotes />{askHow}{told}</>}{slipsOf && <Receipts about={[nameOf(slipsOf.a), slipsOf.o.client, `Заказ ${slipsOf.o.number || 'без номера'}`].filter(Boolean).join(' · ')} list={receipts.of(slipsOf.o.id, refs(slipsOf.a))} onAdd={f => receipts.add(slipsOf.o.id, refs(slipsOf.a), f)} onRemove={receipts.remove} onClose={() => setSlipsOf(null)} />}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} since={view === 'statement' ? when.from : ''} till={view === 'statement' ? when.to : ''} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
 }

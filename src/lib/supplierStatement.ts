@@ -44,7 +44,7 @@ export async function loadStatement(owner: string, supplier: Named): Promise<Sta
   const items = [...found.values()], ids = [...new Set(items.map(i => i.proforma_id))], parts: string[][] = [];
   for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
   const orders = (await Promise.all(parts.map(async p => {
-    const { data, error } = await supabase.from('proformas').select('id, number, client_code, currency, confirmed, confirmed_at, created_at, archived, paid, deposit_amount, total_amount, extra_delivery_label').eq('owner', owner).eq('trashed', false).is('merged_into', null).in('id', p);
+    const { data, error } = await supabase.from('proformas').select('id, number, client_code, currency, confirmed, confirmed_at, created_at, archived, delivered, paid, deposit_amount, total_amount, extra_delivery_label').eq('owner', owner).eq('trashed', false).is('merged_into', null).in('id', p);
     if (error) throw new Error('Не получилось загрузить заказы');
     return (data ?? []) as BoughtOrder[];
   }))).flat();
@@ -64,7 +64,7 @@ export async function loadAccounts(owner: string, saved: Named[]): Promise<Suppl
   };
   const [items, orders] = await Promise.all([
     all<BoughtLine>((a, b) => supabase.from('proforma_items').select(ITEM).eq('owner', owner).not('supplier', 'is', null).order('id').range(a, b), 'Не получилось загрузить закупки'),
-    all<BoughtOrder>((a, b) => supabase.from('proformas').select('id, number, client_code, currency, confirmed, confirmed_at, created_at, archived, paid, deposit_amount, total_amount, extra_delivery_label').eq('owner', owner).eq('confirmed', true).eq('trashed', false).is('merged_into', null).order('id').range(a, b), 'Не получилось загрузить заказы'),
+    all<BoughtOrder>((a, b) => supabase.from('proformas').select('id, number, client_code, currency, confirmed, confirmed_at, created_at, archived, delivered, paid, deposit_amount, total_amount, extra_delivery_label').eq('owner', owner).eq('confirmed', true).eq('trashed', false).is('merged_into', null).order('id').range(a, b), 'Не получилось загрузить заказы'),
   ]);
   return accountsOf(orders, items, saved);
 }

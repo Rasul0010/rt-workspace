@@ -17,7 +17,7 @@ export async function filesOf(owner: string, supplier: string): Promise<Supplier
   return (data ?? []) as SupplierFile[];
 }
 /** One part: with the part already sent, and tried again when the connection breaks. */
-async function send(path: string, body: Blob, type: string, onSent: (bytes: number) => void): Promise<void> {
+export async function sendFile(path: string, body: Blob, type: string, onSent: (bytes: number) => void): Promise<void> {
   for (let n = 1; ; n++) {
     const { data } = await supabase.auth.getSession();
     const status = await new Promise<number>(ok => {
@@ -36,11 +36,13 @@ async function send(path: string, body: Blob, type: string, onSent: (bytes: numb
     onSent(0); await new Promise(r => setTimeout(r, 1500 * n));
   }
 }
+/** Files that belong to no row any more. */
+export const takeAway = (paths: string[]) => supabase.storage.from(BUCKET).remove(paths);
 async function addFile(owner: string, supplier: string, file: File, onSent: (bytes: number) => void): Promise<void> {
   if (file.size > MAX_FILE) throw new Error('больше 200 МБ');
   const ext = (file.name.match(/\.([a-z\d]{1,8})$/i)?.[1] ?? 'bin').toLowerCase(), path = `${supplier}/${crypto.randomUUID()}.${ext}`, parts = partsOf({ path, size: file.size });
   const clean = () => supabase.storage.from(BUCKET).remove(parts);
-  try { for (const [i, p] of parts.entries()) await send(p, file.slice(i * PART, (i + 1) * PART), file.type, n => onSent(i * PART + n)); } catch (e) { void clean(); throw e; }
+  try { for (const [i, p] of parts.entries()) await sendFile(p, file.slice(i * PART, (i + 1) * PART), file.type, n => onSent(i * PART + n)); } catch (e) { void clean(); throw e; }
   const { error } = await supabase.from('supplier_files').insert([{ owner, supplier_id: supplier, kind: kindOf(file), name: file.name.slice(0, 200), path, size: file.size }]);
   if (error) { await clean(); throw new Error('не сохранился. Попробуйте ещё раз'); }
 }
@@ -81,7 +83,7 @@ export async function removeAllFiles(owner: string, supplier: string): Promise<v
   if (l.length && (await supabase.storage.from(BUCKET).remove(l.flatMap(partsOf))).error) throw new Error('Не удалось удалить файлы поставщика');
 }
 /** A link to open or to save the file. A file in parts is put together here first. */
-export async function linkTo(f: SupplierFile, download = false, onStep?: (percent: number) => void): Promise<string> {
+export async function linkTo(f: Pick<SupplierFile, 'path' | 'size' | 'name'>, download = false, onStep?: (percent: number) => void): Promise<string> {
   const parts = partsOf(f);
   if (parts.length > 1) {
     const { data } = await supabase.storage.from(BUCKET).createSignedUrls(parts, 3600), got: Blob[] = [];

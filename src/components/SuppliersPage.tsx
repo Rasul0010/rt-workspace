@@ -10,6 +10,7 @@ import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
 import AllStatements from './AllStatements';
+import { PlaceCard } from './DeliveryView';
 import SupplierFace from './SupplierFace';
 import SupplierStatement, { type OpenOrder } from './SupplierStatement';
 import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, newFor, othersOf, sameName, saveSupplier, withoutOther, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
@@ -38,7 +39,7 @@ const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium t
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<Supplier[] | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'list' | 'pay' | 'statement'>('pay');
+  const [tab, setTab] = useState<'list' | 'pay' | 'delivery' | 'statement'>('pay');
   const [names, setNames] = useState<string[]>([]);
   const [q, setQ] = useState(() => takeFocus('supplier') ?? '');
   useEffect(() => { if (q) setTab('list'); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- opened for one supplier: he is in the list
@@ -90,7 +91,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
     <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900">Поставщики</h1>
-        <div role="group" aria-label="Раздел" className="flex w-full rounded-[12px] bg-black/[0.06] p-[3px] sm:ml-auto sm:w-[380px]">{([['pay', 'Оплата'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
+        <div role="group" aria-label="Раздел" className="flex w-full rounded-[12px] bg-black/[0.06] p-[3px] sm:ml-auto sm:w-[460px]">{([['pay', 'Оплата'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
       </div>
       {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} /> : <>
       <div className="relative mt-5 flex gap-2" data-filter>
@@ -141,7 +142,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
       )}
       </>}
       {adding && <NewSupplier owner={owner} list={list ?? []} onClose={() => setAdding(false)} onOpen={x => { setAdding(false); setFresh(false); setOpen(x); }} onSaved={x => { put(x); setAdding(false); setFresh(true); setOpen(x); }} />}
-      {open && <Card key={open.id} owner={owner} onOpenOrder={onOpenOrder} supplier={open} fresh={fresh} onClose={() => setOpen(null)} onChanged={x => { put(x); setOpen(o => (o?.id === x.id ? x : o)); }} onDeleted={() => { setList(l => (l ?? []).filter(y => y.id !== open.id)); setOpen(null); }} />}
+      {open && <Card key={open.id} owner={owner} all={list ?? []} onOpenOrder={onOpenOrder} supplier={open} fresh={fresh} onClose={() => setOpen(null)} onChanged={x => { put(x); setOpen(o => (o?.id === x.id ? x : o)); }} onDeleted={() => { setList(l => (l ?? []).filter(y => y.id !== open.id)); setOpen(null); }} />}
     </div>
   );
 }
@@ -200,7 +201,7 @@ function NewSupplier({ owner, list, onClose, onOpen, onSaved }: { owner: string;
 const EMPTY: Seller = { name: '', phone: '', email: '' };
 const telOf = (s: string) => `tel:${s.replace(/[^+\d]/g, '')}`;
 /** The card is read first, like a contact; «Изменить» turns it into a form. */
-function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDeleted }: { owner: string; onOpenOrder?: OpenOrder; supplier: Supplier; /** just made: the form is open at once */ fresh: boolean; onClose: () => void; onChanged: (s: Supplier) => void; onDeleted: () => void }) {
+function Card({ owner, all, onOpenOrder, supplier, fresh, onClose, onChanged, onDeleted }: { owner: string; all: Supplier[]; onOpenOrder?: OpenOrder; supplier: Supplier; /** just made: the form is open at once */ fresh: boolean; onClose: () => void; onChanged: (s: Supplier) => void; onDeleted: () => void }) {
   const [editing, setEditing] = useState(fresh);
   const [marking, setMarking] = useState(false);
   const [allBrands, setAllBrands] = useState(false);
@@ -232,6 +233,7 @@ function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDelet
             <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition active:scale-[0.97] ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
         <SupplierStatement owner={owner} supplier={supplier} onOpenOrder={onOpenOrder} />
+        <PlaceCard owner={owner} supplier={supplier} suppliers={all} />
         {supplier.sellers.length > 0 && <Group title="Продавцы">{supplier.sellers.map((s, i) => (
           <div key={i} className="px-4 py-3">
             {s.name && <p className="text-[16px] font-medium leading-snug text-zinc-900">{s.name}</p>}

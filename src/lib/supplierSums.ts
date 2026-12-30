@@ -18,12 +18,12 @@ export const isCalled = (s: Named, name: string) => !!name.trim() && (sameName(s
 export const whoIs = <T extends Named>(saved: T[], name: string): T | undefined => saved.find(s => isCalled({ company: s.company, nick: s.nick }, name)) ?? saved.find(s => isCalled(s, name));
 
 export type BoughtLine = Pick<ProformaItem, 'id' | 'proforma_id' | 'sort_order' | 'article' | 'brand' | 'description' | 'quantity' | 'purchase_price' | 'supplier' | 'supplier_payment' | 'supplier_paid' | 'purchase_tax_enabled' | 'supplier_discount_percent' | 'supplier_discount_fixed' | 'supplier_discount_mode'>;
-export type BoughtOrder = Pick<Proforma, 'id' | 'number' | 'currency' | 'confirmed' | 'confirmed_at' | 'created_at' | 'extra_delivery_label'> & { client_code?: string | null; /** in the archive: everything is settled, also when nobody marked the payment */ archived?: boolean | null; paid?: boolean | null; deposit_amount?: number | null; total_amount?: number | null };
+export type BoughtOrder = Pick<Proforma, 'id' | 'number' | 'currency' | 'confirmed' | 'confirmed_at' | 'created_at' | 'extra_delivery_label'> & { client_code?: string | null; /** in the archive: everything is settled, also when nobody marked the payment */ archived?: boolean | null; delivered?: boolean | null; paid?: boolean | null; deposit_amount?: number | null; total_amount?: number | null };
 export interface StatementLine { id: string; article: string; brand: string; description: string; quantity: number; price: number; /** quantity × price */ sum: number; /** with discount and VAT */ total: number }
 /** One payment to the supplier: the whole name in the order, or a part of it (then without a date). */
 export interface SupplierPayment { on: string; how: PaidHow | ''; sum: number; /** never marked: counted as paid because the order is in the archive */ archive?: boolean }
 export interface StatementOrder {
-  id: string; number: string; /** for the screen only: the files for the supplier never name the client */ client: string; /** whether the client has paid us for the order */ clientPaid: 'yes' | 'part' | 'no'; currency: string; confirmed: boolean; date: string;
+  id: string; number: string; /** for the screen only: the files for the supplier never name the client */ client: string; /** whether the client has paid us for the order */ clientPaid: 'yes' | 'part' | 'no'; currency: string; confirmed: boolean; date: string; /** in the archive or already with the client: nothing more is brought for it */ over: boolean;
   lines: StatementLine[]; goods: number; discount: number; vat: number; total: number; paid: number; left: number; paidOn: string; payments: SupplierPayment[];
   /** lines without a purchase price: the total is not whole yet */ noPrice: number; /** of them not marked as paid */ unknown: number;
 }
@@ -63,7 +63,7 @@ export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): Stateme
     const payments = [...paidBy].filter(([, p]) => p.sum > 0.004).map(([n, p]): SupplierPayment => ({ on: p.all ? at(dates, n) ?? '' : '', how: p.all ? at(hows, n) ?? '' : '', sum: cents(p.sum) }));
     if (o.archived && net + vat - paid > 0.004) payments.push({ on: '', how: '', sum: cents(net + vat - paid), archive: true });
     const paidOn = all ? Object.entries(dates).filter(([n]) => mine.some(i => sameName(i.supplier ?? '', n))).map(([, d]) => d).sort().reverse()[0] ?? '' : '';
-    return [{ id: o.id, number: o.number, client: (o.client_code ?? '').trim(), clientPaid: clientPaid(o), currency: SUPPLIER_CURRENCY, confirmed: !!o.confirmed, date: localDay(o.confirmed ? o.confirmed_at || o.created_at : o.created_at), lines,
+    return [{ id: o.id, number: o.number, client: (o.client_code ?? '').trim(), clientPaid: clientPaid(o), currency: SUPPLIER_CURRENCY, confirmed: !!o.confirmed, over: !!(o.archived || o.delivered), date: localDay(o.confirmed ? o.confirmed_at || o.created_at : o.created_at), lines,
       goods: cents(goods), discount: cents(goods - net), vat: cents(vat), total, paid: all ? total : cents(paid), left: all ? 0 : cents(total - paid), paidOn, payments, noPrice: lines.filter(l => !(l.price > 0)).length, unknown: o.archived ? 0 : mine.filter(i => !i.supplier_paid && !(Number(i.purchase_price) > 0)).length }];
   }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number, 'en', { numeric: true }));
 }
