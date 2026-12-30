@@ -6,8 +6,16 @@ import type { WatchData } from './watchdog';
 // Every sum is counted as in the order itself: the supplier's discount first, then his VAT.
 
 export const sameName = (a: string, b: string) => a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
-/** The supplier is written in an order by the company or by the nickname. */
-export const isCalled = (s: { company: string; nick: string }, name: string) => !!name.trim() && (sameName(s.company, name) || sameName(s.nick, name));
+/** A saved supplier. Other names of his in the orders are kept among his kinds as «aka:ARC», so the base needs no new column. */
+export interface Named { company: string; nick: string; kinds?: string[] }
+const AKA = 'aka:';
+export const othersOf = (s: Pick<Named, 'kinds'>) => (s.kinds ?? []).filter(k => k.startsWith(AKA)).map(k => k.slice(AKA.length));
+export const withOther = (kinds: string[], name: string) => (othersOf({ kinds }).some(o => sameName(o, name)) ? kinds : [...kinds, AKA + name.trim()]);
+export const withoutOther = (kinds: string[], name: string) => kinds.filter(k => !(k.startsWith(AKA) && sameName(k.slice(AKA.length), name)));
+/** The supplier is written in an order by the company, by the nickname or by a name joined to him. */
+export const isCalled = (s: Named, name: string) => !!name.trim() && (sameName(s.company, name) || sameName(s.nick, name) || othersOf(s).some(o => sameName(o, name)));
+/** Whose name it is. His own name goes before a joined one. */
+export const whoIs = <T extends Named>(saved: T[], name: string): T | undefined => saved.find(s => isCalled({ company: s.company, nick: s.nick }, name)) ?? saved.find(s => isCalled(s, name));
 
 export type BoughtLine = Pick<ProformaItem, 'id' | 'proforma_id' | 'sort_order' | 'article' | 'brand' | 'description' | 'quantity' | 'purchase_price' | 'supplier' | 'supplier_payment' | 'supplier_paid' | 'purchase_tax_enabled' | 'supplier_discount_percent' | 'supplier_discount_fixed' | 'supplier_discount_mode'>;
 export type BoughtOrder = Pick<Proforma, 'id' | 'number' | 'currency' | 'confirmed' | 'confirmed_at' | 'created_at' | 'extra_delivery_label'> & { client_code?: string | null; /** in the archive: everything is settled, also when nobody marked the payment */ archived?: boolean | null; paid?: boolean | null; deposit_amount?: number | null; total_amount?: number | null };
@@ -62,15 +70,15 @@ export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): Stateme
 
 /** Everything about one supplier in one currency, for the statement of all. Confirmed orders only. */
 export interface SupplierAccount { key: string; company: string; nick: string; currency: string; orders: StatementOrder[]; total: number; paid: number; left: number; noPrice: number; /** the oldest order not paid */ since: string; waiting: number }
-/** One key for both names of a saved supplier. */
-export const supplierKey = (written: string, saved: { company: string; nick: string }[]) => (saved.find(x => isCalled(x, written))?.company ?? written).trim().toLowerCase().replace(/\s+/g, ' ');
-/** All suppliers written in the orders; both names of a saved one are together. */
-export function accountsOf(orders: BoughtOrder[], items: BoughtLine[], saved: { company: string; nick: string }[]): SupplierAccount[] {
+/** One key for all the names of a saved supplier. */
+export const supplierKey = (written: string, saved: Named[]) => (whoIs(saved, written)?.company ?? written).trim().toLowerCase().replace(/\s+/g, ' ');
+/** All suppliers written in the orders; all the names of a saved one are together. */
+export function accountsOf(orders: BoughtOrder[], items: BoughtLine[], saved: Named[]): SupplierAccount[] {
   const by = new Map<string, { company: string; nick: string; items: BoughtLine[] }>();
   for (const i of items) {
     const written = (i.supplier ?? '').trim();
     if (!written) continue;
-    const s = saved.find(x => isCalled(x, written)), key = supplierKey(written, saved);
+    const s = whoIs(saved, written), key = supplierKey(written, saved);
     const of = by.get(key) ?? { company: s?.company ?? written, nick: s?.nick ?? '', items: [] };
     of.items.push(i); by.set(key, of);
   }
@@ -91,7 +99,7 @@ export function supplierDues(d: Pick<WatchData, 'orders' | 'items' | 'suppliers'
   for (const i of d.items) {
     const written = (i.supplier ?? '').trim();
     if (!written || !open.has(i.proforma_id)) continue;
-    const known = d.suppliers?.find(s => isCalled(s, written)), name = known ? known.nick.trim() || known.company.trim() : written, key = name.toLowerCase().replace(/\s+/g, ' ');
+    const known = whoIs(d.suppliers ?? [], written), name = known ? known.nick.trim() || known.company.trim() : written, key = name.toLowerCase().replace(/\s+/g, ' ');
     const of = by.get(key) ?? { name, items: [] };
     of.items.push(i); by.set(key, of);
     if (!i.supplier_paid && !((i.purchase_price ?? 0) > 0)) noPrice.set(key, of.name);

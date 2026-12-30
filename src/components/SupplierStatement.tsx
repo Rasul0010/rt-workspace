@@ -6,6 +6,7 @@ import { GROUP, GROUP_TITLE } from '../lib/sheet';
 import { PAID_HOW } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
 import { codeOf, type Supplier } from '../lib/suppliers';
+import { othersOf, withOther } from '../lib/supplierSums';
 import { goodsOf, loadStatement, money, showDay, totalsOf, type StatementOrder } from '../lib/supplierStatement';
 
 export type OpenOrder = (order: { id: string; confirmed: boolean }) => void;
@@ -18,8 +19,8 @@ export default function SupplierStatement({ owner, supplier, onOpenOrder }: { ow
   const [list, setList] = useState<StatementOrder[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
-  const { company, nick } = supplier;
-  useEffect(() => { let on = true; loadStatement(owner, { company, nick }).then(l => { if (on) { setList(l); setError(''); } }, e => { if (on) setError((e as Error).message); }); return () => { on = false; }; }, [owner, company, nick]);
+  const { company, nick } = supplier, others = othersOf(supplier).join('\n');
+  useEffect(() => { let on = true; loadStatement(owner, { company, nick, kinds: others.split('\n').filter(Boolean).reduce(withOther, []) }).then(l => { if (on) { setList(l); setError(''); } }, e => { if (on) setError((e as Error).message); }); return () => { on = false; }; }, [owner, company, nick, others]);
   const bought = (list ?? []).filter(o => o.confirmed), waiting = (list?.length ?? 0) - bought.length;
   return (
     <section>

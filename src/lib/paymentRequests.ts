@@ -28,6 +28,15 @@ export function setAsked(owner: string, key: string, asked: boolean, sum: number
   void send(owner, [key]).catch(() => undefined);
   return all;
 }
+/** Two names became one supplier: what was asked under the old name is seen under the new one, with its day. */
+export function moveAsked(owner: string, from: string, to: string) {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' '), all = askedHere(), moved: AskedMap = {};
+  for (const [k, m] of Object.entries(all)) { const i = k.indexOf('|'), key = askedKey(k.slice(0, i), norm(to)); if (m.asked && k.slice(i + 1) === norm(from) && !all[key]?.asked) moved[key] = m; }
+  const keys = Object.keys(moved);
+  if (!keys.length) return;
+  write(KEY, { ...all, ...moved }); write(UNSENT, [...new Set([...read<string[]>(UNSENT, []), ...keys])]);
+  void send(owner, keys).catch(() => undefined);
+}
 /** The marks of all devices. What is not written yet is written now; null = the base does not answer. */
 export async function pullAsked(owner: string): Promise<AskedMap | null> {
   const { data, error } = await supabase.from('payment_requests').select('proforma_id, supplier, asked, sum, at').eq('owner', owner);

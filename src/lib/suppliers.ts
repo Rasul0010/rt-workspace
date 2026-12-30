@@ -1,8 +1,8 @@
 import { supabase } from './supabase';
 import { CARS, PARTS } from './carMakes';
-import { isCalled, sameName } from './supplierSums';
+import { isCalled, othersOf, sameName, withOther, withoutOther } from './supplierSums';
 import { sitesIn, sitesOf, withSites, withoutSites } from './sites';
-export { isCalled, sameName };
+export { isCalled, othersOf, sameName, withoutOther };
 
 // Section «Поставщики»: the companies we buy from, with their sellers, places, brands and service.
 
@@ -61,6 +61,16 @@ export async function addBrands(owner: string, id: string, found: string[]): Pro
   if (error) throw say(error);
   return data as Supplier;
 }
+async function changeKinds(owner: string, id: string, change: (kinds: string[]) => string[]): Promise<Supplier> {
+  const got = await supabase.from('suppliers').select('kinds').eq('id', id).eq('owner', owner).single();
+  if (got.error) throw say(got.error);
+  const { data, error } = await supabase.from('suppliers').update({ kinds: change((got.data as Pick<Supplier, 'kinds'>).kinds) }).eq('id', id).eq('owner', owner).select(COLS).single();
+  if (error) throw say(error);
+  return data as Supplier;
+}
+/** Another name of the supplier in the orders; the rest of the card and the orders are not touched. */
+export const addOther = (owner: string, id: string, name: string) => changeKinds(owner, id, k => withOther(k, name));
+export const dropOther = (owner: string, id: string, name: string) => changeKinds(owner, id, k => withoutOther(k, name));
 export async function deleteSupplier(owner: string, id: string): Promise<void> {
   const { data, error } = await supabase.from('suppliers').delete().eq('id', id).eq('owner', owner).select('id');
   if (error || !data?.length) throw say(error ?? {});

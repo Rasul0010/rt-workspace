@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BadgeCheck, Check } from 'lucide-react';
-import { codeOf, isCalled, isTrusted, loadSuppliers, type Supplier } from '../lib/suppliers';
+import { codeOf, isCalled, isTrusted, loadSuppliers, othersOf, type Supplier } from '../lib/suppliers';
 
 // The supplier of a line: a press shows the saved companies, the chosen one is written under its nickname.
 // Any other name can still be typed.
@@ -16,7 +16,7 @@ export default function SupplierInput({ owner, value, onChange, className, disab
   const [box, setBox] = useState<{ left: number; width: number; top?: number; bottom?: number; height: number } | null>(null);
   const input = useRef<HTMLInputElement>(null), menu = useRef<HTMLDivElement>(null);
   const q = typed ? value.trim().toLowerCase() : '';
-  const shown = list.filter(s => !q || [s.company, s.nick, ...s.brands].some(x => x.toLowerCase().includes(q))).sort((a, b) => Number(isTrusted(b)) - Number(isTrusted(a)) || codeOf(a).localeCompare(codeOf(b), 'ru'));
+  const shown = list.filter(s => !q || [s.company, s.nick, ...othersOf(s), ...s.brands].some(x => x.toLowerCase().includes(q))).sort((a, b) => Number(isTrusted(b)) - Number(isTrusted(a)) || codeOf(a).localeCompare(codeOf(b), 'ru'));
   const seen = open && !disabled && shown.length > 0;
 
   function show() {

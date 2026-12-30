@@ -1,6 +1,5 @@
 import { supabase } from './supabase';
-import type { Supplier } from './suppliers';
-import { accountsOf, isCalled, sameName, statementOf, type SupplierAccount, type BoughtLine, type BoughtOrder, type StatementOrder } from './supplierSums';
+import { accountsOf, isCalled, othersOf, type Named, sameName, statementOf, type SupplierAccount, type BoughtLine, type BoughtOrder, type StatementOrder } from './supplierSums';
 export type { StatementOrder, SupplierAccount } from './supplierSums';
 
 // What was bought from one supplier: by order, by part and in all. Every sum is counted as in the
@@ -30,8 +29,8 @@ export function goodsOf(list: StatementOrder[]): StatementGood[] {
 
 const ITEM = 'id, proforma_id, sort_order, article, brand, description, quantity, purchase_price, supplier, supplier_payment, supplier_paid, purchase_tax_enabled, supplier_discount_percent, supplier_discount_fixed, supplier_discount_mode';
 /** A failed query stops the statement: never a sum without some of the orders. */
-export async function loadStatement(owner: string, supplier: Pick<Supplier, 'company' | 'nick'>): Promise<StatementOrder[]> {
-  const names = [supplier.nick, supplier.company].map(n => n.trim()).filter((n, i, l) => n && l.findIndex(x => sameName(x, n)) === i);
+export async function loadStatement(owner: string, supplier: Named): Promise<StatementOrder[]> {
+  const names = [supplier.nick, supplier.company, ...othersOf(supplier)].map(n => n.trim()).filter((n, i, l) => n && l.findIndex(x => sameName(x, n)) === i);
   const found = new Map<string, BoughtLine>();
   await Promise.all(names.map(async n => {
     const like = `%${n.replace(/[\\%_]/g, '\\$&').replace(/\s+/g, '%')}%`;
@@ -53,7 +52,7 @@ export async function loadStatement(owner: string, supplier: Pick<Supplier, 'com
 }
 
 /** All suppliers at once: what was bought, paid and is still owed. */
-export async function loadAccounts(owner: string, saved: Pick<Supplier, 'company' | 'nick'>[]): Promise<SupplierAccount[]> {
+export async function loadAccounts(owner: string, saved: Named[]): Promise<SupplierAccount[]> {
   const all = async <T,>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, failed: string) => {
     const out: T[] = [];
     for (let from = 0; ; from += 1000) {

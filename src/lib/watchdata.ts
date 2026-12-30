@@ -30,7 +30,7 @@ export async function loadWatchData(db: Db, owner: string): Promise<WatchData> {
     all<WatchData['clients'][number]>((a, b) => db.from('clients').select('id, code, phones, country, created_at').eq('owner', owner).order('id').range(a, b)),
     db.from('products').select('id, article, brand, created_at').order('created_at', { ascending: false }).limit(60) as PromiseLike<{ data: unknown; error: unknown }>,
     db.from('dog_memory').select('id, text, client, remind_on').eq('owner', owner).not('remind_on', 'is', null).limit(300) as PromiseLike<{ data: unknown; error: unknown }>,
-    db.from('suppliers').select('company, nick').eq('owner', owner).limit(1000) as PromiseLike<{ data: unknown; error: unknown }>,
+    db.from('suppliers').select('company, nick, kinds').eq('owner', owner).limit(1000) as PromiseLike<{ data: unknown; error: unknown }>,
   ]);
   if (newest.error) throw newest.error;
   const newProducts = (newest.data ?? []) as WatchData['newProducts'];

@@ -22,7 +22,7 @@ export interface WatchData {
   newProducts: ShortProduct[];
   sameArticle: ShortProduct[];
   /** from the price lists of the suppliers */ offers?: Offers;
-  /** both names of a supplier: an order has one of them */ suppliers?: { company: string; nick: string }[];
+  /** all the names of a supplier: an order has one of them */ suppliers?: { company: string; nick: string; kinds?: string[] }[];
   /** «запомни…» with a day to remind */ memory?: { id: number; text: string; client: string; remind_on: string }[];
 }
 

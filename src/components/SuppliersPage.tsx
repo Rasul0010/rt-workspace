@@ -12,7 +12,7 @@ import PriceLists from './PriceLists';
 import AllStatements from './AllStatements';
 import SupplierFace from './SupplierFace';
 import SupplierStatement, { type OpenOrder } from './SupplierStatement';
-import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, newFor, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
+import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, newFor, othersOf, sameName, saveSupplier, withoutOther, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
 /** The blue mark of a trusted supplier. */
 const Mark = ({ size = 17 }: { size?: number }) => <BadgeCheck size={size} role="img" aria-label="Проверенный" className="ml-1 inline shrink-0 fill-accent-600 text-white" />;
@@ -65,7 +65,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
     return () => { on = false; clearTimeout(again); };
   }, [owner]);
   const s = q.trim().toLowerCase();
-  const shown = useMemo(() => (list ?? []).filter(x => (!s || [x.company, x.nick, x.address, x.service, x.note, ...sitesOf(x), carWords(x.kinds), ...partsOf(x.kinds), ...x.brands, ...x.places, ...x.sellers.flatMap(p => [p.name, p.phone, p.email])].join(' ').toLowerCase().includes(s))
+  const shown = useMemo(() => (list ?? []).filter(x => (!s || [x.company, x.nick, ...othersOf(x), x.address, x.service, x.note, ...sitesOf(x), carWords(x.kinds), ...partsOf(x.kinds), ...x.brands, ...x.places, ...x.sellers.flatMap(p => [p.name, p.phone, p.email])].join(' ').toLowerCase().includes(s))
     && (!brandOnly || x.brands.some(b => sameName(b, brandOnly)))
     && (!carOnly || hasCars(x.kinds, carOnly))
     && only.every(o => (o === NO_PLACE && !x.places.length) || x.places.includes(o) || x.kinds.includes(o))), [list, s, only, brandOnly, carOnly]);
@@ -92,7 +92,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
         <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900">Поставщики</h1>
         <div role="group" aria-label="Раздел" className="flex w-full rounded-[12px] bg-black/[0.06] p-[3px] sm:ml-auto sm:w-[380px]">{([['pay', 'Оплата'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
       </div>
-      {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onOpenOrder={onOpenOrder} /> : <>
+      {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} /> : <>
       <div className="relative mt-5 flex gap-2" data-filter>
         <div className="relative min-w-0 flex-1">
         <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
@@ -220,7 +220,7 @@ function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDelet
   const phone = supplier.sellers.find(s => s.phone)?.phone, mail = supplier.sellers.find(s => /@/.test(s.email))?.email;
   const action = (name: string, Icon: typeof Phone, href?: string) => { const c = 'flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl bg-white text-[12px] font-medium'; return href ? <a href={href} className={`${c} text-accent-600 transition active:scale-[0.97]`}><Icon size={20} />{name}</a> : <span aria-disabled className={`${c} text-zinc-300`}><Icon size={20} />{name}</span>; };
   const row = (name: string, value: ReactNode) => <div className="px-4 py-2.5"><p className="text-[13px] text-zinc-500">{name}</p><div className="whitespace-pre-line break-words text-[16px] leading-snug text-zinc-900">{value}</div></div>;
-  const kinds = kindsOf(supplier), note = withoutSites(supplier.note), about = !!(kinds || supplier.service || note), sites = sitesOf(supplier);
+  const kinds = kindsOf(supplier), note = withoutSites(supplier.note), others = othersOf(supplier).join(', '), about = !!(kinds || supplier.service || note || others), sites = sitesOf(supplier);
   return (
     <Sheet title={supplier.company} onClose={close}
       left={<button type="button" onClick={() => setEditing(true)} disabled={loading} className={TEXT_BUTTON}>Изменить</button>}
@@ -244,7 +244,7 @@ function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDelet
         <Group title="Запчасти"><div role="group" aria-label="Запчасти" className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={supplier.kinds.includes(p.id)} disabled={marking} onClick={() => void change({ kinds: supplier.kinds.includes(p.id) ? supplier.kinds.filter(k => k !== p.id) : [...supplier.kinds, p.id] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${supplier.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
         {supplier.brands.length > 0 && <Group title="Бренды"><div className="flex flex-wrap gap-1.5 p-3.5">{(allBrands ? supplier.brands : supplier.brands.slice(0, 12)).map(b => <span key={b} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{b}</span>)}{!allBrands && supplier.brands.length > 12 && <button type="button" onClick={() => setAllBrands(true)} className="rounded-full px-2 py-1 text-[14px] font-medium text-accent-600 active:opacity-50">Ещё {supplier.brands.length - 12}</button>}</div></Group>}
         {carsOf(supplier.kinds).length > 0 && <Group title="Автомобили"><div className="flex flex-wrap gap-1.5 p-3.5">{(allCars(supplier.kinds) ? [{ id: 'all', label: 'Все марки', makes: '' }] : carsOf(supplier.kinds)).map(c => <span key={c.id} title={c.makes} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{c.label}</span>)}</div></Group>}
-        {about && <Group>{kinds && row('Тип', kinds)}{supplier.service && row('Сервис', supplier.service)}{note && row('Заметка', note)}</Group>}
+        {about && <Group>{others && row('Другие названия в заказах', others)}{kinds && row('Тип', kinds)}{supplier.service && row('Сервис', supplier.service)}{note && row('Заметка', note)}</Group>}
         <PriceLists owner={owner} supplier={supplier.id} onBusy={setLoading} onBrands={fromList} />
         <SupplierFiles owner={owner} supplier={supplier.id} />
         {error && <p className="px-4 text-[13px] text-red-600">{error}</p>}
@@ -286,6 +286,7 @@ function Edit({ owner, supplier, onDone, onDeleted }: { owner: string; supplier:
           <Field label="Никнейм"><input value={v.nick} onChange={e => set({ nick: e.target.value })} maxLength={60} placeholder="Как называете между собой" className={BARE} /></Field>
           <Field label="Сайт"><input inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={site} onChange={e => { setAsk(''); setError(''); setSite(e.target.value); }} maxLength={300} placeholder="company.com" aria-label="Сайт" className={BARE} /></Field>
         </Group>
+        {othersOf(v).length > 0 && <Group title="Другие названия в заказах"><div className="flex flex-wrap gap-1.5 p-3.5">{othersOf(v).map(n => <span key={n} className="flex h-8 items-center gap-1 rounded-full bg-[#f2f2f7] pl-3 pr-1.5 text-[14px] font-medium text-zinc-900">{n}<button type="button" onClick={() => set({ kinds: withoutOther(v.kinds, n) })} aria-label={`Убрать название ${n}`} className="rounded-full p-1 text-zinc-400 hover:text-zinc-700"><X size={13} /></button></span>)}</div></Group>}
         <section>
           <h3 className={GROUP_TITLE}>Продавцы</h3>
           <div className="space-y-2.5">

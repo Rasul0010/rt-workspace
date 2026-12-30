@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Proforma, ProformaItem } from './supabase';
 import { askedHere, askedKey, pullAsked, setAsked, type Asked } from './paymentRequests';
 import { loadSuppliers, type Supplier } from './suppliers';
-import { accountsOf, isCalled, supplierKey, type BoughtOrder } from './supplierSums';
+import { accountsOf, supplierKey, whoIs, type BoughtOrder } from './supplierSums';
 
 /** The marks «Запрошено» of all devices. `on`: the place that shows them is open. */
 export function useAsked(owner: string, on: boolean) {
@@ -33,6 +33,6 @@ export function useOrderDues(owner: string, order: Proforma | null, items: Profo
     if (!on || !saved || !order?.confirmed) return null;
     const key = supplierKey(name, saved), left = accountsOf([order as BoughtOrder], items, saved).find(a => a.key === key)?.left ?? 0;
     if (!(left > 0.004)) return null;
-    return { left, code: (order.client_code ?? '').trim() || order.number, supplier: saved.find(s => isCalled(s, name)), asked: of(order.id, key), mark: (yes: boolean, sum = left) => mark(order.id, key, yes, sum) };
+    return { left, code: (order.client_code ?? '').trim() || order.number, supplier: whoIs(saved, name), asked: of(order.id, key), mark: (yes: boolean, sum = left) => mark(order.id, key, yes, sum) };
   };
 }
