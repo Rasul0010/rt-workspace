@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BadgeCheck, Check, SlidersHorizontal, ChevronRight, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
+import { BadgeCheck, Check, SlidersHorizontal, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
 import { CARS, PARTS, partsOf, allCars, carWords, carsOf, flipCar, hasCars, setAllCars } from '../lib/carMakes';
 import { plural } from '../lib/watchdog';
 import { sitesOf, typedSites, withSites, withoutSites } from '../lib/sites';
@@ -10,6 +10,7 @@ import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
 import AllStatements from './AllStatements';
+import SupplierFace from './SupplierFace';
 import SupplierStatement, { type OpenOrder } from './SupplierStatement';
 import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, newFor, sameName, saveSupplier, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
@@ -32,7 +33,6 @@ const kindsOf = (s: Supplier) => KINDS.filter(k => s.kinds.includes(k.id)).map(k
 /** Under the place in the list. */
 const tagsOf = (s: Supplier) => [...partsOf(s.kinds), kindsOf(s)].filter(Boolean).join(', ');
 const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900 hover:bg-[#e9e9ee]'}`;
-const Face = ({ name, size = 'sm' }: { name: string; size?: 'sm' | 'lg' }) => { const w = name.trim().split(/[\s.,-]+/).filter(Boolean); return <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#a5abb8] to-[#858b99] font-semibold text-white ${size === 'lg' ? 'h-[84px] w-[84px] text-[34px]' : 'h-11 w-11 text-[16px]'}`}>{((w[0]?.[0] ?? '') + (w[1]?.[0] ?? '')).toUpperCase() || '+'}</span>; };
 
 /** Section «Поставщики»: first the company is saved, then its card takes sellers, contacts, place, brands and service. */
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
@@ -88,22 +88,19 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
   const select = 'h-11 min-w-0 flex-1 cursor-pointer appearance-none bg-transparent text-right text-[15px] text-accent-600 outline-none [text-align-last:right]';
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
-      <div className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900 sm:text-[36px]">Поставщики</h1>
-          <p className="text-[15px] text-zinc-500">{tab === 'pay' ? 'Кому и за какой заказ заплатить' : tab === 'statement' ? 'Все закупки и все оплаты' : list?.length ? plural(list.length, 'компания', 'компании', 'компаний') : '\u00a0'}</p>
-        </div>
-        {tab === 'list' && <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="mb-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700"><Plus size={22} /></button>}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+        <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900">Поставщики</h1>
+        <div role="group" aria-label="Раздел" className="flex w-full rounded-[12px] bg-black/[0.06] p-[3px] sm:ml-auto sm:w-[380px]">{([['pay', 'Оплата'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
       </div>
-      <div role="group" aria-label="Раздел" className="mt-4 flex rounded-[11px] bg-black/[0.06] p-[3px] sm:w-[420px]">{([['pay', 'Оплата'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
       {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onOpenOrder={onOpenOrder} /> : <>
-      <div className="relative mt-4 flex gap-2" data-filter>
+      <div className="relative mt-5 flex gap-2" data-filter>
         <div className="relative min-w-0 flex-1">
         <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск" aria-label="Найти поставщика" className="h-10 w-full rounded-xl bg-black/[0.06] pl-10 pr-9 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-500" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder={list?.length ? `Поиск: ${plural(list.length, 'компания', 'компании', 'компаний')}` : 'Поиск'} aria-label="Найти поставщика" className="h-10 w-full rounded-xl bg-black/[0.06] pl-10 pr-9 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-500" />
         {q && <button type="button" onClick={() => setQ('')} title="Очистить поиск" aria-label="Очистить поиск" className="absolute right-2.5 top-1/2 flex h-[18px] w-[18px] -translate-y-1/2 items-center justify-center rounded-full bg-zinc-400 text-white"><X size={11} strokeWidth={3} /></button>}
         </div>
         <button type="button" onClick={() => setFilter(x => !x)} aria-expanded={filter} aria-label="Фильтр" className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-[15px] font-medium transition active:scale-[0.97] ${filter || chosen.length ? 'bg-accent-600 text-white' : 'bg-black/[0.06] text-zinc-900 hover:bg-black/[0.09]'}`}><SlidersHorizontal size={17} /><span className="hidden sm:inline">Фильтр</span>{chosen.length > 0 && <span>{chosen.length}</span>}</button>
+        <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-accent-600 px-3 text-[15px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700 sm:pr-4"><Plus size={19} /><span aria-hidden className="hidden sm:inline">Добавить</span></button>
         {filter && (
           <div role="dialog" aria-label="Фильтр поставщиков" className="dog-menu absolute right-0 top-12 z-30 max-h-[70vh] w-full overflow-y-auto rounded-[20px] bg-white p-4 shadow-[0_0_0_0.5px_rgb(0_0_0_/_0.12),0_16px_48px_rgb(0_0_0_/_0.18)] sm:w-[380px]">
             <div className="flex h-7 items-center justify-between"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Фильтр</p>{chosen.length > 0 && <button type="button" onClick={reset} className="text-[15px] text-accent-600 active:opacity-50">Сбросить</button>}</div>
@@ -121,17 +118,17 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
       {error ? <p className="py-16 text-center text-sm text-zinc-500">{error}</p> : !list ? (
         <div className="flex h-40 items-center justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-700" /></div>
       ) : !shown.length ? <div className="py-20 text-center"><p className="text-[20px] font-semibold tracking-tight text-zinc-900">{list.length ? 'Ничего не найдено' : 'Нет поставщиков'}</p><p className="mt-1 text-[15px] text-zinc-500">{list.length ? 'Проверьте слово или уберите фильтры.' : 'Нажмите «+», чтобы добавить первого.'}</p></div> : (
-        <div className="mt-4 overflow-hidden rounded-[20px] bg-white">
-          {shown.map(x => { const s0 = x.sellers[0]; return (
-            <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="group relative flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-black/[0.05] hover:bg-black/[0.02]">
-              <Face name={x.company} />
-              <span className="grid min-w-0 flex-1 items-center gap-x-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-                <span className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}<New of={x} /></span>{x.nick && <span className="block truncate text-[14px] text-zinc-500">{x.nick}</span>}<span className={`block truncate text-[13px] lg:hidden ${x.places.length ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', ') || 'Место не указано', ...partsOf(x.kinds)].join(' · ')}</span></span>
-                <span className="hidden min-w-0 lg:block">{s0 && <><span className="block truncate text-[15px] text-zinc-900">{s0.name || s0.phone || s0.email}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</span>{s0.name && (s0.phone || s0.email) && <span className="block truncate text-[13px] text-zinc-500">{s0.phone || s0.email}</span>}</>}</span>
-                <span className="hidden min-w-0 lg:block"><span className="block truncate text-[15px] text-zinc-900">{x.places.join(', ') || <span className="text-zinc-400">Место не указано</span>}</span>{tagsOf(x) && <span className="block truncate text-[13px] text-zinc-500">{tagsOf(x)}</span>}</span>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {shown.map(x => { const s0 = x.sellers[0], about = tagsOf(x); return (
+            <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="flex min-w-0 flex-col rounded-[20px] bg-white p-4 text-left shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)] transition hover:shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_12px_32px_rgb(0_0_0_/_0.09)] active:scale-[0.985]">
+              <span className="flex w-full min-w-0 items-center gap-3">
+                <SupplierFace name={x.company} />
+                <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words text-[16px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}<New of={x} /></span>{x.nick && <span className="block truncate text-[13px] text-zinc-500">{x.nick}</span>}</span>
               </span>
-              <ChevronRight size={17} className="shrink-0 text-zinc-300" />
-              <span className="absolute bottom-0 left-[74px] right-0 h-px bg-black/[0.07] group-last:hidden" />
+              <span className="mt-3 block w-full border-t border-black/[0.07] pt-3 text-[14px] leading-snug">
+                <span className={`block truncate ${s0 ? 'text-zinc-900' : 'text-zinc-400'}`}>{s0 ? <>{[s0.name, s0.phone || s0.email].filter(Boolean).join(' · ')}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</> : 'Контакта нет'}</span>
+                <span className={`mt-0.5 block truncate ${x.places.length || about ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', '), about].filter(Boolean).join(' · ') || 'Место не указано'}</span>
+              </span>
             </button>
           ); })}
         </div>
@@ -188,7 +185,7 @@ function NewSupplier({ owner, list, onClose, onOpen, onSaved }: { owner: string;
       left={<button type="button" onClick={onClose} className={TEXT_BUTTON}>Отмена</button>}
       right={<button type="submit" form="new-supplier" disabled={!name.trim() || busy || !!have} className={`${TEXT_BUTTON} font-semibold`}>{busy ? 'Сохраняю…' : 'Готово'}</button>}>
       <form id="new-supplier" onSubmit={e => { e.preventDefault(); void save(); }} className="px-4 pb-8">
-        <div className="flex flex-col items-center pb-6"><Face name={name} size="lg" /><h2 className="mt-3 text-[22px] font-bold tracking-tight text-zinc-900">Новый поставщик</h2></div>
+        <div className="flex flex-col items-center pb-6"><SupplierFace name={name} size="lg" /><h2 className="mt-3 text-[22px] font-bold tracking-tight text-zinc-900">Новый поставщик</h2></div>
         <Group>
           <Field label="Компания"><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={200} placeholder="Название" aria-label="Название компании" className={BARE} /></Field>
           <Field label="Никнейм"><input value={nick} onChange={e => setNick(e.target.value)} maxLength={60} placeholder="Как называете между собой" className={BARE} /></Field>
@@ -230,7 +227,7 @@ function Card({ owner, onOpenOrder, supplier, fresh, onClose, onChanged, onDelet
       right={<button type="button" onClick={close} disabled={loading} title="Закрыть" aria-label="Закрыть" className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.06] text-zinc-600 transition active:scale-95 hover:bg-black/[0.1] disabled:opacity-40"><X size={16} /></button>}>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
         <div>
-          <div className="flex flex-col items-center text-center"><Face name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}<New of={supplier} /></h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
+          <div className="flex flex-col items-center text-center"><SupplierFace name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}<New of={supplier} /></h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
           <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}{action('Написать', Mail, mail && `mailto:${mail.trim()}`)}
             <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition active:scale-[0.97] ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
