@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
+import { Contact, Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
 import { getAccountantPassword, getDeliveryPassword } from './LoginPage';
 import { supabase } from '../lib/supabase';
 import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib/openProforma';
 import { openOrder } from '../lib/openOrder';
 import type { DeviceMode } from '../App';
 import NotificationBell from './NotificationBell';
-import SupplierIcon from './SupplierIcon';
 import type { Target } from '../lib/watchdog';
 import type { Place } from '../lib/dogActions';
 import { requestFocus, takeOpenFromUrl, parseOpen, type FocusKind } from '../lib/focus';
@@ -51,7 +50,7 @@ function buildTabs(role: StaffRole): { id: Tab; label: string; icon: (size: numb
     { id: 'requests',   label: 'Запросы',     icon: (s) => <ClipboardList size={s} /> },
     { id: 'orders',     label: 'Заказы',      icon: (s) => <ScrollText size={s} /> },
     { id: 'clients',    label: 'Клиенты',     icon: (s) => <UsersRound size={s} /> },
-    { id: 'suppliers',  label: 'Поставщики',  icon: (s) => <SupplierIcon size={s + 2} /> },
+    { id: 'suppliers',  label: 'Поставщики',  icon: (s) => <Contact size={s} /> },
     { id: 'products',   label: 'Товары',      icon: (s) => <Boxes size={s} /> },
     { id: 'delivery',   label: 'Бухгалтерия', icon: (s) => <PieChart size={s} /> },
   ];
