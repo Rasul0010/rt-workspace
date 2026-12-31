@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Camera, Check, FileText, MessageCircle, Phone, Plus, UserRound, Wallet, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Check, FileText, MessageCircle, Phone, Plus, UserRound, Users, Wallet, X } from 'lucide-react';
 import { eraseCancelled, ownCancelled, payerDone, payerUndo, payoutBalance, photoLinks, usePayouts, type Cancelled, type PayerRow, type PayoutKind } from '../lib/payouts';
 import { askedHere, askedKey, pullAsked, setAsked } from '../lib/paymentRequests';
 import { isCalled, type Supplier } from '../lib/suppliers';
@@ -96,8 +96,8 @@ export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutC
   const count = (n: number) => n > 0 && <span data-count className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 align-middle text-[12px] font-semibold leading-none tabular-nums text-white">{n}</span>;
   return <>
     <div className="mt-4 divide-y divide-white/15 rounded-[20px] bg-accent-600 px-4 py-1 text-white sm:flex sm:flex-wrap sm:gap-x-6 sm:gap-y-3 sm:divide-y-0 sm:py-4">
-      {row(<ArrowUp size={19} />, 'Нужно выдать', list ? money(sum) : '…', todo.length > 0 && <span data-people>{whom(todo)}</span>)}
-      {takes.length > 0 && row(<ArrowDown size={19} />, 'Нужно получить', money(all(takes)), <span data-people-in>{whom(takes)}</span>)}
+      {row(<ArrowUp size={19} />, 'Нужно выдать', list ? money(sum) : '…', todo.length > 0 && <span data-people className="mt-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-accent-700"><Users size={13} aria-hidden />{whom(todo)}</span>)}
+      {takes.length > 0 && row(<ArrowDown size={19} />, 'Нужно получить', money(all(takes)), <span data-people-in className="mt-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-accent-700"><Users size={13} aria-hidden />{whom(takes)}</span>)}
       {own.length > 0 && row(<UserRound size={18} />, act ? 'Лично вам' : 'Бухгалтеру лично', money(all(own)))}
       {has !== null && row(<Wallet size={18} />, act ? 'В наличии' : 'В наличии у бухгалтера', money(has), undefined, true)}
     </div>
