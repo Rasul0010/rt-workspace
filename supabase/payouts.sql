@@ -137,9 +137,8 @@ language plpgsql security definer set search_path = '' as $$
 declare one uuid; mine uuid[];
 begin
   if public.app_role() is distinct from 'payer' then raise exception 'not allowed'; end if;
-  -- money taken from somebody needs no photo; a file outside proof/ is never accepted, or he could open any ID by it
-  if done and (coalesce(cardinality(payer_done.photos), 0) > 4 or exists (select 1 from unnest(payer_done.photos) f where f is null or f not like 'proof/%')
-    or (coalesce(cardinality(payer_done.photos), 0) = 0 and exists (select 1 from public.payouts p where p.id = any(ids) and p.kind = 'out'))) then raise exception 'no photo'; end if;
+  -- the photo is not a must; a file outside proof/ is never accepted, or he could open any ID by it
+  if done and (coalesce(cardinality(payer_done.photos), 0) > 4 or exists (select 1 from unnest(payer_done.photos) f where f is null or f not like 'proof/%')) then raise exception 'wrong photo'; end if;
   if done then
     with u as (update public.payouts p set done_at = now(), proof = coalesce(payer_done.photos, '{}') where p.id = any(ids) and p.off_at is null and p.done_at is null returning p.id) select array_agg(u.id) into mine from u;
     -- the money is given in any case: a mark that failed leaves «Оплатил» to the owner

@@ -70,6 +70,14 @@ async function caller(req: Request) {
   const { data: me } = await db.from('app_users').select('role').eq('user_id', data.user.id).maybeSingle();
   return { id: data.user.id, role: (me?.role ?? '') as string };
 }
+/** The role as the base itself sees it. `caller` refuses a sign-in that was ended on another device, while the base still takes it for up to an hour:
+ *  the payout was saved and nobody was told. Only for telling, never for making or deleting an account. */
+async function roleInBase(req: Request) {
+  const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1/rpc/my_account`, { method: 'POST', headers: { apikey: Deno.env.get('SUPABASE_ANON_KEY')!, Authorization: req.headers.get('Authorization') ?? '', 'Content-Type': 'application/json' }, body: '{}' });
+  if (!r.ok) return '';
+  const d = await r.json(), row = Array.isArray(d) ? d[0] : d;
+  return String(row?.role ?? '');
+}
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const aed = (n: number) => `${n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} AED`;
 
@@ -109,9 +117,9 @@ Deno.serve(async req => {
     }
 
     if (body.action === 'payout') {
-      const me = await caller(req), event = String(body.event ?? ''), ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x: string) => UUID.test(x)).slice(0, 50);
-      if (!me || !(me.role === 'admin' ? event === 'new' || event === 'off' : me.role === 'payer' && (event === 'ready' || event === 'done'))) return json({ error: 'not allowed' }, 403);
-      return json({ sent: ids.length ? await payout(me.role, event, ids) : 0 });
+      const role = await roleInBase(req), event = String(body.event ?? ''), ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x: string) => UUID.test(x)).slice(0, 50);
+      if (!(role === 'admin' ? event === 'new' || event === 'off' : role === 'payer' && (event === 'ready' || event === 'done'))) return json({ error: 'not allowed' }, 403);
+      return json({ sent: ids.length ? await payout(role, event, ids) : 0 });
     }
 
     if (body.action === 'payer-add' || body.action === 'payer-remove') {
