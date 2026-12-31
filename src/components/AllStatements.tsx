@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, MoreHorizontal, Paperclip, X } from 'lucide-react';
-import { GROUP_TITLE } from '../lib/sheet';
+import { GROUP_TITLE, HERO } from '../lib/sheet';
 import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { plural } from '../lib/watchdog';
 import { type Supplier } from '../lib/suppliers';
@@ -12,7 +12,7 @@ import AskPayment, { AskNotes } from './AskPayment';
 import DeliveryView, { Window } from './DeliveryView';
 import Receipts from './Receipts';
 import { RECEIPT_TYPES, receiptWrong, refsOf, stillShort, useBrought, useReceipts } from '../lib/supplierDelivery';
-import SupplierFace, { colorsFor } from './SupplierFace';
+import SupplierFace from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
 import { useAsked } from '../lib/useOrderDues';
 import { paySupplier, undoPaid, type PaidUndo } from '../lib/paySupplier';
@@ -22,9 +22,6 @@ import { Statement, howName, type OpenOrder } from './SupplierStatement';
 
 const FEW = 5;
 const CARD = 'overflow-hidden rounded-[20px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)]';
-/** The dark card with the main sum: the one place the eye goes to first. */
-const HERO = 'rounded-[24px] bg-accent-700 bg-gradient-to-br from-accent-600 to-accent-800 p-5 text-white shadow-[0_12px_32px_rgb(0_0_0_/_0.18)] sm:p-6';
-const COLS = 'mt-5 grid items-start gap-5';
 const PRESS = 'transition-colors hover:bg-black/[0.02] active:bg-black/[0.04]';
 const month = (d: string) => { if (!d) return 'Дата не указана'; const s = new Date(`${d}T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, ''); return s[0].toUpperCase() + s.slice(1); };
 const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов');
@@ -45,8 +42,8 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'all' | 'paid'>('all');
   const [how, setHow] = useState<PaidHow | 'none' | ''>('');
-  const box = useRef<HTMLDivElement>(null), [wide, setWide] = useState(true), [fits, setFits] = useState(true); // two columns fit; an order fits in one line
-  useEffect(() => { const el = box.current; if (!el) return; const f = () => { setWide(el.clientWidth >= 820); setFits(el.clientWidth >= 580); }; f(); const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect(); }, []);
+  const box = useRef<HTMLDivElement>(null), [fits, setFits] = useState(true); // an order fits in one line
+  useEffect(() => { const el = box.current; if (!el) return; const f = () => setFits(el.clientWidth >= 580); f(); const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect(); }, []);
   const [open, setOpen] = useState('');
   const [whole, setWhole] = useState(false); // all the orders without a price are shown
   const [again, setAgain] = useState(0); // read the orders once more
@@ -77,7 +74,6 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const mine = list ?? [], cur = SUPPLIER_CURRENCY, sum = (f: (a: SupplierAccount) => number) => mine.reduce((s, a) => s + f(a), 0);
   const owed = mine.filter(a => a.left > 0.004), left = sum(a => a.left);
   const payments = useMemo(() => (list ?? []).flatMap(a => a.orders.flatMap(o => o.payments.map((p, i) => ({ ...p, id: `${a.key}|${o.id}|${i}`, supplier: a.company, a, order: o })))).sort((a, b) => b.on.localeCompare(a.on) || b.order.date.localeCompare(a.order.date)), [list]);
-  const colors = useMemo(() => colorsFor((list ?? []).map(a => a.company)), [list]), color = (a: SupplierAccount) => colors.get(a.company) ?? '#8e8e93';
   const refs = (a: SupplierAccount) => refsOf(whoIs(suppliers ?? [], a.company), a.key);
   // What there is to do: to ask or to pay, and the orders still to come. -1: not known yet.
   const toDo = list ? owed.reduce((n, a) => n + a.orders.filter(o => o.left > 0.004 && (requests.of(o.id, a.key) || o.clientPaid === 'yes')).length, 0) : -1;
@@ -88,7 +84,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   if (!list) return frame(note('Считаю…'));
   if (!list.length) return frame(note('Подтверждённых заказов с поставщиками пока нет'));
 
-  if (view === 'delivery') return frame(<><DeliveryView owner={owner} list={mine} suppliers={suppliers ?? []} wide={wide} brought={brought} onOpenOrder={onOpenOrder} /><AskNotes /></>);
+  if (view === 'delivery') return frame(<><DeliveryView owner={owner} list={mine} suppliers={suppliers ?? []} fits={fits} brought={brought} onOpenOrder={onOpenOrder} /><AskNotes /></>);
   const all = periods([...mine.flatMap(a => a.orders.map(o => o.date)), ...payments.map(p => p.on)]), when = all.find(p => p.id === period) ?? all[0], inside = (d: string) => !when.from || (d >= when.from && d <= when.to);
   const shown = open ? list.filter(a => a.key === open) : [];
   const wasAsked = (a: SupplierAccount, o: StatementOrder) => requests.of(o.id, a.key);
@@ -177,16 +173,16 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
     // The purchases by the day of the order, the payments by their own day.
     const bought = (when.from ? mine.map(a => { const l = a.orders.filter(o => inside(o.date)), s = (f: (o: StatementOrder) => number) => l.reduce((n, o) => n + f(o), 0); return { ...a, orders: l, total: s(o => o.total), paid: s(o => o.paid), left: s(o => o.left), noPrice: s(o => o.noPrice) }; }) : mine).filter(a => a.orders.length), sum = (f: (a: SupplierAccount) => number) => bought.reduce((s, a) => s + f(a), 0), left = sum(a => a.left);
     const seen = payments.filter(p => inside(p.on)).filter(p => !how || (how === 'none' ? !p.how && !p.archive : p.how === how)), months = [...new Set(seen.map(p => month(p.on)))], noPrice = sum(a => a.noPrice), total = sum(a => a.total), paid = sum(a => a.paid);
-    const fact = (name: string, value: number, dot: string) => <div className="flex items-center gap-2 text-[15px]"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: dot }} /><span className="flex-1 text-white/60">{name}</span><span className="font-semibold tabular-nums">{money(value)}</span></div>;
+    const fact = (name: string, value: number, dot: string) => <div className={`flex items-center gap-2 text-[15px] ${fits ? '' : 'w-full'}`}><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: dot }} /><span className={`text-white/75 ${fits ? '' : 'flex-1'}`}>{name}</span><span className="font-semibold tabular-nums">{money(value)}</span></div>;
     const part = (id: 'all' | 'paid', name: string) => <button type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`h-9 flex-1 rounded-[9px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>;
     return (
-      <div className={COLS} style={wide ? { gridTemplateColumns: 'minmax(0, 360px) minmax(0, 1fr)' } : undefined}>
+      <div className="mt-5 space-y-5">
         <div className="min-w-0">
           <div className={HERO}>
-            <div className="flex items-center justify-between gap-3"><p className="text-[14px] text-white/60">Закуплено, {cur}</p><label className="relative flex h-8 min-w-0 items-center rounded-full bg-white/15 pl-3 pr-2 text-[14px] font-medium transition hover:bg-white/20"><span className="truncate">{when.name}</span><ChevronDown size={16} className="ml-1 shrink-0 text-white/70" /><select value={when.id} onChange={e => setPeriod(e.target.value)} aria-label="Период" className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-[16px] text-zinc-900 opacity-0">{all.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
-            <p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight sm:text-[40px]">{money(total)}</p>
-            <div className="mt-4 flex h-2.5 gap-[2px] overflow-hidden rounded-full bg-white/10">{paid > 0.004 && <span className="bg-[#30d158]" style={{ flex: `${paid} 0 0` }} />}{left > 0.004 && <span className="bg-[#ff9f0a]" style={{ flex: `${left} 0 0` }} />}</div>
-            <div className="mt-4 space-y-1.5">{fact('Оплачено', paid, '#30d158')}{fact('Осталось оплатить', left, '#ff9f0a')}</div>
+            <div className="flex items-center justify-between gap-3"><p className="text-[15px] text-white/75">Закуплено, {cur}</p><label className="relative flex h-8 min-w-0 items-center rounded-full bg-white/15 pl-3 pr-2 text-[14px] font-medium transition hover:bg-white/20"><span className="truncate">{when.name}</span><ChevronDown size={16} className="ml-1 shrink-0 text-white/70" /><select value={when.id} onChange={e => setPeriod(e.target.value)} aria-label="Период" className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-[16px] text-zinc-900 opacity-0">{all.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
+            <p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight sm:text-[44px]">{money(total)}</p>
+            <div className="mt-4 flex h-2.5 gap-[2px] overflow-hidden rounded-full bg-white/10">{paid > 0.004 && <span className="bg-[#7fb8a0]" style={{ flex: `${paid} 0 0` }} />}{left > 0.004 && <span className="bg-white" style={{ flex: `${left} 0 0` }} />}</div>
+            <div className={`mt-4 flex ${fits ? 'gap-8' : 'flex-col gap-1.5'}`}>{fact('Оплачено', paid, '#7fb8a0')}{fact('Осталось оплатить', left, '#ffffff')}</div>
           </div>
           {noPrice > 0 && <p className="mt-3 px-1 text-[13px] text-zinc-500">Без цены закупки: {plural(noPrice, 'позиция', 'позиции', 'позиций')}, в суммы не входят</p>}
         </div>
@@ -195,9 +191,9 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           {when.from && <p className="mt-3 px-1 text-[13px] text-zinc-500">{tab === 'all' ? 'По дате заказа' : 'По дате оплаты'}: {showDay(when.from)} – {showDay(when.to)}</p>}
           {tab === 'all' ? <><SameNames owner={owner} list={mine} suppliers={suppliers ?? []} onChanged={onSupplier} /><NoPrices owner={owner} list={mine} onSaved={() => setAgain(n => n + 1)} onOpenOrder={onOpenOrder} />{!bought.length && <div className={`mt-4 ${CARD}`}><p className="px-4 py-6 text-center text-[15px] text-zinc-500">За этот период закупок нет</p></div>}<div className={`mt-4 divide-y divide-black/[0.07] ${CARD}`}>{[...bought].sort((a, b) => b.total - a.total || a.company.localeCompare(b.company, 'ru')).map(a => (
             <button key={a.key} type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 px-4 py-3 text-left ${PRESS}`}>
-              <SupplierFace name={a.company} color={color(a)} />
+              <SupplierFace calm name={a.company} />
               <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{a.company}</span><span className="block text-[13px] text-zinc-500">{orders(a.orders.length)}</span></span>
-              <span className="shrink-0 text-right tabular-nums"><span className="block text-[16px] font-semibold text-zinc-900">{money(a.total)}</span><span className={`block text-[13px] ${a.left > 0.004 ? 'text-[#c45500]' : 'text-zinc-500'}`}>{a.left > 0.004 ? `осталось ${money(a.left)}` : a.orders.some(o => o.unknown > 0) ? 'не все цены указаны' : 'всё оплачено'}</span></span>
+              <span className="shrink-0 text-right tabular-nums"><span className="block text-[16px] font-semibold text-zinc-900">{money(a.total)}</span><span className={`block text-[13px] ${a.left > 0.004 ? 'font-medium text-accent-700' : 'text-zinc-400'}`}>{a.left > 0.004 ? `осталось ${money(a.left)}` : a.orders.some(o => o.unknown > 0) ? 'не все цены указаны' : 'всё оплачено'}</span></span>
               <ChevronRight size={17} className="shrink-0 text-zinc-300" />
             </button>
           ))}</div></> : <>
@@ -208,7 +204,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
                 <p className={`${GROUP_TITLE} flex justify-between gap-3`}><span>{m}</span><span className="tabular-nums">{money(l.reduce((s, p) => s + p.sum, 0))}</span></p>
                 <div className={`divide-y divide-black/[0.07] ${CARD}`}>{l.map(p => (
                   <div key={p.id} className="flex items-center"><button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(p.order)} aria-label={`Открыть заказ ${p.order.number}`} className={`flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left ${receipts.ready === 'ok' ? 'pr-2' : 'pr-4'} ${PRESS}`}>
-                    <SupplierFace name={p.supplier} color={colors.get(p.supplier)} />
+                    <SupplierFace calm name={p.supplier} />
                     <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{p.supplier}</span><span className="block text-[13px] text-zinc-500">{[p.on && showDay(p.on), `заказ ${p.order.number || 'без номера'}`, p.order.client].filter(Boolean).join(' · ')}</span></span>
                     <span className="shrink-0 text-right"><span className="block text-[16px] font-semibold tabular-nums text-zinc-900">{money(p.sum)}</span><span className={`block text-[13px] ${p.how ? 'text-zinc-500' : 'text-zinc-400'}`}>{howName(p.how, p.archive)}</span></span>
                   </button>{receipts.ready === 'ok' && (() => { const n = receipts.of(p.order.id, refs(p.a)).length; return <button type="button" aria-haspopup="dialog" onClick={() => setSlipsOf({ a: p.a, o: p.order })} title={n ? 'Чек из банка' : 'Добавить чек'} aria-label={n ? `Чек: ${p.supplier}, заказ ${p.order.number}` : `Добавить чек: ${p.supplier}, заказ ${p.order.number}`} className={`mr-2.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95 ${n ? 'bg-accent-50 text-accent-700' : 'text-zinc-300 hover:text-zinc-500'}`}><Paperclip size={17} /></button>; })()}</div>

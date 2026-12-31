@@ -1,8 +1,8 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MapPin, MessageCircle } from 'lucide-react';
+import { MapPin, MessageCircle, MoreHorizontal } from 'lucide-react';
 import { plural } from '../lib/watchdog';
-import { GROUP, GROUP_TITLE } from '../lib/sheet';
+import { GROUP, GROUP_TITLE, HERO } from '../lib/sheet';
 import { type Supplier } from '../lib/suppliers';
 import { whoIs } from '../lib/supplierSums';
 import { showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
@@ -14,7 +14,6 @@ import type { OpenOrder } from './SupplierStatement';
 
 const CARD = 'overflow-hidden rounded-[20px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)]';
 const LIGHT = 'h-9 shrink-0 rounded-full bg-accent-50 px-3.5 text-[14px] font-medium text-accent-700 transition active:scale-[0.96] hover:bg-accent-100 disabled:opacity-40';
-const MAIN = 'h-9 shrink-0 rounded-full bg-accent-600 px-3.5 text-[14px] font-medium text-white transition active:scale-[0.96] hover:bg-accent-700 disabled:opacity-40';
 const today = () => new Date().toLocaleDateString('sv-SE');
 const OFF = 'Доставка ещё не включена в базе', BROKEN = 'Не получилось загрузить. Проверьте интернет и обновите страницу';
 
@@ -88,9 +87,10 @@ function likeOthers(places: Record<string, Place>, saved: Supplier[], mine: stri
 }
 
 /** «Доставка»: which goods the supplier still has to bring, where, and what he has already brought. Orders in the archive are over. */
-export default function DeliveryView({ owner, list, suppliers, wide, brought, onOpenOrder }: { owner: string; list: SupplierAccount[]; suppliers: Supplier[]; wide: boolean; brought: ReturnType<typeof useBrought>; onOpenOrder?: OpenOrder }) {
+export default function DeliveryView({ owner, list, suppliers, fits, brought, onOpenOrder }: { owner: string; list: SupplierAccount[]; suppliers: Supplier[]; /** an order fits in one line */ fits: boolean; brought: ReturnType<typeof useBrought>; onOpenOrder?: OpenOrder }) {
   const places = usePlaces(owner), single = useOrderPlaces(owner);
   const [editOne, setEditOne] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
+  const [more, setMore] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null); // «⋯» of an order
   const [edit, setEdit] = useState(''), [send, setSend] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const [check, setCheck] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
@@ -114,40 +114,70 @@ export default function DeliveryView({ owner, list, suppliers, wide, brought, on
     try { await write(a, o, on ? [] : null); } catch (e) { setError((e as Error).message); }
     setBusy('');
   }
-  const group = (title: string, l: typeof rows, over: boolean) => l.length > 0 && (
+  const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов'), daysOf = (o: StatementOrder) => (o.date ? Math.round((Date.parse(today()) - Date.parse(o.date.slice(0, 10))) / 864e5) : 0);
+  const label = (a: SupplierAccount, o: StatementOrder) => `${nameOf(a)}, заказ ${o.number}`, bring = (a: SupplierAccount, o: StatementOrder) => { setMore(null); if (brought.checks) setCheck({ a, o }); else void mark(a, o, true); };
+  // one address is seen: where this order goes. The common one is changed in «⋯»
+  const editPlace = (a: SupplierAccount, o: StatementOrder) => { setMore(null); if (single.ready === 'ok') setEditOne({ a, o }); else setEdit(a.key); };
+  /** One order: who and which, where to, what to do. On a phone the buttons stand beside the address. */
+  const row = (a: SupplierAccount, o: StatementOrder, name: ReactNode, over: boolean) => {
+    const b = brought.of(o.id, refs(a)), off = busy === `${a.key}|${o.id}`, short = over ? [] : shortOf(a, o), to = placeOf(a, o), number = `Заказ ${o.number || 'без номера'}`, days = over ? 0 : daysOf(o);
+    const about = <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="block max-w-full break-words py-0.5 text-left text-[14px] leading-snug text-zinc-500 enabled:hover:text-accent-700">
+      <span className={name ? '' : 'font-medium text-zinc-700'}>{o.client || number}</span>{` · ${[o.client && number, showDay(o.date), plural(o.lines.length, 'позиция', 'позиции', 'позиций')].filter(Boolean).join(' · ')}`}{days >= 3 && <span className={days >= 7 ? 'text-amber-700' : ''}>{` · ждём ${plural(days, 'день', 'дня', 'дней')}`}</span>}
+      {short.length > 0 && b && <span className="block text-[13px] text-amber-700">{`Привезли ${o.lines.length - short.length} из ${o.lines.length}, ${showDay(b.day)}. Не хватает: `}{short.slice(0, 3).map(s => `${s.article || 'Товар'} ${s.left} шт${s.bad > 0 ? `, из них брак ${s.bad}` : ''}`).join('; ')}{short.length > 3 && ` и ещё ${short.length - 3}`}</span>}
+    </button>;
+    const where = over ? <p className="break-words text-[14px] leading-snug text-zinc-500">{b && ['Доставлено ' + showDay(b.day), b.address].filter(Boolean).join(' · ')}</p>
+      : <button type="button" aria-haspopup="dialog" onClick={() => editPlace(a, o)} aria-label={`Адрес заказа ${label(a, o)}`} className="flex max-w-full items-start gap-1 py-0.5 text-left text-[14px] leading-snug text-accent-600 active:opacity-50"><MapPin size={15} className="mt-[2px] shrink-0" /><span className="line-clamp-2 min-w-0 break-words">{to?.address || (to?.how ? 'Есть инструкция, добавить адрес' : 'Указать адрес')}</span></button>;
+    const act = <div className={`flex shrink-0 items-center gap-1 ${fits ? '' : '-mr-1.5'}`}>
+      {!over && (to?.address || to?.how) && <button type="button" aria-haspopup="dialog" onClick={() => setSend({ a, o })} title="Отправить адрес" aria-label={`Отправить адрес ${label(a, o)}`} className={`flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium text-accent-700 transition hover:bg-black/[0.04] active:scale-[0.96] ${fits ? 'px-3' : 'w-9'}`}><MessageCircle size={18} />{fits && 'Отправить адрес'}</button>}
+      {!over && <button type="button" disabled={off} onClick={() => bring(a, o)} aria-label={`Доставил ${label(a, o)}`} className={LIGHT}>Доставил</button>}
+      <button type="button" aria-haspopup="dialog" disabled={off} onClick={() => setMore({ a, o })} aria-label={`Ещё: ${label(a, o)}`} title="Ещё" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-black/[0.05] hover:text-zinc-700 active:scale-95"><MoreHorizontal size={19} /></button>
+    </div>;
+    return fits ? <div key={o.id} className="flex items-center gap-4 px-5 py-2.5"><div className="min-w-0 flex-1">{name}{about}{where}</div>{act}</div>
+      : <div key={o.id} className="px-4 py-2.5">{name}{about}<div className="flex items-center justify-between gap-2"><div className="min-w-0 flex-1">{where}</div>{act}</div></div>;
+  };
+  const group = (title: string, hint: string, l: typeof rows, over: boolean) => l.length > 0 && (
     <section aria-label={title}>
-      <h2 className="mb-2 flex items-baseline gap-2 px-1 text-[20px] font-bold tracking-tight text-zinc-900">{title}<span className="text-[15px] font-medium text-zinc-400">{l.reduce((n, r) => n + r.orders.length, 0)}</span></h2>
-      <div className={`divide-y divide-black/[0.08] ${CARD}`}>{l.map(({ a, orders }) => { const p = places.of(refs(a)); return (
-        <div key={a.key} className={wide ? 'grid' : ''} style={wide ? { gridTemplateColumns: 'minmax(0, 300px) minmax(0, 1fr)' } : undefined}>
-          <div className={wide ? 'py-3 pl-5' : 'px-4 pt-3.5'}>
-            <p className="break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{nameOf(a)}</p>
-            {!over && <button type="button" onClick={() => setEdit(a.key)} aria-label={`Адрес доставки ${nameOf(a)}`} className="mt-0.5 flex max-w-full items-start gap-1 text-left text-[14px] text-accent-600 active:opacity-50"><MapPin size={15} className="mt-[3px] shrink-0" /><span className={`line-clamp-2 min-w-0 break-words ${p?.address ? 'text-zinc-500' : ''}`}>{p?.address || (p?.how ? 'Есть инструкция, добавить адрес' : 'Указать адрес')}</span></button>}
-          </div>
-          <div className="min-w-0 divide-y divide-black/[0.05]">{orders.map(o => { const b = brought.of(o.id, refs(a)), off = busy === `${a.key}|${o.id}`, short = over ? [] : shortOf(a, o), own = single.of(o.id, refs(a)), to = own ?? p, number = `Заказ ${o.number || 'без номера'}`, days = !over && o.date ? Math.round((Date.parse(today()) - Date.parse(o.date.slice(0, 10))) / 864e5) : 0; return (
-            <div key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 sm:flex-nowrap sm:px-5">
-              <div className="min-w-[150px] flex-1"><button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="group block w-full text-left">
-                <span className="block break-words text-[15px] font-medium text-zinc-900 group-enabled:group-hover:text-accent-700">{o.client || number}</span>
-                <span className="block break-words text-[13px] text-zinc-500">{[o.client && number, showDay(o.date), plural(o.lines.length, 'позиция', 'позиции', 'позиций')].filter(Boolean).join(' · ')}{days >= 3 && <span className={days >= 7 ? 'font-medium text-amber-700' : ''}>{` · ждём ${plural(days, 'день', 'дня', 'дней')}`}</span>}</span>
-                {short.length > 0 && b && <span className="mt-1 block break-words text-[13px] text-amber-700">{`Привезли ${o.lines.length - short.length} из ${o.lines.length}, ${showDay(b.day)}. Не хватает: `}{short.slice(0, 3).map(s => `${s.article || 'Товар'} ${s.left} шт${s.bad > 0 ? `, из них брак ${s.bad}` : ''}`).join('; ')}{short.length > 3 && ` и ещё ${short.length - 3}`}</span>}
-                {over && b && <span className="block break-words text-[13px] text-accent-700">{['Доставлено ' + showDay(b.day), b.address].filter(Boolean).join(' · ')}</span>}
-              </button>
-              {!over && single.ready === 'ok' && <button type="button" aria-haspopup="dialog" onClick={() => setEditOne({ a, o })} aria-label={`Адрес заказа ${nameOf(a)}, заказ ${o.number}`} className="mt-1 flex max-w-full items-start gap-1 text-left text-[13px] text-accent-600 active:opacity-50"><MapPin size={14} className="mt-[2px] shrink-0" /><span className={`line-clamp-2 min-w-0 break-words ${own ? 'font-medium' : ''}`}>{own ? own.address || 'Своя инструкция' : p?.address ? 'Другой адрес' : 'Адрес заказа'}</span></button>}</div>
-              <div className="ml-auto flex shrink-0 items-center gap-1.5">{over ? <button type="button" disabled={off} onClick={() => void mark(a, o, false)} aria-label={`Вернуть в ожидание ${nameOf(a)}, заказ ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Вернуть</button> : <>
-                {(to?.address || to?.how) && <button type="button" aria-haspopup="dialog" onClick={() => setSend({ a, o })} aria-label={`Отправить адрес ${nameOf(a)}, заказ ${o.number}`} className={`${LIGHT} flex items-center gap-1.5`}><MessageCircle size={17} />Отправить адрес</button>}
-                <button type="button" disabled={off} onClick={() => (brought.checks ? setCheck({ a, o }) : void mark(a, o, true))} aria-label={`Доставил ${nameOf(a)}, заказ ${o.number}`} className={MAIN}>Доставил</button></>}</div>
-            </div>
-          ); })}</div>
-        </div>
-      ); })}</div>
+      <h2 className="mb-2 flex items-baseline justify-between gap-3 px-1 text-[20px] font-bold tracking-tight text-zinc-900">{title}<span className="text-right text-[14px] font-normal tracking-normal text-zinc-500">{hint}</span></h2>
+      <div className={`divide-y divide-black/[0.07] ${CARD}`}>{l.map(({ a, orders: of }) => {
+        const name = <p className="break-words text-[16px] font-semibold leading-snug tracking-tight text-zinc-900">{nameOf(a)}</p>;
+        return of.length === 1 ? <div key={a.key}>{row(a, of[0], name, over)}</div>
+          : <div key={a.key} className="pb-1"><div className="px-4 pb-1.5 pt-2.5 sm:px-5">{name}<p className="text-[14px] text-zinc-500">{orders(of.length)}</p></div><div className="ml-4 divide-y divide-black/[0.05] border-l-2 border-black/[0.06] sm:ml-5">{of.map(o => row(a, o, null, over))}</div></div>;
+      })}</div>
     </section>
   );
+  const all = waiting.flatMap(r => r.orders.map(o => ({ a: r.a, o }))), long = all.filter(x => daysOf(x.o) >= 7).length, part2 = all.filter(x => shortOf(x.a, x.o).length > 0).length;
+  /** Everything else that can be done with an order. */
+  const moreOf = more && (() => {
+    const { a, o } = more, over = isDone(a, o), to = placeOf(a, o), item = 'flex min-h-[48px] w-full items-center px-4 text-left text-[16px] text-zinc-900 transition-colors hover:bg-black/[0.03] active:bg-black/[0.05]', then = (f: () => void) => () => { setMore(null); f(); };
+    return (
+      <Window label="Действия с доставкой" onClose={() => setMore(null)}>
+        <p className="break-words text-center text-[17px] font-semibold tracking-tight text-zinc-900">{nameOf(a)}</p>
+        <p className="mt-0.5 break-words text-center text-[14px] text-zinc-500">{[o.client, `Заказ ${o.number || 'без номера'}`, showDay(o.date)].filter(Boolean).join(' · ')}</p>
+        <div className="mt-4 divide-y divide-black/[0.07] overflow-hidden rounded-[16px] bg-black/[0.03]">
+          {over ? <button type="button" onClick={then(() => void mark(a, o, false))} aria-label={`Вернуть в ожидание ${label(a, o)}`} className={item}>Ещё не доставил, вернуть</button> : <>
+            {(to?.address || to?.how) && <button type="button" onClick={then(() => setSend({ a, o }))} className={item}>Отправить адрес</button>}
+            {single.ready === 'ok' && <button type="button" onClick={() => editPlace(a, o)} className={item}>Адрес этого заказа</button>}
+            <button type="button" onClick={then(() => setEdit(a.key))} aria-label={`Адрес доставки ${nameOf(a)}`} className={item}>Общий адрес поставщика</button></>}
+          {onOpenOrder && <button type="button" onClick={then(() => onOpenOrder(o))} className={item}>Открыть заказ</button>}
+        </div>
+        <button type="button" onClick={() => setMore(null)} className="mt-2 h-10 w-full text-[16px] text-accent-600 active:opacity-50">Закрыть</button>
+      </Window>
+    );
+  })();
   return (
     <div className="mt-5 space-y-7">
       {error && <p role="alert" className="px-1 text-[14px] text-red-600">{error}</p>}
       {!waiting.length && !done.length && note('Заказов в работе нет, ждать нечего')}
       {!waiting.length && done.length > 0 && <div className={`${CARD} px-5 py-6 text-center`}><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Всё доставлено</p></div>}
-      {group('Ждём доставку', waiting, false)}
-      {group('Доставлено', done, true)}
+      {all.length > 0 && <div className={HERO}>
+        <p className="text-[15px] text-white/75">Поставщики должны доставить</p>
+        <p className="mt-0.5 text-[36px] font-bold leading-tight tabular-nums tracking-tight sm:text-[44px]">{orders(all.length)}</p>
+        <p className="mt-1 text-[14px] text-white/75">{plural(waiting.length, 'поставщик', 'поставщика', 'поставщиков')}</p>
+        {(long > 0 || part2 > 0) && <p className="text-[14px] text-white/75">{[long > 0 && `Ждём неделю и дольше: ${long}`, part2 > 0 && `Привезли не всё: ${part2}`].filter(Boolean).join(' · ')}</p>}
+      </div>}
+      {group('Ждём доставку', all.length > 1 ? 'сначала старые' : '', waiting, false)}
+      {group('Доставлено', orders(done.reduce((n, r) => n + r.orders.length, 0)), done, true)}
+      {moreOf}
       {editOne && <EditPlace order name={[nameOf(editOne.a), editOne.o.client, `Заказ ${editOne.o.number || 'без номера'}`].filter(Boolean).join(' · ')} now={placeOf(editOne.a, editOne.o)} like={used(placeOf(editOne.a, editOne.o))} onSave={p => single.save(editOne.o.id, refs(editOne.a), p)} onCommon={single.of(editOne.o.id, refs(editOne.a)) ? () => single.save(editOne.o.id, refs(editOne.a), null) : undefined} onClose={() => setEditOne(null)} />}
       {editing && <EditPlace name={single.ready === 'ok' ? `${nameOf(editing)} · общий адрес для всех заказов` : nameOf(editing)} now={places.of(refs(editing))} like={likeOthers(places.places, suppliers, refs(editing))} onSave={p => places.save(refs(editing), p)} onClose={() => setEdit('')} />}
       {check && <CheckGoods name={nameOf(check.a)} order={check.o} before={brought.of(check.o.id, refs(check.a)) ? shortOf(check.a, check.o) : null} onSave={s => write(check.a, check.o, s)} onClear={() => write(check.a, check.o, null)} onClose={() => setCheck(null)} />}
