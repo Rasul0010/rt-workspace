@@ -8,10 +8,10 @@ import type { Ready } from './supplierDelivery';
 const BUCKET = 'payout-ids', FAILED = 'Не сохранилось. Проверьте интернет и попробуйте ещё раз';
 export const ID_TYPES = 'image/*,application/pdf', MOST_PHOTOS = 4;
 export interface Receiver { phone: string; photos: string[] }
-export interface Payout { id: string; proforma_id: string; supplier: string; sum: number; phone: string; photos: string[]; sent_at: string; place: string; ready_at: string | null; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null }
+export interface Payout { id: string; proforma_id: string; supplier: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null }
 export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at'>;
 const off = (e: { code?: string } | null) => e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202';
-const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, place, ready_at, done_at, proof, off_at';
+const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, done_at, proof, off_at';
 
 /** A photo of the phone is made smaller, and what is written inside it (the place, the camera) goes away. The name of the file is not kept: it may tell the supplier. */
 async function asSent(f: File): Promise<{ body: Blob; ext: string }> {
@@ -68,7 +68,7 @@ export function useReceivers(owner: string, on = true) {
   return { ready, of, known, save };
 }
 
-const tell = (event: 'new' | 'ready' | 'done', ids: string[]) => { void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).catch(() => undefined); }; // the list shows it anyway
+const tell = (event: 'new' | 'done', ids: string[]) => { void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).catch(() => undefined); }; // the list shows it anyway
 
 /** What was sent to the bookkeeper. */
 export function usePayouts(owner: string, on: boolean) {
@@ -105,7 +105,6 @@ export async function payerList(): Promise<PayerRow[]> {
   return ((data ?? []) as PayerRow[]).map(p => ({ ...p, sum: Number(p.sum) }));
 }
 async function act(name: string, args: Record<string, unknown>) { const { data, error } = await supabase.rpc(name, args); if (error) throw new Error(FAILED); if (!data) throw new Error('Эту выплату уже изменили. Обновите страницу'); }
-export async function payerReady(ids: string[], place: string) { await act('payer_ready', { ids, place }); tell('ready', ids); }
 export async function payerDone(ids: string[], photo: File) { await act('payer_done', { ids, done: true, photos: [await addProof(photo)] }); tell('done', ids); }
 export const payerUndo = (ids: string[]) => act('payer_done', { ids, done: false, photos: [] });
 

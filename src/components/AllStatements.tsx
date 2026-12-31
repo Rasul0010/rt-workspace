@@ -9,7 +9,7 @@ import { type Supplier } from '../lib/suppliers';
 import SameNames from './SameNames';
 import NoPrices from './NoPrices';
 import PayAll from './PayList';
-import AskPayment, { AskNotes, AskWhatsapp, readyText } from './AskPayment';
+import AskPayment, { AskNotes } from './AskPayment';
 import PayoutSheet, { ProofWindow } from './PayoutSheet';
 import { usePayouts, useReceivers } from '../lib/payouts';
 import DeliveryView, { Window } from './DeliveryView';
@@ -67,7 +67,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [slipsOf, setSlipsOf] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const receipts = useReceipts(owner, view !== 'delivery');
   const receivers = useReceivers(owner, view === 'pay'), payouts = usePayouts(owner, view !== 'delivery'), byHand = receivers.ready === 'ok' && payouts.ready === 'ok'; // the bookkeeper gives the money out
-  const [sending, setSending] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null), [proof, setProof] = useState<{ name: string; sum: string; photos: string[] } | null>(null), [telling, setTelling] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
+  const [sending, setSending] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null), [proof, setProof] = useState<{ name: string; sum: string; photos: string[] } | null>(null);
   const requests = useAsked(owner, true, view), brought = useBrought(owner, true, view); // who was already sent how to receive the money
   useEffect(() => { void readBought(owner).catch(() => undefined); }, [owner]); // does not wait for the list of suppliers
   useEffect(() => {
@@ -107,7 +107,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   type Part = { a: SupplierAccount; orders: StatementOrder[] };
   type Kind = 'ask' | 'pay' | 'wait' | 'blank';
   /** What the bookkeeper has done with it. */
-  const at = (a: SupplierAccount, o: StatementOrder) => { const p = payoutOf(a, o); return p && <span className={`block whitespace-pre-line text-[13px] ${p.done_at || p.ready_at ? 'font-medium text-accent-700' : 'text-zinc-500'}`}>{p.done_at ? `Бухгалтер выдал ${money(p.sum)}` : p.ready_at ? `Можно забирать: ${p.place}` : `У бухгалтера: ${money(p.sum)}`}</span>; };
+  const at = (a: SupplierAccount, o: StatementOrder) => { const p = payoutOf(a, o); return p && <span className={`block whitespace-pre-line text-[13px] ${p.done_at ? 'font-medium text-accent-700' : 'text-zinc-500'}`}>{p.done_at ? `Бухгалтер выдал ${money(p.sum)}` : `У бухгалтера: ${money(p.sum)}`}</span>; };
   /** One line: who and which order, how much, what to do. On a phone the button stands under the sum. */
   const line = (key: string, name: ReactNode, about: ReactNode, sum: ReactNode, act: ReactNode, kind: Kind, rows?: string) => fits || !name ? (
     <div key={key} data-rows={rows} className={`flex items-center gap-3 px-4 sm:gap-4 sm:px-5 ${name ? 'min-h-[64px] py-2.5' : 'min-h-[48px] py-1.5'}`}><div className="min-w-0 flex-1">{name}{about}</div>{sum}<div className={`flex shrink-0 items-center justify-end gap-1 ${fits && (kind === 'ask' || kind === 'pay') ? 'w-[164px]' : ''}`}>{act}</div></div>
@@ -149,7 +149,6 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <div className="mt-4 divide-y divide-black/[0.07] overflow-hidden rounded-[16px] bg-black/[0.03]">
           <button type="button" onClick={() => startPaid(a, [o])} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={item}>{m || o.clientPaid === 'yes' ? 'Оплатил' : 'Уже оплатил'}</button>
           <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} look={item} onPress={byHand ? () => { setMore(null); setSending({ a, o }); } : undefined} onAsked={sum => { mark(a, o, true, sum); setMore(null); }} />
-          {p?.ready_at && !p.done_at && <button type="button" onClick={() => { setMore(null); setTelling({ a, o }); }} className={item}>Сообщить поставщику, где забрать</button>}
           {p && !p.done_at && <button type="button" onClick={() => { setMore(null); void payouts.takeBack([p.id]).catch(e => setWrong((e as Error).message)); }} className={item}>Отозвать у бухгалтера</button>}
           {m && !p && <button type="button" onClick={() => { mark(a, o, false); setMore(null); }} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className={item}>Убрать «Запрошено»</button>}
           {onOpenOrder && <button type="button" onClick={() => { setMore(null); onOpenOrder(o); }} className={item}>Открыть заказ</button>}
@@ -159,14 +158,6 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
       </Window>
     );
   })();
-  const where = telling && payoutOf(telling.a, telling.o);
-  const tellWhere = telling && where && <Window label="Сообщить поставщику" onClose={() => setTelling(null)}>
-    <p className="text-center text-[17px] font-semibold tracking-tight text-zinc-900">Деньги готовы</p>
-    <p className="mt-0.5 break-words text-center text-[14px] text-zinc-500">{[nameOf(telling.a), telling.o.client || telling.o.number, `${money(where.sum)} ${cur}`].join(' · ')}</p>
-    <p className="mt-3 whitespace-pre-line break-words rounded-[16px] bg-black/[0.03] px-4 py-3 text-[15px] leading-snug text-zinc-900">{where.place}</p>
-    <div className="mt-4 space-y-2"><AskWhatsapp supplier={whoIs(suppliers ?? [], telling.a.company)} asking={where.sum} order={telling.o.client || telling.o.number} text={readyText(where.sum, telling.o.client || telling.o.number, where.place)} onDone={() => setTelling(null)} /></div>
-    <button type="button" onClick={() => setTelling(null)} className="mt-1 h-10 w-full text-[16px] text-accent-600">Закрыть</button>
-  </Window>;
   const waitingOf = (a: SupplierAccount) => a.orders.filter(o => o.left > 0.004).sort((x, y) => x.date.localeCompare(y.date));
   const pay = () => {
     const parts = (fits: (o: StatementOrder, asked: boolean) => boolean): Part[] => owed.map(a => ({ a, orders: waitingOf(a).filter(o => fits(o, !!wasAsked(a, o))) })).filter(p => p.orders.length);
@@ -286,5 +277,5 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <button type="button" onClick={() => setDone(null)} aria-label="Закрыть сообщение об оплате" className="-mr-1 shrink-0 p-1 text-white/60"><X size={18} /></button></div>
       {wrong && <p role="alert" className="mt-1 text-[13px] text-red-300">{wrong}</p>}
     </div>, document.body);
-  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <><AskNotes />{moreOf}{askHow}{told}{sending && <PayoutSheet supplier={whoIs(suppliers ?? [], sending.a.company)} name={nameOf(sending.a)} order={sending.o.client || sending.o.number} sum={askedSum(sending.a, sending.o)} now={receivers.of(refs(sending.a))} known={receivers.known} sent={!!payoutOf(sending.a, sending.o)} onSaveReceiver={r => receivers.save(refs(sending.a), r)} onSend={(sum, r) => payouts.send(sending.o.id, refs(sending.a), sum, r)} onAsked={sum => mark(sending.a, sending.o, true, sum)} onClose={() => setSending(null)} />}{tellWhere}</>}{proof && <ProofWindow {...proof} onClose={() => setProof(null)} />}{slipsOf && <Receipts about={[nameOf(slipsOf.a), slipsOf.o.client, `Заказ ${slipsOf.o.number || 'без номера'}`].filter(Boolean).join(' · ')} list={receipts.of(slipsOf.o.id, refs(slipsOf.a))} onAdd={f => receipts.add(slipsOf.o.id, refs(slipsOf.a), f)} onRemove={receipts.remove} onClose={() => setSlipsOf(null)} />}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} since={view === 'statement' ? when.from : ''} till={view === 'statement' ? when.to : ''} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
+  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <><AskNotes />{moreOf}{askHow}{told}{sending && <PayoutSheet supplier={whoIs(suppliers ?? [], sending.a.company)} name={nameOf(sending.a)} order={sending.o.client || sending.o.number} sum={askedSum(sending.a, sending.o)} now={receivers.of(refs(sending.a))} known={receivers.known} sent={!!payoutOf(sending.a, sending.o)} onSaveReceiver={r => receivers.save(refs(sending.a), r)} onSend={(sum, r) => payouts.send(sending.o.id, refs(sending.a), sum, r)} onAsked={sum => mark(sending.a, sending.o, true, sum)} onClose={() => setSending(null)} />}</>}{proof && <ProofWindow {...proof} onClose={() => setProof(null)} />}{slipsOf && <Receipts about={[nameOf(slipsOf.a), slipsOf.o.client, `Заказ ${slipsOf.o.number || 'без номера'}`].filter(Boolean).join(' · ')} list={receipts.of(slipsOf.o.id, refs(slipsOf.a))} onAdd={f => receipts.add(slipsOf.o.id, refs(slipsOf.a), f)} onRemove={receipts.remove} onClose={() => setSlipsOf(null)} />}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} since={view === 'statement' ? when.from : ''} till={view === 'statement' ? when.to : ''} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
 }

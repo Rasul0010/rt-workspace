@@ -64,13 +64,13 @@ export function AskNotes() {
 }
 
 /** The buttons that open WhatsApp of the supplier with the message ready. For the way through the bookkeeper, where the sum is already chosen. */
-export function AskWhatsapp({ supplier, asking, order, text: own, onAsked, onDone }: { supplier?: Supplier; asking: number; order: string; /** another message, without the picture */ text?: string; onAsked?: (sum: number) => void; onDone: () => void }) {
+export function AskWhatsapp({ supplier, asking, order, onAsked, onDone }: { supplier?: Supplier; asking: number; order: string; onAsked?: (sum: number) => void; onDone: () => void }) {
   const [how, setHow] = useState(waHow);
   useEffect(loadPicture, []);
   useEffect(() => { const f = () => setHow(waHow()); window.addEventListener(WA_CHANGED, f); return () => window.removeEventListener(WA_CHANGED, f); }, []);
-  const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i), text = own ?? paymentText(asking, order);
+  const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i), text = paymentText(asking, order);
   const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; tell(null);
-    if (!own) void copyPicture().then(ok => { if (ok && note?.is !== 'stuck') tell({ is: 'paste' }); });
+    void copyPicture().then(ok => { if (ok && note?.is !== 'stuck') tell({ is: 'paste' }); });
     openWa(n, text, h, () => tell({ is: 'stuck', text, copied: false, onCopy: () => onAsked?.(asking) }));
     if (!how) keepWaHow(h);
     if (!inClaude()) onAsked?.(asking);
@@ -82,16 +82,6 @@ export function AskWhatsapp({ supplier, asking, order, text: own, onAsked, onDon
   if (to.length < 2) return <a {...waTo(to[0]?.n ?? '', text, how)} onClick={press(to[0]?.n ?? '', how)} className={'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition ' + (asking ? '' : 'pointer-events-none opacity-40')}>Открыть WhatsApp</a>;
   return <><p className="px-1 text-[13px] text-zinc-500">Кому написать</p>{to.map(({ n, who }) => <a key={n} {...waTo(n, text, how)} onClick={press(n, how)} className={line}>{two(who || `+${n}`, who && `+${n}`)}</a>)}</>;
 }
-/** The bookkeeper has the money ready: where and when to come. */
-export const readyText = (sum: number, order: string, place: string) => `*Payment is ready for collection*
-Amount: *AED ${amount(sum)}*
-Order Code: *${order}*
-
-*Place and time:*
-${place}
-
-The receiver must bring the original Emirates ID.`;
-
 /** Shows how much will be asked for, the user may change it. Then opens WhatsApp of the supplier with the message ready; the user sends it there himself. Which WhatsApp, it asks only the first time. */
 export default function AskPayment({ supplier, sum, order, asked = false, quiet = false, onAsked, small = false, look: own, onPress }: { /** the way through the bookkeeper: its own sheet opens instead */ onPress?: () => void;  supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; /** not the time for it yet: the button steps back too */ quiet?: boolean; onAsked?: (sum: number) => void; /** the round icon alone */ small?: boolean; /** another look of the button */ look?: string }) {
   const [open, setOpen] = useState(false);
