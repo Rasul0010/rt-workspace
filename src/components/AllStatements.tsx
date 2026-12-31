@@ -145,7 +145,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           </div>
           {owed.length > 0 && <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${sent / left * 100}%` }} /></div>}
         </div>
-        <PayList currency={cur} asking={!!paying} onPaid={(key, ids) => { const a = owed.find(x => x.key === key), l = a ? waitingOf(a).filter(o => ids.includes(o.id)) : []; if (!a || !l.length) return; setWrong(''); setSlip(null); setPaying({ a, orders: l }); }} list={parts((o, asked) => asked || o.clientPaid === 'yes').map(({ a, orders: l }) => ({ key: a.key, name: nameOf(a), orders: l.map(o => { const m = wasAsked(a, o); return { id: o.id, client: o.client || `Заказ ${o.number || 'без номера'}`, sum: m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left, asked: !!m }; }) }))} />
+        <PayList currency={cur} asking={!!paying} busy={busy} wrong={wrong} onAll={(who, h) => { const jobs = who.flatMap(w => { const a = owed.find(x => x.key === w.key); return a ? [{ a, orders: waitingOf(a).filter(o => w.orders.includes(o.id)) }] : []; }).filter(j => j.orders.length); return run(() => settle(jobs, h, null)); }} onPaid={(key, ids) => { const a = owed.find(x => x.key === key), l = a ? waitingOf(a).filter(o => ids.includes(o.id)) : []; if (!a || !l.length) return; setWrong(''); setSlip(null); setPaying({ a, orders: l }); }} list={parts((o, asked) => asked || o.clientPaid === 'yes').map(({ a, orders: l }) => ({ key: a.key, name: nameOf(a), orders: l.map(o => { const m = wasAsked(a, o); return { id: o.id, client: o.client || `Заказ ${o.number || 'без номера'}`, sum: m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left, left: o.left, blank: o.unknown, asked: !!m }; }) }))} />
         {group('Можно запрашивать', parts((o, asked) => !asked && o.clientPaid === 'yes'), due)}
         {group('Уже запрошено', parts((_, asked) => asked), due)}
         {group('Ждём оплату клиента', parts((o, asked) => !asked && o.clientPaid !== 'yes'), due)}
@@ -202,20 +202,23 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
     );
   };
   async function run(f: () => Promise<void>) {
-    setBusy(true); setWrong('');
-    try { await f(); setList(await loadAccounts(owner, suppliers ?? [])); } catch (e) { setWrong((e as Error).message); setAgain(n => n + 1); } finally { setBusy(false); }
+    setBusy(true); setWrong(''); let ok = false;
+    try { await f(); ok = true; setList(await loadAccounts(owner, suppliers ?? [])); } catch (e) { setWrong((e as Error).message); setAgain(n => n + 1); } finally { setBusy(false); }
+    return ok;
   }
-  const paid = (h: PaidHow) => paying && void run(async () => {
-    const { a, orders: l } = paying, undo: PaidUndo[] = [];
+  /** One after another: two suppliers may stand in the same order. */
+  async function settle(jobs: { a: SupplierAccount; orders: StatementOrder[] }[], h: PaidHow, file: File | null) {
+    const l = jobs.flatMap(j => j.orders.map(o => ({ a: j.a, o }))), undo: PaidUndo[] = [];
     let failed: Error | null = null;
-    for (const o of l) try { undo.push(await paySupplier(owner, o.id, a.key, suppliers ?? [], h)); } catch (e) { failed = e as Error; break; }
+    for (const { a, o } of l) try { undo.push(await paySupplier(owner, o.id, a.key, suppliers ?? [], h)); } catch (e) { failed = e as Error; break; }
     if (failed && !undo.length) throw failed;
     const ok = l.slice(0, undo.length);
     // The payment is written already: a receipt that failed must not look like a failed payment.
     let without = '';
-    if (slip) try { for (const o of ok) await receipts.add(o.id, refs(a), slip); } catch { without = 'Чек не загрузился. Добавьте его в SSOA, «История оплат»'; }
-    setPaying(null); setSlip(null); setDone({ text: `${nameOf(a)}: ${money(ok.reduce((s, o) => s + o.left, 0))} ${cur}, ${howName(h)}`, undo }); setWrong(failed ? `Отмечено заказов: ${ok.length} из ${l.length}. ${failed.message}` : without);
-  });
+    if (file) try { for (const { a, o } of ok) await receipts.add(o.id, refs(a), file); } catch { without = 'Чек не загрузился. Добавьте его в SSOA, «История оплат»'; }
+    setPaying(null); setSlip(null); setDone({ text: `${new Set(ok.map(x => x.a)).size > 1 ? plural(new Set(ok.map(x => x.a)).size, 'поставщик', 'поставщика', 'поставщиков') : nameOf(ok[0].a)}: ${money(ok.reduce((s, x) => s + x.o.left, 0))} ${cur}, ${howName(h)}`, undo }); setWrong(failed ? `Отмечено заказов: ${ok.length} из ${l.length}. ${failed.message}` : without);
+  }
+  const paid = (h: PaidHow) => paying && void run(() => settle([paying], h, slip));
   const back = () => done && void run(async () => { for (let l = done.undo; l.length; l = l.slice(0, -1)) { await undoPaid(owner, l[l.length - 1]); setDone({ ...done, undo: l.slice(0, -1) }); } setDone(null); });
   const sumOf = (l: StatementOrder[]) => l.reduce((s, o) => s + o.left, 0), listed = paying ? paying.orders.reduce((s, o) => { const m = wasAsked(paying.a, o); return s + (m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left); }, 0) : 0, blank = paying ? paying.orders.reduce((s, o) => s + o.unknown, 0) : 0;
   const askHow = paying && createPortal(
