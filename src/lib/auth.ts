@@ -3,7 +3,7 @@ import { rememberSignIn } from './morning';
 
 // Accounts live in Supabase Auth; public.app_users says who is who
 // (see supabase/migrations/20261113120000_auth_roles_and_supplier_portal.sql).
-export type AppRole = 'admin' | 'assistant' | 'supplier';
+export type AppRole = 'admin' | 'assistant' | 'supplier' | /** gives the money out to the suppliers */ 'payer';
 
 export interface Account {
   role: AppRole;

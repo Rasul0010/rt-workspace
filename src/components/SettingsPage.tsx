@@ -6,6 +6,7 @@ import { WA_HOW, keepWaHow, onPhone, waHow } from '../lib/whatsapp';
 import AppearanceCard from './AppearanceCard';
 import LangSwitch from './LangSwitch';
 import VoiceCard from './VoiceCard';
+import PayerAccount from './PayerAccount';
 import { pushState, enablePush, disablePush, testPush, myDevices, type PushState } from '../lib/push';
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
   role?: 'admin' | 'assistant';
 }
 
-export default function SettingsPage({ onLogout, onChangeDevice }: Props) {
+export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) {
   const [modal, setModal] = useState<'login' | 'password' | 'accountant' | 'delivery' | null>(null);
   const [newLogin, setNewLogin] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -167,6 +168,7 @@ export default function SettingsPage({ onLogout, onChangeDevice }: Props) {
 
           <AppearanceCard />
           <VoiceCard />
+          {role === 'admin' && <PayerAccount />}
 
           <div className="mt-6 overflow-hidden rounded-[18px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_0_0_0.5px_rgb(0_0_0_/_0.04)]">
             <div className="flex items-center gap-3.5">

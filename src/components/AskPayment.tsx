@@ -6,7 +6,7 @@ import { WA_CHANGED, WA_HOW, inClaude, keepWaHow, onPhone, openWa, waHow, waNumb
 
 // The person who gives the money out. The supplier writes to him and comes for the payment.
 const PAYER = '+971 50 874 5744', DAYS = 'Wednesday and Saturday';
-const amount = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+export const amount = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
 
 /** What was typed: «14 350», «14,350.50» or «14350,5». 0 = not a sum. */
 export function readSum(t: string): number {
@@ -63,8 +63,37 @@ export function AskNotes() {
     </div>, document.body);
 }
 
+/** The buttons that open WhatsApp of the supplier with the message ready. For the way through the bookkeeper, where the sum is already chosen. */
+export function AskWhatsapp({ supplier, asking, order, text: own, onAsked, onDone }: { supplier?: Supplier; asking: number; order: string; /** another message, without the picture */ text?: string; onAsked?: (sum: number) => void; onDone: () => void }) {
+  const [how, setHow] = useState(waHow);
+  useEffect(loadPicture, []);
+  useEffect(() => { const f = () => setHow(waHow()); window.addEventListener(WA_CHANGED, f); return () => window.removeEventListener(WA_CHANGED, f); }, []);
+  const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i), text = own ?? paymentText(asking, order);
+  const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; tell(null);
+    if (!own) void copyPicture().then(ok => { if (ok && note?.is !== 'stuck') tell({ is: 'paste' }); });
+    openWa(n, text, h, () => tell({ is: 'stuck', text, copied: false, onCopy: () => onAsked?.(asking) }));
+    if (!how) keepWaHow(h);
+    if (!inClaude()) onAsked?.(asking);
+    onDone();
+  };
+  const line = 'block w-full rounded-[14px] px-4 py-2.5 text-left transition ' + (asking ? 'bg-black/[0.04] hover:bg-black/[0.07]' : 'pointer-events-none bg-black/[0.03] opacity-40');
+  const two = (a: string, b: string) => <><span className="block break-words text-[16px] font-medium text-zinc-900">{a}</span>{b && <span className="block text-[13px] tabular-nums text-zinc-500">{b}</span>}</>;
+  if (!how) return <><p className="px-1 text-[13px] text-zinc-500">Через какой WhatsApp писать? Спросим один раз</p>{WA_HOW.map(h => to.length < 2 ? <a key={h.id} {...waTo(to[0]?.n ?? '', text, h.id)} onClick={press(to[0]?.n ?? '', h.id)} className={line}>{two(h.label, h.about)}</a> : <button key={h.id} type="button" onClick={() => keepWaHow(h.id)} className={line}>{two(h.label, h.about)}</button>)}</>;
+  if (to.length < 2) return <a {...waTo(to[0]?.n ?? '', text, how)} onClick={press(to[0]?.n ?? '', how)} className={'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition ' + (asking ? '' : 'pointer-events-none opacity-40')}>Открыть WhatsApp</a>;
+  return <><p className="px-1 text-[13px] text-zinc-500">Кому написать</p>{to.map(({ n, who }) => <a key={n} {...waTo(n, text, how)} onClick={press(n, how)} className={line}>{two(who || `+${n}`, who && `+${n}`)}</a>)}</>;
+}
+/** The bookkeeper has the money ready: where and when to come. */
+export const readyText = (sum: number, order: string, place: string) => `*Payment is ready for collection*
+Amount: *AED ${amount(sum)}*
+Order Code: *${order}*
+
+*Place and time:*
+${place}
+
+The receiver must bring the original Emirates ID.`;
+
 /** Shows how much will be asked for, the user may change it. Then opens WhatsApp of the supplier with the message ready; the user sends it there himself. Which WhatsApp, it asks only the first time. */
-export default function AskPayment({ supplier, sum, order, asked = false, quiet = false, onAsked, small = false, look: own }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; /** not the time for it yet: the button steps back too */ quiet?: boolean; onAsked?: (sum: number) => void; /** the round icon alone */ small?: boolean; /** another look of the button */ look?: string }) {
+export default function AskPayment({ supplier, sum, order, asked = false, quiet = false, onAsked, small = false, look: own, onPress }: { /** the way through the bookkeeper: its own sheet opens instead */ onPress?: () => void;  supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; /** not the time for it yet: the button steps back too */ quiet?: boolean; onAsked?: (sum: number) => void; /** the round icon alone */ small?: boolean; /** another look of the button */ look?: string }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [how, setHow] = useState(waHow);
@@ -114,5 +143,5 @@ export default function AskPayment({ supplier, sum, order, asked = false, quiet 
         </div>
       </div>
     </div>, document.body);
-  return <><button type="button" aria-haspopup="dialog" onClick={() => { setTyped(amount(sum)); setOpen(true); }} title={to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={title} className={look}>{inside}</button>{sheet}</>;
+  return <><button type="button" aria-haspopup="dialog" onClick={() => { if (onPress) { onPress(); return; } setTyped(amount(sum)); setOpen(true); }} title={onPress ? undefined : to.length ? title : `${title}. Номера нет, контакт выберете в WhatsApp`} aria-label={onPress ? `Запросить оплату за ${order}` : title} className={look}>{inside}</button>{sheet}</>;
 }

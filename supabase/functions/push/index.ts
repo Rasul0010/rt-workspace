@@ -1,6 +1,8 @@
 // RT Workspace «push» Edge Function: app notifications to phone / laptop (Web Push).
 //   {action:'key'}  → public key the app needs to subscribe a device
 //   {action:'test'} → «Уведомления включены ✓» to the signed-in user's devices
+//   {action:'payout', event:'new'|'ready'|'done', ids} → tells the bookkeeper of a new payout, or the owner what the bookkeeper did (payouts.sql)
+//   {action:'payer-add', email, password} / {action:'payer-remove', id} → the owner makes or deletes the account of the bookkeeper
 //   {action:'run'}  → called hourly by pg_cron: sends everything due (see push-notifications.sql)
 // The signing key pair is made here on first use and kept in public.push_keys (server-only).
 import webpush from 'npm:web-push@3.6.7';
@@ -27,7 +29,7 @@ async function subsByOwner() {
   const role = new Map((users ?? []).map(u => [u.user_id as string, u.role as string]));
   const by = new Map<string, Sub[]>();
   for (const s of (subs ?? []) as Sub[]) {
-    const r = role.get(s.user_id ?? '') ?? 'admin';
+    const r = s.user_id ? role.get(s.user_id) ?? '' : 'admin'; // an account without a role gets nothing
     by.set(r, [...(by.get(r) ?? []), s]);
   }
   return by;
@@ -61,6 +63,33 @@ async function send(subs: Sub[], payload: Record<string, unknown>) {
   return sent;
 }
 
+/** The signed-in user of the request and his role. */
+async function caller(req: Request) {
+  const { data } = await db.auth.getUser((req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''));
+  if (!data?.user) return null;
+  const { data: me } = await db.from('app_users').select('role').eq('user_id', data.user.id).maybeSingle();
+  return { id: data.user.id, role: (me?.role ?? '') as string };
+}
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const aed = (n: number) => `${n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} AED`;
+
+/** To the bookkeeper: only the sum. To the owner: the supplier and the order too. Everything is read from the base, nothing is taken from the request. */
+async function payout(role: string, event: string, ids: string[]) {
+  const { data } = await db.from('payouts').select('id, supplier, sum, place, ready_at, done_at, proformas (client_code, number)').in('id', ids).is('off_at', null);
+  const rows = (data ?? []).filter(p => (event === 'new' ? !p.done_at : event === 'ready' ? p.ready_at && !p.done_at : p.done_at));
+  if (!rows.length) return 0;
+  const sum = aed(rows.reduce((n, p) => n + Number(p.sum), 0)), by = await subsByOwner();
+  if (role === 'admin') return send(by.get('payer') ?? [], { title: '💵 Новая выплата · New payment', body: sum, tag: `payout-${rows[0].id}`, url: './' });
+  const saved = rows.map(p => p.supplier as string).filter(x => UUID.test(x));
+  const { data: names } = saved.length ? await db.from('suppliers').select('id, company, nick').in('id', saved) : { data: [] };
+  const nameOf = (x: string) => { const s = (names ?? []).find(n => n.id === x); return s ? s.nick?.trim() || s.company : UUID.test(x) ? 'Поставщик' : x; };
+  const codes = rows.map(p => { const o = p.proformas as unknown as { client_code?: string; number?: string } | null; return o?.client_code?.trim() || o?.number || ''; }).filter(Boolean).join(', ');
+  const msg = { title: `${event === 'done' ? '✅' : '📍'} ${[...new Set(rows.map(p => nameOf(p.supplier as string)))].join(', ')}: ${event === 'done' ? 'деньги выданы' : 'можно забрать деньги'}`, body: [codes, sum, event === 'ready' ? rows[0].place : ''].filter(Boolean).join(' · ') };
+  const sent = await send(by.get('admin') ?? [], { ...msg, tag: `payout-${rows[0].id}`, url: openUrl('pay', 'list') });
+  await db.from('push_log').insert({ k: `payout-${event}|${rows[0].id}`, kind: 'pay', target: 'list', owner: 'admin', ...msg, devices: sent });
+  return sent;
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
@@ -77,6 +106,31 @@ Deno.serve(async req => {
       const sent = await send(subs ?? [], { ...msg, tag: 'test', url: './' });
       await db.from('push_log').insert({ k: 'test', kind: 'test', owner: me?.role ?? 'admin', ...msg, devices: sent });
       return json({ sent });
+    }
+
+    if (body.action === 'payout') {
+      const me = await caller(req), event = String(body.event ?? ''), ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x: string) => UUID.test(x)).slice(0, 50);
+      if (!me || !(me.role === 'admin' ? event === 'new' : me.role === 'payer' && (event === 'ready' || event === 'done'))) return json({ error: 'not allowed' }, 403);
+      return json({ sent: ids.length ? await payout(me.role, event, ids) : 0 });
+    }
+
+    if (body.action === 'payer-add' || body.action === 'payer-remove') {
+      const me = await caller(req);
+      if (me?.role !== 'admin') return json({ error: 'not allowed' }, 403);
+      if (body.action === 'payer-add') {
+        const email = String(body.email ?? '').trim().toLowerCase(), password = String(body.password ?? '');
+        if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 8) return json({ error: 'bad input' }, 400);
+        const made = await db.auth.admin.createUser({ email, password, email_confirm: true }); // never touches an account that exists
+        if (made.error || !made.data.user) return json({ error: /already|exists/i.test(made.error?.message ?? '') ? 'exists' : 'failed' }, 400);
+        const { error } = await db.from('app_users').insert({ user_id: made.data.user.id, email, role: 'payer' });
+        if (error) { await db.auth.admin.deleteUser(made.data.user.id); return json({ error: 'failed' }, 500); }
+        return json({ ok: true });
+      }
+      const id = String(body.id ?? '');
+      const { data: who } = UUID.test(id) ? await db.from('app_users').select('role').eq('user_id', id).maybeSingle() : { data: null };
+      if (who?.role !== 'payer') return json({ error: 'not allowed' }, 403);
+      const { error } = await db.auth.admin.deleteUser(id); // his role and devices go with him
+      return error ? json({ error: 'failed' }, 500) : json({ ok: true });
     }
 
     if (body.action === 'run') {

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import LoginPage from './components/LoginPage';
 import Dashboard from './components/Dashboard';
 import SupplierPortal from './components/SupplierPortal';
+import PayerPage from './components/PayerPage';
 import { loadAccount, signOut, type Account } from './lib/auth';
 import { forget } from './lib/keep';
 import { supabase } from './lib/supabase';
@@ -131,7 +132,7 @@ export default function App() {
   function handleLogin(a: Account) {
     setMorning(false);
     setAccount(a);
-    setShowWelcome(a.role !== 'supplier');
+    setShowWelcome(a.role !== 'supplier' && a.role !== 'payer');
   }
 
   async function handleLogout() {
@@ -157,6 +158,8 @@ export default function App() {
   if (acc.role === 'supplier') {
     return <SupplierPortal account={acc} onLogout={() => void handleLogout()} />;
   }
+
+  if (acc.role === 'payer') return <PayerPage onLogout={() => void handleLogout()} />;
 
   return (
     <>

@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from './supabase';
+import type { Ready } from './supplierDelivery';
+
+// The cash for a supplier is given out by the bookkeeper. He gets the ID of the receiver, his number and the sum,
+// never the supplier or the order: his account reads only payer_list() (supabase/payouts.sql).
+
+const BUCKET = 'payout-ids', FAILED = 'Не сохранилось. Проверьте интернет и попробуйте ещё раз';
+export const ID_TYPES = 'image/*,application/pdf', MOST_PHOTOS = 4;
+export interface Receiver { phone: string; photos: string[] }
+export interface Payout { id: string; proforma_id: string; supplier: string; sum: number; phone: string; photos: string[]; sent_at: string; place: string; ready_at: string | null; done_at: string | null; off_at: string | null }
+export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at'>;
+const off = (e: { code?: string } | null) => e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202';
+const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, place, ready_at, done_at, off_at';
+
+/** A photo of the phone is made smaller, and what is written inside it (the place, the camera) goes away. The name of the file is not kept: it may tell the supplier. */
+async function asSent(f: File): Promise<{ body: Blob; ext: string }> {
+  if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) { if (f.size > 15 * 1024 * 1024) throw new Error('Файл больше 15 МБ'); return { body: new Blob([f], { type: 'application/pdf' }), ext: 'pdf' }; }
+  const img = await createImageBitmap(f).catch(() => null);
+  if (!img) throw new Error('Не удалось открыть фото. Подойдёт фото JPG, PNG или PDF');
+  const k = Math.min(1, 2000 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const x = c.getContext('2d')!; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); img.close();
+  const body = await new Promise<Blob | null>(ok => c.toBlob(ok, 'image/jpeg', 0.88));
+  if (!body) throw new Error('Не удалось открыть фото. Подойдёт фото JPG, PNG или PDF');
+  return { body, ext: 'jpg' };
+}
+export async function addPhoto(f: File): Promise<string> {
+  const { body, ext } = await asSent(f), path = `${crypto.randomUUID()}.${ext}`;
+  const { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: body.type });
+  if (error) throw new Error('Фото не загрузилось. Проверьте интернет и попробуйте ещё раз');
+  return path;
+}
+const links = new Map<string, { url: string; till: number }>();
+/** Links that work for an hour. */
+export async function photoLinks(paths: string[]): Promise<Record<string, string>> {
+  const now = Date.now(), need = [...new Set(paths)].filter(p => !((links.get(p)?.till ?? 0) > now));
+  if (need.length) { const { data } = await supabase.storage.from(BUCKET).createSignedUrls(need, 3600); for (const d of data ?? []) if (d.path && d.signedUrl) links.set(d.path, { url: d.signedUrl, till: now + 50 * 60000 }); }
+  return Object.fromEntries(paths.flatMap(p => { const l = links.get(p); return l ? [[p, l.url]] : []; }));
+}
+
+/** Who comes for the money of every supplier. */
+export function useReceivers(owner: string, on = true) {
+  const [ready, setReady] = useState<Ready>('wait');
+  const [all, setAll] = useState<Record<string, Receiver>>({});
+  useEffect(() => {
+    if (!on) return;
+    let here = true;
+    supabase.from('supplier_receivers').select('supplier, phone, photos').eq('owner', owner).limit(1000).then(({ data, error }) => { if (!here) return; if (error) { setReady(off(error) ? 'off' : 'error'); return; } setAll(Object.fromEntries((data ?? []).map(r => [r.supplier as string, { phone: r.phone as string, photos: r.photos as string[] }]))); setReady('ok'); });
+    return () => { here = false; };
+  }, [owner, on]);
+  const of = useCallback((refs: string[]): Receiver => { for (const r of refs) if (all[r]) return all[r]; return { phone: '', photos: [] }; }, [all]);
+  const save = useCallback(async (refs: string[], r: Receiver) => {
+    const row = { phone: r.phone.trim(), photos: r.photos }, { error } = await supabase.from('supplier_receivers').upsert([{ owner, supplier: refs[0], ...row, updated_at: new Date().toISOString() }], { onConflict: 'owner,supplier' });
+    if (error) throw new Error(FAILED);
+    setAll(l => ({ ...l, [refs[0]]: row }));
+  }, [owner]);
+  return { ready, of, save };
+}
+
+const tell = (event: 'new' | 'ready' | 'done', ids: string[]) => { void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).catch(() => undefined); }; // the list shows it anyway
+
+/** What was sent to the bookkeeper. */
+export function usePayouts(owner: string, on: boolean) {
+  const [ready, setReady] = useState<Ready>('wait');
+  const [list, setList] = useState<Payout[]>([]);
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('payouts').select(COLS).eq('owner', owner).is('off_at', null).order('sent_at', { ascending: false }).limit(1000);
+    if (error) { setReady(r => (r === 'ok' ? r : off(error) ? 'off' : 'error')); return; }
+    setList((data ?? []).map(p => ({ ...p, sum: Number(p.sum) })) as Payout[]); setReady('ok');
+  }, [owner]);
+  useEffect(() => {
+    if (!on) return;
+    const f = () => { if (document.visibilityState === 'visible') void load(); };
+    f(); const t = setInterval(f, 60000); document.addEventListener('visibilitychange', f);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); };
+  }, [on, load]);
+  const of = useCallback((order: string, refs: string[]) => list.find(p => p.proforma_id === order && refs.includes(p.supplier)) ?? null, [list]);
+  const put = async (ids: string[], v: Partial<Payout>, open = true) => { if (!ids.length) return; const q = supabase.from('payouts').update(v).in('id', ids).eq('owner', owner), { error } = await (open ? q.is('done_at', null) : q); if (error) throw new Error(FAILED); await load(); };
+  /** The one sent before for the same order is taken back: the bookkeeper must not pay twice. */
+  const send = async (order: string, refs: string[], sum: number, r: Receiver) => {
+    const before = list.find(p => p.proforma_id === order && refs.includes(p.supplier) && !p.done_at);
+    if (before) { const { data, error } = await supabase.from('payouts').update({ off_at: new Date().toISOString() }).eq('id', before.id).is('done_at', null).select('id'); if (error) throw new Error(FAILED); if (!data?.length) { await load(); throw new Error('Бухгалтер уже выдал эти деньги'); } }
+    const { data, error } = await supabase.from('payouts').insert([{ owner, proforma_id: order, supplier: refs[0], sum, phone: r.phone.trim(), photos: r.photos }]).select('id').single();
+    if (error || !data) { await load(); throw new Error('Бухгалтеру не отправлено. Проверьте интернет и попробуйте ещё раз'); }
+    tell('new', [data.id as string]); await load();
+  };
+  return { ready, of, send, load, takeBack: (ids: string[]) => put(ids, { off_at: new Date().toISOString() }), giveBack: (ids: string[]) => put(ids, { off_at: null, done_at: null }, false), close: (ids: string[]) => put(ids, { done_at: new Date().toISOString() }) };
+}
+
+/** The bookkeeper's side. */
+export async function payerList(): Promise<PayerRow[]> {
+  const { data, error } = await supabase.rpc('payer_list');
+  if (error) throw new Error('Не удалось загрузить выплаты. Проверьте интернет');
+  return ((data ?? []) as PayerRow[]).map(p => ({ ...p, sum: Number(p.sum) }));
+}
+async function act(name: string, args: Record<string, unknown>) { const { data, error } = await supabase.rpc(name, args); if (error) throw new Error(FAILED); if (!data) throw new Error('Эту выплату уже изменили. Обновите страницу'); }
+export async function payerReady(ids: string[], place: string) { await act('payer_ready', { ids, place }); tell('ready', ids); }
+export async function payerDone(ids: string[], done: boolean) { await act('payer_done', { ids, done }); if (done) tell('done', ids); }
+
+/** The account of the bookkeeper: made by the owner, with a password he types himself. */
+export interface PayerAccount { user_id: string; email: string }
+export async function payerAccounts(): Promise<PayerAccount[]> { const { data } = await supabase.from('app_users').select('user_id, email').eq('role', 'payer'); return (data ?? []) as PayerAccount[]; }
+async function account(body: Record<string, unknown>) {
+  const { error } = await supabase.functions.invoke('push', { body });
+  if (!error) return;
+  const why = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
+  throw new Error(why?.error === 'exists' ? 'Такой email уже есть. Возьмите другой' : why?.error === 'bad input' ? 'Проверьте email. Пароль не короче 8 знаков' : 'Не получилось. Попробуйте ещё раз');
+}
+export const addPayer = (email: string, password: string) => account({ action: 'payer-add', email, password });
+export const removePayer = (id: string) => account({ action: 'payer-remove', id });

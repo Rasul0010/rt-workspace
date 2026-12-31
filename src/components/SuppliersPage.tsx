@@ -13,6 +13,7 @@ import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
 import AllStatements from './AllStatements';
 import { PlaceCard } from './DeliveryView';
+import { ReceiverCard } from './PayoutSheet';
 import SupplierFace from './SupplierFace';
 import Segments from './Segments';
 import SupplierStatement, { type OpenOrder } from './SupplierStatement';
@@ -240,6 +241,7 @@ function Card({ owner, all, onOpenOrder, supplier, fresh, onClose, onChanged, on
             <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
         <SupplierStatement owner={owner} supplier={supplier} onOpenOrder={onOpenOrder} />
+        <ReceiverCard owner={owner} supplier={supplier} />
         <PlaceCard owner={owner} supplier={supplier} suppliers={all} />
         {supplier.sellers.length > 0 && <Group title="Продавцы">{supplier.sellers.map((s, i) => (
           <div key={i} className="px-4 py-3">

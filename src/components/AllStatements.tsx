@@ -9,7 +9,9 @@ import { type Supplier } from '../lib/suppliers';
 import SameNames from './SameNames';
 import NoPrices from './NoPrices';
 import PayAll from './PayList';
-import AskPayment, { AskNotes } from './AskPayment';
+import AskPayment, { AskNotes, AskWhatsapp, readyText } from './AskPayment';
+import PayoutSheet from './PayoutSheet';
+import { usePayouts, useReceivers } from '../lib/payouts';
 import DeliveryView, { Window } from './DeliveryView';
 import Receipts from './Receipts';
 import { RECEIPT_TYPES, receiptWrong, refsOf, stillShort, useBrought, useReceipts } from '../lib/supplierDelivery';
@@ -53,7 +55,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [whole, setWhole] = useState(false); // all the orders without a price are shown
   const [again, setAgain] = useState(0); // read the orders once more
   const [paying, setPaying] = useState<{ a: SupplierAccount; orders: StatementOrder[] } | null>(null); // «Оплатил» is pressed: one order, or all of the supplier in the list of the pay day
-  const [done, setDone] = useState<{ text: string; undo: PaidUndo[] } | null>(null);
+  const [done, setDone] = useState<{ text: string; undo: PaidUndo[]; /** taken from the bookkeeper with it */ open: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState('');
   const [period, setPeriod] = useState('');
@@ -64,6 +66,8 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [gone, setGone] = useState<string[]>([]), going = useRef<{ ids: string[]; until: number } | null>(null); // just paid: a tick, then the row goes
   const [slipsOf, setSlipsOf] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const receipts = useReceipts(owner, view !== 'delivery');
+  const receivers = useReceivers(owner, view === 'pay'), payouts = usePayouts(owner, view === 'pay'), byHand = receivers.ready === 'ok' && payouts.ready === 'ok'; // the bookkeeper gives the money out
+  const [sending, setSending] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null), [telling, setTelling] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const requests = useAsked(owner, true, view), brought = useBrought(owner, true, view); // who was already sent how to receive the money
   useEffect(() => { void readBought(owner).catch(() => undefined); }, [owner]); // does not wait for the list of suppliers
   useEffect(() => {
@@ -96,11 +100,14 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const shown = open ? list.filter(a => a.key === open) : [];
   const wasAsked = (a: SupplierAccount, o: StatementOrder) => requests.of(o.id, a.key);
   const mark = (a: SupplierAccount, o: StatementOrder, on: boolean, sum = o.left) => requests.mark(o.id, a.key, on, sum);
+  const payoutOf = (a: SupplierAccount, o: StatementOrder) => (view === 'pay' ? payouts.of(o.id, refs(a)) : null);
   const nameOf = (a: SupplierAccount) => a.nick.trim() || a.company;
   const askedSum = (a: SupplierAccount, o: StatementOrder) => { const m = wasAsked(a, o); return m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left; };
   const startPaid = (a: SupplierAccount, l: StatementOrder[]) => { setMore(null); setWrong(''); setSlip(null); setPaying({ a, orders: l }); };
   type Part = { a: SupplierAccount; orders: StatementOrder[] };
   type Kind = 'ask' | 'pay' | 'wait' | 'blank';
+  /** What the bookkeeper has done with it. */
+  const at = (a: SupplierAccount, o: StatementOrder) => { const p = payoutOf(a, o); return p && <span className={`block whitespace-pre-line text-[13px] ${p.done_at || p.ready_at ? 'font-medium text-accent-700' : 'text-zinc-500'}`}>{p.done_at ? `Бухгалтер выдал ${money(p.sum)}` : p.ready_at ? `Можно забирать: ${p.place}` : `У бухгалтера: ${money(p.sum)}`}</span>; };
   /** One line: who and which order, how much, what to do. On a phone the button stands under the sum. */
   const line = (key: string, name: ReactNode, about: ReactNode, sum: ReactNode, act: ReactNode, kind: Kind, rows?: string) => fits || !name ? (
     <div key={key} data-rows={rows} className={`flex items-center gap-3 px-4 sm:gap-4 sm:px-5 ${name ? 'min-h-[64px] py-2.5' : 'min-h-[48px] py-1.5'}`}><div className="min-w-0 flex-1">{name}{about}</div>{sum}<div className={`flex shrink-0 items-center justify-end gap-1 ${fits && (kind === 'ask' || kind === 'pay') ? 'w-[164px]' : ''}`}>{act}</div></div>
@@ -115,10 +122,10 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         {parts.map(({ a, orders: l }) => {
           const sumOf = (o: StatementOrder) => (kind === 'pay' ? askedSum(a, o) : o.left), one = l.length === 1;
           const name = <button type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} title="Все закупки и оплаты" className="block max-w-full break-words text-left text-[16px] font-semibold leading-snug tracking-tight text-zinc-900 hover:text-accent-700">{nameOf(a)}</button>;
-          const about = (o: StatementOrder) => { const number = `Заказ ${o.number || 'без номера'}`, note = [kind === 'wait' && o.clientPaid === 'part' && 'клиент оплатил частично', o.paid > 0 && `оплачено ${money(o.paid)}`, kind !== 'blank' && o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · '); return <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="block max-w-full break-words py-0.5 text-left text-[14px] leading-snug text-zinc-500 enabled:hover:text-accent-700"><span className={one ? '' : 'font-medium text-zinc-700'}>{o.client || number}</span>{o.client && ` · ${number}`}{note && <span className="block text-[13px] text-amber-700">{note}</span>}</button>; };
+          const about = (o: StatementOrder) => { const number = `Заказ ${o.number || 'без номера'}`, note = [kind === 'wait' && o.clientPaid === 'part' && 'клиент оплатил частично', o.paid > 0 && `оплачено ${money(o.paid)}`, kind !== 'blank' && o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · '); return <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="block max-w-full break-words py-0.5 text-left text-[14px] leading-snug text-zinc-500 enabled:hover:text-accent-700"><span className={one ? '' : 'font-medium text-zinc-700'}>{o.client || number}</span>{o.client && ` · ${number}`}{note && <span className="block text-[13px] text-amber-700">{note}</span>}{kind === 'pay' && at(a, o)}</button>; };
           const money2 = (n: number, whole: number, big: boolean) => <p className={`shrink-0 text-right tabular-nums tracking-tight ${big ? 'text-[17px] font-semibold' : 'text-[15px]'} ${kind === 'wait' ? 'text-zinc-500' : 'text-zinc-900'}`}>{kind === 'blank' ? <span className="text-[14px] font-normal text-zinc-500">Нет цены закупки</span> : money(n)}{whole - n > 0.004 && <span className="block text-[13px] font-normal text-zinc-500">{`из ${money(whole)}`}</span>}</p>;
           const dots = (o: StatementOrder) => kind !== 'blank' && <button type="button" aria-haspopup="dialog" onClick={() => setMore({ a, o })} aria-label={`Ещё: ${nameOf(a)}, заказ ${o.number}`} title="Ещё" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-black/[0.05] hover:text-zinc-700"><MoreHorizontal size={19} /></button>;
-          const ask = (o: StatementOrder) => kind === 'ask' && <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} onAsked={sum => mark(a, o, true, sum)} />;
+          const ask = (o: StatementOrder) => kind === 'ask' && <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} onPress={byHand ? () => setSending({ a, o }) : undefined} onAsked={sum => mark(a, o, true, sum)} />;
           const paidIt = kind === 'pay' && <button type="button" aria-haspopup="dialog" onClick={() => startPaid(a, l)} aria-label={one ? `Оплатил ${nameOf(a)}, заказ ${l[0].number}` : `Оплатил ${nameOf(a)}, все заказы`} className="h-9 shrink-0 rounded-full bg-accent-50 px-3.5 text-[14px] font-medium text-accent-700 transition hover:bg-accent-100">Оплатил</button>;
           const id = (o: StatementOrder) => rowId(a.key, o.id), over = l.every(o => gone.includes(id(o))), all = l.reduce((s, o) => s + sumOf(o), 0), whole = l.reduce((s, o) => s + o.left, 0);
           return one ? line(a.key, name, about(l[0]), money2(all, whole, true), over ? <><Tick wide />{kind !== 'wait' && <span className="w-9" />}</> : <>{ask(l[0])}{paidIt}{dots(l[0])}</>, kind, id(l[0]))
@@ -131,7 +138,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   /** Everything else that can be done with an order. */
   const CLIENT = { yes: 'Клиент оплатил', part: 'Клиент оплатил частично', no: 'Клиент не оплатил' } as const;
   const moreOf = more && (() => {
-    const { a, o } = more, m = wasAsked(a, o), item = 'flex min-h-[48px] w-full items-center gap-2.5 px-4 text-left text-[16px] text-zinc-900 transition-colors hover:bg-black/[0.03] [&_svg]:text-zinc-500';
+    const { a, o } = more, m = wasAsked(a, o), p = payoutOf(a, o), item = 'flex min-h-[48px] w-full items-center gap-2.5 px-4 text-left text-[16px] text-zinc-900 transition-colors hover:bg-black/[0.03] [&_svg]:text-zinc-500';
     return (
       <Window label="Действия с заказом" onClose={() => setMore(null)}>
         <p className="break-words text-center text-[17px] font-semibold tracking-tight text-zinc-900">{nameOf(a)}</p>
@@ -140,8 +147,10 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <p className="mt-1 text-center text-[14px] text-zinc-500">{[CLIENT[o.clientPaid], m && `Запрошено ${askedDay(m.at)}${m.sum > 0 && Math.abs(m.sum - o.left) > 0.004 ? `: ${money(m.sum)}` : ''}`].filter(Boolean).join(' · ')}</p>
         <div className="mt-4 divide-y divide-black/[0.07] overflow-hidden rounded-[16px] bg-black/[0.03]">
           <button type="button" onClick={() => startPaid(a, [o])} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={item}>{m || o.clientPaid === 'yes' ? 'Оплатил' : 'Уже оплатил'}</button>
-          <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} look={item} onAsked={sum => { mark(a, o, true, sum); setMore(null); }} />
-          {m && <button type="button" onClick={() => { mark(a, o, false); setMore(null); }} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className={item}>Убрать «Запрошено»</button>}
+          <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} look={item} onPress={byHand ? () => { setMore(null); setSending({ a, o }); } : undefined} onAsked={sum => { mark(a, o, true, sum); setMore(null); }} />
+          {p?.ready_at && !p.done_at && <button type="button" onClick={() => { setMore(null); setTelling({ a, o }); }} className={item}>Сообщить поставщику, где забрать</button>}
+          {p && !p.done_at && <button type="button" onClick={() => { setMore(null); void payouts.takeBack([p.id]).catch(e => setWrong((e as Error).message)); }} className={item}>Отозвать у бухгалтера</button>}
+          {m && !p && <button type="button" onClick={() => { mark(a, o, false); setMore(null); }} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className={item}>Убрать «Запрошено»</button>}
           {onOpenOrder && <button type="button" onClick={() => { setMore(null); onOpenOrder(o); }} className={item}>Открыть заказ</button>}
           <button type="button" onClick={() => { setMore(null); setOpen(a.key); }} className={item}>Все закупки и оплаты</button>
         </div>
@@ -149,6 +158,14 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
       </Window>
     );
   })();
+  const where = telling && payoutOf(telling.a, telling.o);
+  const tellWhere = telling && where && <Window label="Сообщить поставщику" onClose={() => setTelling(null)}>
+    <p className="text-center text-[17px] font-semibold tracking-tight text-zinc-900">Деньги готовы</p>
+    <p className="mt-0.5 break-words text-center text-[14px] text-zinc-500">{[nameOf(telling.a), telling.o.client || telling.o.number, `${money(where.sum)} ${cur}`].join(' · ')}</p>
+    <p className="mt-3 whitespace-pre-line break-words rounded-[16px] bg-black/[0.03] px-4 py-3 text-[15px] leading-snug text-zinc-900">{where.place}</p>
+    <div className="mt-4 space-y-2"><AskWhatsapp supplier={whoIs(suppliers ?? [], telling.a.company)} asking={where.sum} order={telling.o.client || telling.o.number} text={readyText(where.sum, telling.o.client || telling.o.number, where.place)} onDone={() => setTelling(null)} /></div>
+    <button type="button" onClick={() => setTelling(null)} className="mt-1 h-10 w-full text-[16px] text-accent-600">Закрыть</button>
+  </Window>;
   const waitingOf = (a: SupplierAccount) => a.orders.filter(o => o.left > 0.004).sort((x, y) => x.date.localeCompare(y.date));
   const pay = () => {
     const parts = (fits: (o: StatementOrder, asked: boolean) => boolean): Part[] => owed.map(a => ({ a, orders: waitingOf(a).filter(o => fits(o, !!wasAsked(a, o))) })).filter(p => p.orders.length);
@@ -234,14 +251,17 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
     for (const { a, o } of l) try { undo.push(await paySupplier(owner, o.id, a.key, suppliers ?? [], h)); } catch (e) { failed = e as Error; break; }
     if (failed && !undo.length) throw failed;
     const ok = l.slice(0, undo.length);
+    const open = ok.flatMap(({ a, o }) => { const p = payoutOf(a, o); return p && !p.done_at ? [p.id] : []; });
+    let still = '';
+    if (open.length) try { await (h === 'cash' ? payouts.close(open) : payouts.takeBack(open)); } catch { still = 'У бухгалтера эта выплата ещё стоит. Отзовите её, чтобы он не заплатил второй раз'; }
     // The payment is written already: a receipt that failed must not look like a failed payment.
     let without = '';
     if (file) try { for (const { a, o } of ok) await receipts.add(o.id, refs(a), file); } catch { without = 'Чек не загрузился. Добавьте его в SSOA, «История оплат»'; }
     const ids = ok.map(x => rowId(x.a.key, x.o.id)); going.current = { ids, until: Date.now() + TICK }; setGone(ids); setEveryone(false);
-    setPaying(null); setSlip(null); setDone({ text: `${new Set(ok.map(x => x.a)).size > 1 ? plural(new Set(ok.map(x => x.a)).size, 'поставщик', 'поставщика', 'поставщиков') : nameOf(ok[0].a)}: ${money(ok.reduce((s, x) => s + x.o.left, 0))} ${cur}, ${howName(h)}`, undo }); setWrong(failed ? `Отмечено заказов: ${ok.length} из ${l.length}. ${failed.message}` : without);
+    setPaying(null); setSlip(null); setDone({ text: `${new Set(ok.map(x => x.a)).size > 1 ? plural(new Set(ok.map(x => x.a)).size, 'поставщик', 'поставщика', 'поставщиков') : nameOf(ok[0].a)}: ${money(ok.reduce((s, x) => s + x.o.left, 0))} ${cur}, ${howName(h)}`, undo, open: still ? [] : open }); setWrong(failed ? `Отмечено заказов: ${ok.length} из ${l.length}. ${failed.message}` : still || without);
   }
   const paid = (h: PaidHow) => paying && void run(() => settle([paying], h, slip));
-  const back = () => done && void run(async () => { for (let l = done.undo; l.length; l = l.slice(0, -1)) { await undoPaid(owner, l[l.length - 1]); setDone({ ...done, undo: l.slice(0, -1) }); } setDone(null); });
+  const back = () => done && void run(async () => { for (let l = done.undo; l.length; l = l.slice(0, -1)) { await undoPaid(owner, l[l.length - 1]); setDone({ ...done, undo: l.slice(0, -1) }); } await payouts.giveBack(done.open); setDone(null); });
   const sumOf = (l: StatementOrder[]) => l.reduce((s, o) => s + o.left, 0), listed = paying ? paying.orders.reduce((s, o) => { const m = wasAsked(paying.a, o); return s + (m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left); }, 0) : 0, blank = paying ? paying.orders.reduce((s, o) => s + o.unknown, 0) : 0;
   const askHow = paying && createPortal(
     <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-[18vh]" onClick={e => { if (e.target === e.currentTarget && !busy) setPaying(null); }}>
@@ -265,5 +285,5 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <button type="button" onClick={() => setDone(null)} aria-label="Закрыть сообщение об оплате" className="-mr-1 shrink-0 p-1 text-white/60"><X size={18} /></button></div>
       {wrong && <p role="alert" className="mt-1 text-[13px] text-red-300">{wrong}</p>}
     </div>, document.body);
-  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <><AskNotes />{moreOf}{askHow}{told}</>}{slipsOf && <Receipts about={[nameOf(slipsOf.a), slipsOf.o.client, `Заказ ${slipsOf.o.number || 'без номера'}`].filter(Boolean).join(' · ')} list={receipts.of(slipsOf.o.id, refs(slipsOf.a))} onAdd={f => receipts.add(slipsOf.o.id, refs(slipsOf.a), f)} onRemove={receipts.remove} onClose={() => setSlipsOf(null)} />}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} since={view === 'statement' ? when.from : ''} till={view === 'statement' ? when.to : ''} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
+  return frame(<>{view === 'pay' ? pay() : history()}{view === 'pay' && <><AskNotes />{moreOf}{askHow}{told}{sending && <PayoutSheet supplier={whoIs(suppliers ?? [], sending.a.company)} name={nameOf(sending.a)} order={sending.o.client || sending.o.number} sum={sending.o.left} now={receivers.of(refs(sending.a))} sent={!!payoutOf(sending.a, sending.o)} onSaveReceiver={r => receivers.save(refs(sending.a), r)} onSend={(sum, r) => payouts.send(sending.o.id, refs(sending.a), sum, r)} onAsked={sum => mark(sending.a, sending.o, true, sum)} onClose={() => setSending(null)} />}{tellWhere}</>}{slipsOf && <Receipts about={[nameOf(slipsOf.a), slipsOf.o.client, `Заказ ${slipsOf.o.number || 'без номера'}`].filter(Boolean).join(' · ')} list={receipts.of(slipsOf.o.id, refs(slipsOf.a))} onAdd={f => receipts.add(slipsOf.o.id, refs(slipsOf.a), f)} onRemove={receipts.remove} onClose={() => setSlipsOf(null)} />}{shown.length > 0 && <Statement supplier={shown[0]} list={shown.flatMap(a => a.orders)} since={view === 'statement' ? when.from : ''} till={view === 'statement' ? when.to : ''} onClose={() => setOpen('')} onOpenOrder={onOpenOrder} />}</>);
 }
