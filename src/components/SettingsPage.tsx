@@ -36,10 +36,10 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
     catch (e) { setPushMsg(e instanceof Error ? e.message : String(e)); }
   }
   async function togglePush() {
-    setPushBusy(true); setPushMsg('');
+    setPushBusy(true); setPushMsg(push === 'on' ? 'Выключаю…' : 'Включаю…');
     try {
       if (push === 'on') { await disablePush(); setPushMsg('Выключено на этом устройстве'); }
-      else { await enablePush(); setPushMsg('Готово — пришло тестовое уведомление'); }
+      else { await enablePush(); setPushMsg('Готово. Сейчас придёт тестовое уведомление'); }
     } catch (e) { setPushMsg(e instanceof Error ? e.message : String(e)); }
     setPush(await pushState()); setDevices(await myDevices()); setPushBusy(false);
   }

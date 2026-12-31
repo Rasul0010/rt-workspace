@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Camera, Check, FileText, MessageCircle, Phone, Plus, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Check, FileText, MessageCircle, Phone, Plus, UserRound, Wallet, X } from 'lucide-react';
 import { eraseCancelled, ownCancelled, payerDone, payerUndo, payoutBalance, photoLinks, usePayouts, type Cancelled, type PayerRow, type PayoutKind } from '../lib/payouts';
 import { askedHere, askedKey, pullAsked, setAsked } from '../lib/paymentRequests';
 import { isCalled, type Supplier } from '../lib/suppliers';
@@ -86,14 +86,21 @@ export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutC
   const [todo, take] = useMemo(() => [false, true].map(k => people(fresh.filter(p => !p.done_at && (p.kind !== 'out') === k))), [fresh]), done = useMemo(() => people(fresh.filter(p => p.done_at)).sort((a, b) => b.done!.localeCompare(a.done!)), [fresh]), shown = { todo, take, done }[tab], all = (l: Person[]) => l.reduce((n, p) => n + p.sum, 0), sum = all(todo);
   const takes = take.filter(p => p.kind === 'in'), own = take.filter(p => p.kind === 'own');
   const whom = (l: Person[]) => { const n = new Set(l.map(p => p.phones[0]?.replace(/\D/g, '') || p.key)).size; return n === 1 ? '1 человек' : plural(n, 'человек', 'человека', 'человек'); };
-  const label = 'text-[13px] text-white/75', big = 'mt-0.5 break-words text-[22px] font-bold leading-tight tabular-nums tracking-tight sm:text-[26px]', aed = <span className="text-[13px] font-semibold text-white/60">AED</span>;
+  // On a phone every sum is a line of its own: what it is on the left, how much on the right. On a computer they stand side by side.
+  const row = (icon: ReactNode, name: string, value: string, who?: ReactNode, mark?: object) => <div className="flex items-center gap-3 py-3 sm:block sm:min-w-0 sm:flex-1 sm:py-0">
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 sm:hidden">{icon}</span>
+    <div className="min-w-0 flex-1"><p className="text-[15px] font-medium leading-tight sm:text-[13px] sm:font-normal sm:text-white/75">{name}</p><div className="text-[13px] tabular-nums text-white/75 sm:hidden">{who}</div></div>
+    <p {...mark} className="shrink-0 text-right text-[21px] font-bold leading-tight tabular-nums tracking-tight sm:mt-0.5 sm:text-left sm:text-[26px]">{value} <span className="text-[12px] font-semibold text-white/60 sm:text-[13px]">AED</span></p>
+    <div className="hidden text-[13px] tabular-nums text-white/75 sm:block">{who}</div>
+  </div>;
   const count = (n: number) => n > 0 && <span data-count className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 align-middle text-[12px] font-semibold leading-none tabular-nums text-white">{n}</span>;
   return <>
-    <div className="mt-4 rounded-[20px] bg-accent-600 p-4 text-white"><div className={`grid grid-cols-2 gap-x-4 gap-y-3 ${takes.length ? 'sm:grid-cols-3' : ''}`}>
-      <div className="min-w-0"><p className={label}>Нужно выдать</p><p className={big}>{list ? money(sum) : '…'} {aed}</p>{todo.length > 0 && <p data-people className={`${label} tabular-nums`}>{whom(todo)}</p>}</div>
-      {takes.length > 0 && <div className="min-w-0"><p className={label}>Нужно получить</p><p className={big}>{money(all(takes))} {aed}</p><p data-people-in className={`${label} tabular-nums`}>{whom(takes)}</p></div>}
-      {has !== null && <div className="min-w-0"><p className={label}>{act ? 'У вас осталось' : 'Осталось у бухгалтера'}</p><p data-balance className={big}>{money(has)} {aed}</p></div>}
-    </div>{own.length > 0 && <p className={`mt-2 tabular-nums ${label}`}>{act ? `Лично вам: ${money(all(own))}` : `Бухгалтеру лично: ${money(all(own))}`}</p>}</div>
+    <div className="mt-4 divide-y divide-white/15 rounded-[20px] bg-accent-600 px-4 py-1 text-white sm:flex sm:gap-6 sm:divide-y-0 sm:py-4">
+      {row(<ArrowUp size={19} />, 'Нужно выдать', list ? money(sum) : '…', todo.length > 0 && <span data-people>{whom(todo)}</span>)}
+      {takes.length > 0 && row(<ArrowDown size={19} />, 'Нужно получить', money(all(takes)), <span data-people-in>{whom(takes)}</span>)}
+      {own.length > 0 && row(<UserRound size={18} />, act ? 'Лично вам' : 'Бухгалтеру лично', money(all(own)))}
+      {has !== null && row(<Wallet size={18} />, act ? 'У вас осталось' : 'Осталось у бухгалтера', money(has), undefined, { 'data-balance': true })}
+    </div>
     {notes}
     <Segments label="Выплаты" className="mt-4 w-full sm:w-[400px]" value={tab} onChange={setTab} options={[{ id: 'todo', name: 'К выплате', more: count(todo.length) }, { id: 'take', name: 'Получить', more: count(take.length) }, { id: 'done', name: 'Выдано' }]} />
     {list && !shown.length && <p className="flex flex-col items-center gap-2 py-16 text-center text-[15px] text-zinc-500"><Check size={28} className="text-accent-600" />{tab === 'todo' ? 'Всё выдано' : tab === 'take' ? 'Получать пока нечего' : act ? 'За последние 90 дней выплат не было' : 'Выплат ещё не было'}</p>}
