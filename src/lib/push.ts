@@ -14,13 +14,19 @@ async function registration() {
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
 }
 
+/** The device may have been switched on under another account: then the notifications go to that one. No internet = believed to be mine. */
+async function isMine(endpoint: string) {
+  const { data, error } = await supabase.from('push_subscriptions').select('endpoint').eq('endpoint', endpoint).limit(1);
+  return !!error || !!data?.length;
+}
 export async function pushState(): Promise<PushState> {
   if (isIos() && !isStandalone()) return 'need-install';
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
   if (Notification.permission === 'denied') return 'blocked';
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
-  return sub && Notification.permission === 'granted' ? 'on' : 'off';
+  if (!sub || Notification.permission !== 'granted') return 'off';
+  return await isMine(sub.endpoint) ? 'on' : 'off';
 }
 
 function keyBytes(b64: string) {
@@ -37,6 +43,7 @@ export async function enablePush(): Promise<void> {
   const { data, error } = await supabase.functions.invoke('push', { body: { action: 'key' } });
   if (error || !data?.publicKey) throw new Error('Сервер уведомлений недоступен');
   let sub = await reg.pushManager.getSubscription();
+  if (sub && !await isMine(sub.endpoint)) { await sub.unsubscribe(); sub = null; } // a new address: the old one belongs to the other account
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(data.publicKey) });
   const j = sub.toJSON();
   const device = `${isIos() ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android' : /mac/i.test(navigator.userAgent) ? 'Mac' : 'Компьютер'}${isStandalone() ? ' (приложение)' : ''}`;

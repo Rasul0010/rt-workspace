@@ -53,7 +53,7 @@ async function send(subs: Sub[], payload: Record<string, unknown>) {
   for (const s of subs) {
     try {
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-        JSON.stringify(payload), { TTL: 60 * 60 * 24 });
+        JSON.stringify(payload), { TTL: 60 * 60 * 24, urgency: 'high' });
       sent++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;

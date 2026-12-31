@@ -24,6 +24,7 @@ export default function PayerPage({ onLogout }: { onLogout: () => void }) {
         <CancelledList list={off} />
         <PayoutCards list={list} act={act} notes={<>
         {push === 'off' && <button type="button" onClick={() => void enablePush().then(() => setPush('on'), e => setError((e as Error).message))} className="mt-3 flex min-h-[48px] w-full items-center gap-2.5 rounded-[18px] bg-white px-4 text-left text-[15px] font-medium text-accent-700"><Bell size={18} />Включить уведомления о новых выплатах</button>}
+        {push === 'blocked' && <p className="mt-3 rounded-[18px] bg-white px-4 py-3 text-[14px] leading-snug text-zinc-500">Уведомления запрещены. Разрешите их для этого сайта в настройках телефона или браузера</p>}
         {push === 'need-install' && <p className="mt-3 rounded-[18px] bg-white px-4 py-3 text-[14px] leading-snug text-zinc-500">Чтобы приходили уведомления, добавьте сайт на экран «Домой» и откройте его оттуда</p>}
           {error && <p role="alert" className="mt-3 text-[14px] text-red-600">{error}</p>}
         </>} />

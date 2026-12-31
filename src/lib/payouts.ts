@@ -70,7 +70,8 @@ export function useReceivers(owner: string, on = true) {
   return { ready, of, known, save };
 }
 
-const tell = (event: 'new' | 'done' | 'off', ids: string[]) => { void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).catch(() => undefined); }; // the list shows it anyway
+/** Tried three times: a short break of the internet must not eat the notification. The list shows it anyway. */
+const tell = (event: 'new' | 'done' | 'off', ids: string[], left = 2) => { const again = () => { if (left) setTimeout(() => tell(event, ids, left - 1), 4000); }; void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).then(({ error }) => { if (error) again(); }, again); };
 
 /** What was sent to the bookkeeper. */
 export function usePayouts(owner: string, on: boolean) {

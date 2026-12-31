@@ -29,6 +29,13 @@ export const waLink = (number: string, text: string) => `whatsapp://send?${numbe
 /** The same in the browser, for a device without the app. */
 export const waWeb = (number: string, text: string) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
 
+/** The two WhatsApps a device may have. A page cannot see which of them are there, so the user chooses. */
+export function waChoices(number: string): { label: string; href: string; target?: string }[] {
+  if (!onPhone()) return WA_HOW.map(h => ({ label: h.label, ...waTo(number, '', h.id) }));
+  const android = /Android/i.test(navigator.userAgent), to = (scheme: string, pack: string) => android ? `intent://send?phone=${number}#Intent;scheme=whatsapp;package=${pack};end` : `${scheme}://send?phone=${number}`;
+  return [{ label: 'WhatsApp', href: to('whatsapp', 'com.whatsapp') }, { label: 'WhatsApp Business', href: to('whatsapp-smb', 'com.whatsapp.w4b') }];
+}
+
 // A computer may have two of them with different accounts: the app and WhatsApp Web. The user chooses once, this computer remembers.
 export type WaHow = 'app' | 'web';
 export const WA_HOW: { id: WaHow; label: string; about: string }[] = [{ id: 'app', label: 'Приложение WhatsApp', about: 'Программа на этом компьютере' }, { id: 'web', label: 'WhatsApp Web', about: 'Откроется в браузере' }];
