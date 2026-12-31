@@ -64,7 +64,7 @@ export function AskNotes() {
 }
 
 /** Shows how much will be asked for, the user may change it. Then opens WhatsApp of the supplier with the message ready; the user sends it there himself. Which WhatsApp, it asks only the first time. */
-export default function AskPayment({ supplier, sum, order, asked = false, quiet = false, onAsked, small = false }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; /** not the time for it yet: the button steps back too */ quiet?: boolean; onAsked?: (sum: number) => void; /** the round icon alone */ small?: boolean }) {
+export default function AskPayment({ supplier, sum, order, asked = false, quiet = false, onAsked, small = false, look: own }: { supplier?: Supplier; sum: number; order: string; /** already sent once: the button steps back */ asked?: boolean; /** not the time for it yet: the button steps back too */ quiet?: boolean; onAsked?: (sum: number) => void; /** the round icon alone */ small?: boolean; /** another look of the button */ look?: string }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [how, setHow] = useState(waHow);
@@ -80,8 +80,8 @@ export default function AskPayment({ supplier, sum, order, asked = false, quiet 
   const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i);
   const asking = readSum(typed), changed = Math.abs(asking - sum) > 0.004;
   const text = paymentText(asking, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
-  const look = 'flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[14px] font-medium transition active:scale-[0.96] ' + (small ? 'w-9 ' : 'px-3.5 ') + (asked || quiet ? 'bg-black/[0.05] text-zinc-600 hover:bg-black/[0.08]' : small ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-accent-600 text-white hover:bg-accent-700');
-  const inside = <><MessageCircle size={17} />{!small && <span>{asked ? 'Ещё раз' : 'Запросить'}</span>}</>;
+  const look = own ?? 'flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[14px] font-medium transition active:scale-[0.96] ' + (small ? 'w-9 ' : 'px-3.5 ') + (asked || quiet ? 'bg-black/[0.05] text-zinc-600 hover:bg-black/[0.08]' : small ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-accent-600 text-white hover:bg-accent-700');
+  const inside = <><MessageCircle size={17} />{!small && <span>{asked ? own ? 'Запросить ещё раз' : 'Ещё раз' : 'Запросить'}</span>}</>;
   const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; setOpen(false); tell(null);
     // Both in the press itself: Safari opens a program only then, never after a wait.
     void copyPicture().then(ok => { if (ok && note?.is !== 'stuck') tell({ is: 'paste' }); });

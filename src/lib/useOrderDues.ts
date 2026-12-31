@@ -5,7 +5,8 @@ import { loadSuppliers, type Supplier } from './suppliers';
 import { accountsOf, supplierKey, whoIs, type BoughtOrder } from './supplierSums';
 
 /** The marks «Запрошено» of all devices. `on`: the place that shows them is open. */
-export function useAsked(owner: string, on: boolean) {
+/** `at`: the tab. The marks are read again when it changes: a joined name takes them along. */
+export function useAsked(owner: string, on: boolean, at = '') {
   const [asked, set] = useState(askedHere);
   useEffect(() => {
     if (!on) return;
@@ -13,7 +14,7 @@ export function useAsked(owner: string, on: boolean) {
     const pull = () => { if (document.visibilityState === 'visible') void pullAsked(owner).then(m => { if (here && m) set(m); }, () => undefined); };
     set(askedHere()); pull(); document.addEventListener('visibilitychange', pull);
     return () => { here = false; document.removeEventListener('visibilitychange', pull); };
-  }, [owner, on]);
+  }, [owner, on, at]);
   const of = useCallback((order: string, key: string): Asked | null => { const m = asked[askedKey(order, key)]; return m?.asked ? m : null; }, [asked]);
   const mark = useCallback((order: string, key: string, yes: boolean, sum: number) => set(setAsked(owner, askedKey(order, key), yes, sum)), [owner]);
   return { of, mark };

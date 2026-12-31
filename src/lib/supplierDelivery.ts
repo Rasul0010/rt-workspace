@@ -73,7 +73,8 @@ export function useOrderPlaces(owner: string) {
   return { ready, own, of, save };
 }
 /** Which orders were brought. */
-export function useBrought(owner: string, on: boolean) {
+/** `at`: the tab. Read again when it changes. */
+export function useBrought(owner: string, on: boolean, at = '') {
   const [ready, setReady] = useState<Ready>('wait');
   const [done, setDone] = useState<Record<string, Brought>>({});
   const [checks, setChecks] = useState(true); // the base can keep what is short
@@ -85,7 +86,7 @@ export function useBrought(owner: string, on: boolean) {
     const load = () => { if (document.visibilityState === 'visible') read().then(l => { if (here) { setDone(Object.fromEntries(l.map(r => [`${r.proforma_id}|${r.supplier}`, { day: r.day, address: r.address, missing: Array.isArray(r.missing) ? r.missing : [] }]))); setReady('ok'); } }, e => { if (here) setReady(r => (r === 'ok' ? r : missing(e) ? 'off' : 'error')); }); };
     load(); document.addEventListener('visibilitychange', load);
     return () => { here = false; document.removeEventListener('visibilitychange', load); };
-  }, [owner, on]);
+  }, [owner, on, at]);
   const of = useCallback((order: string, refs: string[]) => first(done, refs.map(r => `${order}|${r}`)), [done]);
   /** null: not brought after all. */
   const mark = useCallback(async (order: string, refs: string[], b: Brought | null) => {

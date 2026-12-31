@@ -7,7 +7,7 @@ import { type Supplier } from '../lib/suppliers';
 import { whoIs } from '../lib/supplierSums';
 import { showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import CheckGoods from './CheckGoods';
-import { deliveryText, refsOf, stillShort, type Short, useBrought, useOrderPlaces, usePlaces, type Place } from '../lib/supplierDelivery';
+import { deliveryText, refsOf, stillShort, type Short, type useBrought, useOrderPlaces, usePlaces, type Place } from '../lib/supplierDelivery';
 import { WA_HOW, inClaude, keepWaHow, openWa, waHow, waNumbers, waTo, type WaHow } from '../lib/whatsapp';
 import { tellStuck } from './AskPayment';
 import type { OpenOrder } from './SupplierStatement';
@@ -88,8 +88,8 @@ function likeOthers(places: Record<string, Place>, saved: Supplier[], mine: stri
 }
 
 /** «Доставка»: which goods the supplier still has to bring, where, and what he has already brought. Orders in the archive are over. */
-export default function DeliveryView({ owner, list, suppliers, wide, onOpenOrder }: { owner: string; list: SupplierAccount[]; suppliers: Supplier[]; wide: boolean; onOpenOrder?: OpenOrder }) {
-  const places = usePlaces(owner), brought = useBrought(owner, true), single = useOrderPlaces(owner);
+export default function DeliveryView({ owner, list, suppliers, wide, brought, onOpenOrder }: { owner: string; list: SupplierAccount[]; suppliers: Supplier[]; wide: boolean; brought: ReturnType<typeof useBrought>; onOpenOrder?: OpenOrder }) {
+  const places = usePlaces(owner), single = useOrderPlaces(owner);
   const [editOne, setEditOne] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const [edit, setEdit] = useState(''), [send, setSend] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const [check, setCheck] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);

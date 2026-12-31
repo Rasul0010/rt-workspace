@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { BadgeCheck, Check, SlidersHorizontal, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
 import { CARS, PARTS, partsOf, allCars, carWords, carsOf, flipCar, hasCars, setAllCars } from '../lib/carMakes';
@@ -40,6 +40,8 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
   const [list, setList] = useState<Supplier[] | null>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'list' | 'pay' | 'delivery' | 'statement'>('pay');
+  const [counts, setCounts] = useState<{ pay: number; delivery: number }>({ pay: 0, delivery: 0 }); // what waits on the tabs
+  const onCounts = useCallback((pay: number, delivery: number) => setCounts(c => ({ pay: pay < 0 ? c.pay : pay, delivery: delivery < 0 ? c.delivery : delivery })), []);
   const [names, setNames] = useState<string[]>([]);
   const [q, setQ] = useState(() => takeFocus('supplier') ?? '');
   useEffect(() => { if (q) setTab('list'); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- opened for one supplier: he is in the list
@@ -91,9 +93,9 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
     <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900">Поставщики</h1>
-        <div role="group" aria-label="Раздел" className="flex w-full rounded-[12px] bg-black/[0.06] p-[3px] sm:ml-auto sm:w-[460px]">{([['pay', 'Оплата'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-1 rounded-[8px] text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}</button>)}</div>
+        <div role="group" aria-label="Раздел" className="flex w-full rounded-[12px] bg-black/[0.06] p-[3px] sm:ml-auto sm:w-[460px]">{([['pay', 'Оплата'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} aria-label={name} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-auto rounded-[8px] px-1 text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}{(id === 'pay' || id === 'delivery') && counts[id] > 0 && <span className={`ml-1 tabular-nums ${tab === id ? 'text-accent-600' : 'text-zinc-400'}`}>{counts[id]}</span>}</button>)}</div>
       </div>
-      {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} /> : <>
+      {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} onCounts={onCounts} /> : <>
       <div className="relative mt-5 flex gap-2" data-filter>
         <div className="relative min-w-0 flex-1">
         <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
