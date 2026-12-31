@@ -68,7 +68,7 @@ export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutC
   const [tab, setTab] = useState<'todo' | 'take' | 'done'>('todo'), [links, setLinks] = useState<Record<string, string>>({});
   useEffect(() => { let on = true; if (list) void photoLinks(list.flatMap(p => [...p.photos, ...p.proof])).then(l => { if (on) setLinks(l); }, () => undefined); return () => { on = false; }; }, [list]);
   const [todo, take] = useMemo(() => (['out', 'in'] as const).map(k => people((list ?? []).filter(p => !p.done_at && p.kind === k))), [list]), done = useMemo(() => people((list ?? []).filter(p => p.done_at)).sort((a, b) => b.done!.localeCompare(a.done!)), [list]), shown = { todo, take, done }[tab], all = (l: Person[]) => l.reduce((n, p) => n + p.sum, 0), sum = all(todo);
-  const count = (n: number) => n > 0 && <span className="ml-1 tabular-nums text-zinc-400">{n}</span>;
+  const count = (n: number) => n > 0 && <span data-count className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 align-middle text-[12px] font-semibold leading-none tabular-nums text-white">{n}</span>;
   return <>
     <div className="mt-4 rounded-[24px] bg-accent-600 p-5 text-white"><p className="text-[15px] text-white/75">Нужно выдать</p><p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight">{list ? money(sum) : '…'} <span className="text-[18px] font-semibold text-white/60">AED</span></p>{take.length > 0 && <p className="mt-1 text-[15px] tabular-nums text-white/75">{`Нужно получить: ${money(all(take))}`}</p>}</div>
     {notes}
