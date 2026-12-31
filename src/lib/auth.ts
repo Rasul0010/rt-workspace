@@ -48,7 +48,7 @@ async function account(password: string, login?: string) {
   if (!error && data?.ok) return;
   const why = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null) as { error?: string } | null | undefined;
   throw new Error(why?.error === 'wrong' ? 'Неверный текущий пароль' : why?.error === 'exists' ? 'Такой логин уже есть. Возьмите другой'
-    : why?.error === 'bad input' ? 'Логин: латинские буквы и цифры, от 2 знаков' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
+    : why?.error === 'bad input' ? 'Логин: латинские буквы и цифры, от 2 знаков' : why?.error ? 'Ошибка на сервере. Попробуйте позже' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
 }
 
 export const changeLogin = (password: string, login: string) => account(password, login.trim());

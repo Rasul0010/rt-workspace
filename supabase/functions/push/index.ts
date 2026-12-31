@@ -157,15 +157,21 @@ Deno.serve(async req => {
       if (me?.role !== 'admin') return json({ error: 'not allowed' }, 403);
       const { data: who } = await db.auth.admin.getUserById(me.id);
       if (!who?.user?.email) return json({ error: 'failed' }, 500);
-      const own = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { error: no } = await own.auth.signInWithPassword({ email: who.user.email, password: String(body.password ?? '') });
-      if (no) return json({ error: no.status === 400 ? 'wrong' : 'failed' }, 400);
-      await own.auth.signOut({ scope: 'local' }); // only the session of this check
+      // asked directly: supabase-js in this function gave up before it sent anything (31 Dec 2026)
+      const auth = `${Deno.env.get('SUPABASE_URL')}/auth/v1`, apikey = Deno.env.get('SUPABASE_ANON_KEY') || req.headers.get('apikey') || '';
+      const r = await fetch(`${auth}/token?grant_type=password`, { method: 'POST', headers: { apikey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: who.user.email, password: String(body.password ?? '') }) });
+      const got = await r.json().catch(() => ({}));
+      if (!r.ok || !got.access_token) {
+        if (got.error_code === 'invalid_credentials') return json({ error: 'wrong' }, 400);
+        console.error('account: check', r.status, got.error_code ?? got.message ?? got.msg ?? '');
+        return json({ error: 'failed' }, 500);
+      }
+      await fetch(`${auth}/logout?scope=local`, { method: 'POST', headers: { apikey, Authorization: `Bearer ${got.access_token}` } }).catch(() => undefined); // only the session of this check
       if (body.login === undefined) return json({ ok: true });
       const login = String(body.login).trim(), mail = login.includes('@');
       if (!(mail ? /^\S+@\S+\.\S+$/ : /^[a-z0-9][a-z0-9._-]{0,28}[a-z0-9]$/i).test(login)) return json({ error: 'bad input' }, 400);
       const { error } = await db.auth.admin.updateUserById(me.id, { email: mail ? login.toLowerCase() : `${login.toLowerCase()}@${LOGIN_HOST}`, email_confirm: true });
-      if (error) return json({ error: /already|exists/i.test(error.message) ? 'exists' : 'failed' }, 400);
+      if (error) { console.error('account: login', error.status, error.message.replace(/\S+@\S+/g, '<mail>')); return json({ error: /already|exists/i.test(error.message) ? 'exists' : 'failed' }, 400); }
       await db.from('app_users').update({ email: login }).eq('user_id', me.id); // the name the site shows
       return json({ ok: true });
     }
