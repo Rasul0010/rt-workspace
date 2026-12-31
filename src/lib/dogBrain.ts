@@ -173,6 +173,17 @@ export const asksForDay = (text: string) => {
 /** «Дай отчёт» is the whole report, also while he goes through the things of one client. */
 export const asksForReport = (text: string) => asksForDay(text) && dayWish(low(text)).wantsAll;
 
+/** «Спасибо», «ты тут», «окей»: answered at once and for free. Not when he has just asked something: then it is an answer to him. */
+export function smallTalk(text: string, asked = ''): string | null {
+  const t = low(text).replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:джордж\S*|ну|а|так)\s+)+/, '');
+  if (/^(?:ты (?:тут|здесь|где|меня слышишь|слышишь)|(?:ты )?слышишь меня|ау|алло)$/.test(t)) return 'Я тут. Слушаю вас.';
+  if (/^(?:доброе утро|добрый день|добрый вечер|здравствуй(?:те)?|салам(?: алейкум)?|ассалам алейкум)$/.test(t)) return 'Здравствуйте. Чем помочь?';
+  if (/\?\s*$|\[карточки:/.test(asked.trim())) return null;
+  if (/^(?:(?:большое |ок |окей |вс[её] )?спасибо(?: большое| тебе)?|благодарю|(?:ты )?(?:молодец|умница|красавчик)|(?:вс[её] )?(?:отлично|супер|класс|круто))$/.test(t)) return 'Рад помочь.';
+  if (/^(?:ок|окей|хорошо|ладно|понял|понятно|ясно|ничего|не надо|не не надо|окей вс[её]|вс[её] окей)$/.test(t)) return 'Хорошо.';
+  return null;
+}
+
 /** Short questions that are only counted: answered at once, without waiting for the AI. */
 export function clearQuestion(text: string): boolean {
   const t = low(text).replace(/[?!.,]+(?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:джордж\S*|скажи|покажи|а|ну|пожалуйста|мне|дай)\s+)+/, '');

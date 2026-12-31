@@ -1,6 +1,7 @@
 // One request to Claude a day: the findings and how clients order → short advice in Russian.
 // Sent: client codes, article numbers, unpaid amounts, short request notes.
 // Never sent: names, phones, profit, «Кто даст».
+import { QUICK } from './cost.ts';
 import type Anthropic from 'npm:@anthropic-ai/sdk';
 import { clientFacts, clientOf, weekOf, type Advice, type DailyAdvice, type Finding, type WatchData } from '../../../src/lib/watchdog.ts';
 import { FLOW } from '../../../src/lib/requestFlow.ts';
@@ -75,7 +76,7 @@ export function adviceInput(d: WatchData, findings: Finding[], now = new Date())
 
 export async function askForAdvice(ai: Anthropic, d: WatchData, findings: Finding[], work: unknown = null, /** the site is in English */ english = false): Promise<DailyAdvice> {
   const res = await ai.beta.messages.create({
-    model: 'claude-opus-5-6',
+    model: QUICK,
     max_tokens: 8000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default', // a request declined by mistake is answered by another Claude model

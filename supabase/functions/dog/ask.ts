@@ -13,7 +13,7 @@ import { statsOf } from '../../../src/lib/dogStats.ts';
 import { inspect } from '../../../src/lib/watchdog.ts';
 import { loadWatchData } from '../../../src/lib/watchdata.ts';
 import { adviceInput } from './advice.ts';
-import { QUICK, SMART, costOf } from './cost.ts';
+import { LIGHT, QUICK, SMART, costOf } from './cost.ts';
 import { partialReply } from '../../../src/lib/dogStream.ts';
 import { fillMath } from '../../../src/lib/exactMath.ts';
 import { FLOW, kindOfOrder, kindOfRequest, nextStep } from '../../../src/lib/requestFlow.ts';
@@ -109,6 +109,11 @@ const SCHEMA = {
   required: ['web', 'reply', 'letter', 'new_suppliers', 'actions'],
   additionalProperties: false,
 };
+
+/** The cheap model says itself whether it can answer. */
+const LIGHT_SCHEMA = { ...SCHEMA, properties: { ...SCHEMA.properties, sure: { type: 'boolean', description: 'true, только если вопрос понятен и точный ответ прямо есть в данных. false, если смысл неясен, данных не хватает, надо долго сопоставлять или хозяин просит что-то записать, изменить или написать кому-то: тогда ответит другая модель' } }, required: [...SCHEMA.required, 'sure'] };
+/** Something is to be done or written, or he was not satisfied: not for the cheap model. */
+const DOING = /созда|добав|запиш|запис|постав(?!щ)|отмет|измен|поменя|исправ|удал|закр|подтверд|оформ|сделай|напиш|отправ|ответь|передай|напомн|перенес|сними|убер|выбери|внес|сохран|оплатил|доставил|привез|заплатил|отказал|подума|перепровер|провер|внимательн|уверен|неправильн|неверн|не так|ошиб|креат|create|add|write|set |mark|send|remind|change|delete/i;
 
 /** The day in Dubai. */
 const day = (v: string | null) => (v ? new Date(Date.parse(v) + 4 * 3600000).toISOString().slice(0, 10) : null);
@@ -250,9 +255,11 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
     if (forOrder || forWords) Object.assign(extra, { price_lists: { ...(forOrder && order ? { order: variantsOf(need, forOrder, order.currency) } : {}), ...(forWords ? { named: forWords } : {}) } });
   }
   const hard = about.files.length > 0 || (!!order && counts) || wantsAdvice || wantsIdeas; // figures for an analysis are counted before, reading a file is not
-  // Simple questions go to the cheaper model; files, calculations, advice and order chats stay with the stronger one.
+  // The cheapest model that does the work well. Prices from a file go straight into an order, so there the strongest one reads.
   const maths = /посчит|рассч|подсч|сравн|выгод|курс|налог|скидк|наценк|процент/i.test(text);
-  const model = !about.files.length && about.chat === null && !wantsAdvice && !wantsStats && !wantsIdeas && !maths && text.length <= 240 ? QUICK : SMART;
+  const last = history[history.length - 1]?.text ?? '';
+  const light = !about.files.length && about.chat === null && !about.focus && !wantsAdvice && !wantsStats && !wantsIdeas && !maths && text.length <= 200 && !DOING.test(text) && !last.includes('[карточки:');
+  let model: typeof SMART | typeof QUICK | typeof LIGHT = light ? LIGHT : about.files.length && order ? SMART : QUICK;
   let cost = 0;
   const big = about.files.filter(f => f.kind === 'table');
   let opened: Promise<ReturnType<typeof fromText>[]> | null = null, ours: Promise<Extra> | null = null;
@@ -271,16 +278,16 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
     model,
     max_tokens: 16000,
     ...(tools.length ? { tools } : {}),
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: hard ? 'medium' : 'low', format: { type: 'json_schema', schema: SCHEMA } }, // low: the user is waiting
-    system: [{ type: 'text', text: SYSTEM }, { type: 'text', text: `Списки: ${JSON.stringify(fixed)}`, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+    ...(model === LIGHT ? {} : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }), // the cheap model has no fallback on the server: below
+    output_config: { effort: hard || model === LIGHT ? 'medium' : 'low', format: { type: 'json_schema', schema: model === LIGHT ? LIGHT_SCHEMA : SCHEMA } }, // low: the user is waiting
+    system: [{ type: 'text', text: SYSTEM }, { type: 'text', text: `Списки: ${JSON.stringify(fixed)}`, cache_control: { type: 'ephemeral', ...(model === LIGHT ? { ttl: '1h' as const } : {}) } }],
     messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ data: same }), cache_control: { type: 'ephemeral' } }, ...files, { type: 'text', text: JSON.stringify({ today: new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10), data: { sold, products, ...(oldNamed.length ? { old_orders: oldNamed } : {}), ...extra }, files: about.files.length ? about.files.map(f => f.name) : undefined, conversation: history, task: text }) }] }, ...more],
     });
-    if (onText) s.on('text', (_, all) => { const t = partialReply(all); if (t) onText(fillMath(t)); });
+    if (onText && model !== LIGHT) s.on('text', (_, all) => { const t = partialReply(all); if (t) onText(fillMath(t)); });
     return s.finalMessage().then(r => { cost += costOf(model, r.usage); return r; });
   };
   const once = async () => { const r = await request(); return (r.stop_reason as string) === 'schema_enforcement_failed' ? request() : r; };
+  const run = async () => {
   let res = await once();
   for (let n = 1; res.stop_reason === 'tool_use' && n <= ROUNDS + 1; n++) {
     const uses = res.content.flatMap(b => (b.type === 'tool_use' ? [b] : []));
@@ -288,6 +295,19 @@ export async function ask(ai: Anthropic, db: SupabaseClient, owner: string, text
     more.push({ role: 'assistant', content: res.content as Anthropic.Beta.BetaContentBlockParam[] }, { role: 'user', content: said });
     res = await once();
   }
+  return res;
+  };
+  let res: Anthropic.Beta.BetaMessage | null = null;
+  if (model === LIGHT) {
+    // Not sure, something to do, or it failed: the same question to the stronger model.
+    try {
+      res = await run();
+      const a = res.stop_reason === 'end_turn' ? JSON.parse(res.content.flatMap(b => (b.type === 'text' ? [b.text] : [])).pop() ?? '{}') as { sure?: boolean; web?: string; reply?: string; letter?: { text?: string }; new_suppliers?: unknown[]; actions?: { type: string }[] } : null;
+      if (!a || !a.sure || (!a.reply?.trim() && !a.web?.trim()) || a.letter?.text?.trim() || a.new_suppliers?.length || a.actions?.some(x => !x.type.startsWith('open_'))) res = null;
+    } catch (e) { console.error('light', String(e).slice(0, 200)); res = null; }
+    if (!res) { model = QUICK; more.length = 0; }
+  }
+  res ??= await run();
   if (res.stop_reason !== 'end_turn') throw new Error(`AI stopped: ${res.stop_reason}`);
   const out = res.content.flatMap(b => (b.type === 'text' ? [b.text] : [])).pop();
   if (!out) throw new Error('AI: empty answer');

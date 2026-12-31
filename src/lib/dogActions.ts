@@ -5,7 +5,7 @@ import type { Target } from './watchdog';
 import { askLocal, clientCodes, forgetRows, openNow, tableNow } from './dogLocal';
 import { partAsked } from './dayStory';
 import { asksSuppliers, supplierHint, supplierNow } from './supplierReport';
-import { asksForDay, asksForReport, clearQuestion } from './dogBrain';
+import { asksForDay, asksForReport, clearQuestion, smallTalk } from './dogBrain';
 import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
 import type { DogFile } from './dogFiles';
@@ -68,6 +68,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
   const paid = (r: DogReply) => { if (r.cost) addSpend(owner, files.length ? 'фото и файлы' : web || r.web ? 'проверка в интернете' : about.chat ? 'чаты заказов' : 'вопросы', r.cost); return r; };
   if (!files.length) {
     if (asksSpend(text)) return { reply: spendReport(), actions: [] };
+    if (!about.focus) { const chat = smallTalk(text, history[history.length - 1]?.role === 'assistant' ? history[history.length - 1].text : ''); if (chat) return { reply: chat, actions: [] }; }
     const wish = memoryWish(text, history);
     if (wish) {
       const reply = await remember(wish, owner, wish.do === 'save' ? await clientCodes(owner) : [], about.client);

@@ -5,7 +5,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { ChatLine, DogReply } from '../../../src/lib/dogActions.ts';
 import { fillMath } from '../../../src/lib/exactMath.ts';
 import { SOURCES } from '../../../src/lib/dogWeb.ts';
-import { SMART, costOf } from './cost.ts';
+import { QUICK, costOf } from './cost.ts';
 
 const SYSTEM = `Ты Джорджик, помощник торговой компании в Дубае (запчасти, подшипники, фильтры, масла). Хозяин просит найти что-то в интернете: это может быть любой вопрос, не только о запчастях. Место по умолчанию — Дубай, ОАЭ: для цен и магазинов ищи прежде всего там. Ищи сам, при надобности несколькими запросами, по-английски и по-русски. Если в результатах поиска нет самого ответа (цены, наличия, телефона, характеристик) или хозяин дал ссылку, открой страницу и прочитай её. Артикулы пиши латиницей: речь распознана с ошибками («эр 457 а» — R457A).
 
@@ -28,9 +28,9 @@ export async function askWeb(ai: Anthropic, db: SupabaseClient, owner: string, t
   let said = '', cost = 0;
   for (let turn = 0; turn < 4; turn++) {
     const s = ai.beta.messages.stream({
-      model: SMART, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' }, system: SYSTEM, messages,
-      tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6, allowed_callers: ['direct'] },
-        { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 4, max_content_tokens: 12000, allowed_callers: ['direct'] }],
+      model: QUICK, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' }, system: SYSTEM, messages,
+      tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 4, allowed_callers: ['direct'] },
+        { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 3, max_content_tokens: 8000, allowed_callers: ['direct'] }],
     });
     // Only the text after the last search is the answer.
     let live = '';
@@ -39,7 +39,7 @@ export async function askWeb(ai: Anthropic, db: SupabaseClient, owner: string, t
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') { live += e.delta.text; const t = fillMath(live).trim(); if (t) onText(t); }
     });
     const res = await s.finalMessage();
-    cost += costOf(SMART, res.usage);
+    cost += costOf(QUICK, res.usage);
     const last = res.content.reduce((n, b, i) => (b.type === 'server_tool_use' || b.type === 'web_search_tool_result' || b.type === 'web_fetch_tool_result' ? i : n), -1);
     for (const b of res.content) if (b.type === 'text') for (const c of b.citations ?? []) if (c.type === 'web_search_result_location') found.set(c.url, c.title ?? '');
     // An opened page is a source too.
