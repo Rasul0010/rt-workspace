@@ -141,7 +141,7 @@ export default function DeliveryView({ owner, list, suppliers, fits, brought, on
       <div className={`divide-y divide-black/[0.07] ${CARD}`}>{l.map(({ a, orders: of }) => {
         const name = <p className="break-words text-[16px] font-semibold leading-snug tracking-tight text-zinc-900">{nameOf(a)}</p>;
         return of.length === 1 ? <div key={a.key}>{row(a, of[0], name, over)}</div>
-          : <div key={a.key} className="pb-1"><div className="px-4 pb-1.5 pt-2.5 sm:px-5">{name}<p className="text-[14px] text-zinc-500">{orders(of.length)}</p></div><div className="ml-4 divide-y divide-black/[0.05] border-l-2 border-black/[0.06] sm:ml-5">{of.map(o => row(a, o, null, over))}</div></div>;
+          : <div key={a.key} className="pb-1"><div className={`pb-1.5 pt-2.5 ${fits ? 'px-5' : 'px-4'}`}>{name}<p className="text-[14px] text-zinc-500">{orders(of.length)}</p></div><div className={`divide-y divide-black/[0.05] border-l-2 border-black/[0.06] ${fits ? 'ml-5' : 'ml-4'}`}>{of.map(o => row(a, o, null, over))}</div></div>;
       })}</div>
     </section>
   );
