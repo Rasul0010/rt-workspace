@@ -62,12 +62,12 @@ language sql stable security definer set search_path = '' as $$
          (w.at at time zone 'Asia/Dubai')::date + 2
     from wait w where w.at is not null
   union all
-  -- the same list as src/components/PayList.tsx: whose payment is already asked for
+  -- the same list as src/components/PayList.tsx: the client has paid us, or the payment is already asked for
   select 'l|' || d.day, 'pay', 'list', 'admin',
          '📋 Кому платить в ' || case extract(isodow from d.day) when 3 then 'среду' else 'субботу' end || ', ' || to_char(d.day, 'DD.MM') || ': ' || replace(to_char(sum(x.s), 'FM999G999G990D00'), '.00', '') || ' AED',
          string_agg(x.name || ' ' || replace(to_char(x.s, 'FM999G999G990D00'), '.00', '') || ' (' || x.codes || ')', E'\n' order by x.s desc, x.name),
          d.day - 1
-    from (select w.key, min(w.name) as name, sum(w.asked_sum) as s, string_agg(w.code, ', ' order by w.code) as codes from wait w where w.at is not null group by w.key) x
+    from (select w.key, min(w.name) as name, sum(w.asked_sum) as s, string_agg(w.code, ', ' order by w.code) as codes from wait w where w.client_paid or w.at is not null group by w.key) x
    cross join (select min(g)::date as day from generate_series((now() at time zone 'Asia/Dubai')::date::timestamp, (now() at time zone 'Asia/Dubai')::date::timestamp + interval '6 days', interval '1 day') g where extract(isodow from g) in (3, 6)) d
    group by d.day;
 $$;

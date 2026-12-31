@@ -1525,7 +1525,7 @@
  "Кому платить в": "Who to pay on",
  "Кому платить": "Who to pay",
  "Закрыть список": "Close the list",
- "Платить некому. Здесь будут те, у кого вы запросили оплату": "No one to pay. Suppliers whose payment you requested will appear here",
+ "Платить некому. Здесь будут те, у кого клиент уже оплатил или оплата уже запрошена": "No one to pay. Suppliers whose client has paid or whose payment is requested will appear here",
  "запрошено": "requested",
  "ещё не запрошено": "not requested yet",
  "Привезли {0} из {1}, {2}. Не хватает:": "{0} of {1} delivered, {2}. Missing:",

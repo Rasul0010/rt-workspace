@@ -6,8 +6,8 @@ import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { takeFocus } from '../lib/focus';
 import { money, showDay } from '../lib/supplierStatement';
 
-/** One supplier and his orders for which the payment is already asked. */
-export interface ToPay { key: string; name: string; orders: { id: string; client: string; sum: number; /** all that is left of the order: the mark closes it whole */ left: number; /** goods without a price */ blank: number }[] }
+/** One supplier and his orders to be paid. */
+export interface ToPay { key: string; name: string; orders: { id: string; client: string; sum: number; /** all that is left of the order: the mark closes it whole */ left: number; /** goods without a price */ blank: number; asked: boolean }[] }
 /** The money is given out on Wednesday and Saturday. Today counts too; the day is the one in Dubai, as in the notification. */
 function nextPayDay() {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Dubai' });
@@ -36,11 +36,11 @@ export default function PayList({ list, currency, asking, busy, wrong, onPaid, o
       <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pb-40 sm:pt-[8vh]" onClick={e => { if (e.target === e.currentTarget) close(); }}>
         <div role="dialog" aria-modal="true" aria-label="Кому платить" className="w-full max-w-[480px] rounded-[26px] bg-white p-5 shadow-[0_24px_64px_rgb(0_0_0_/_0.28)]">
           <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[20px] font-bold tracking-tight text-zinc-900">Кому платить в {at.name}</p><p className="text-[14px] text-zinc-500">{picked ? 'Отметьте, кто получил деньги' : day}</p></div><button type="button" onClick={close} aria-label="Закрыть список" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
-          {!rows.length ? <p className="py-10 text-center text-[15px] text-zinc-500">Платить некому. Здесь будут те, у кого вы запросили оплату</p> : <>
+          {!rows.length ? <p className="py-10 text-center text-[15px] text-zinc-500">Платить некому. Здесь будут те, у кого клиент уже оплатил или оплата уже запрошена</p> : <>
             <div className="mt-3 divide-y divide-black/[0.08]">{rows.map(p => (
               <div key={p.key} className="py-3">
                 <div className="flex items-baseline justify-between gap-3">{picked && <button type="button" role="checkbox" aria-checked={on(p)} aria-label={`Получил деньги ${p.name}`} disabled={busy} onClick={() => setPicked(on(p) ? picked.filter(k => k !== p.key) : [...picked, p.key])} className={`-my-1 flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-full ${on(p) ? 'bg-accent-600 text-white' : 'ring-[1.5px] ring-inset ring-zinc-300'}`}>{on(p) && <Check size={16} strokeWidth={3} />}</button>}<p className="min-w-0 flex-1 break-words text-[16px] font-semibold tracking-tight text-zinc-900">{p.name}</p><p className="shrink-0 text-[16px] font-semibold tabular-nums text-zinc-900">{money(sumOf(p))}</p></div>
-                <div className={`mt-1 flex items-end justify-between gap-3 ${picked ? 'pl-10' : ''}`}><div className="min-w-0 flex-1">{p.orders.map(o => <p key={o.id} className="mt-0.5 break-words text-[14px] text-zinc-500">{o.client}{p.orders.length > 1 && <span className="tabular-nums"> · {money(o.sum)}</span>}</p>)}</div>
+                <div className={`mt-1 flex items-end justify-between gap-3 ${picked ? 'pl-10' : ''}`}><div className="min-w-0 flex-1">{p.orders.map(o => <p key={o.id} className="mt-0.5 break-words text-[14px] text-zinc-500">{o.client}{p.orders.length > 1 && <span className="tabular-nums"> · {money(o.sum)}</span>} · {o.asked ? 'запрошено' : 'ещё не запрошено'}</p>)}</div>
                   {!picked && <button type="button" aria-haspopup="dialog" onClick={() => onPaid(p.key, p.orders.map(o => o.id))} aria-label={`Оплатил из списка ${p.name}`} className="h-9 shrink-0 rounded-full bg-accent-600 px-3.5 text-[14px] font-medium text-white transition hover:bg-accent-700 active:scale-[0.96]">Оплатил</button>}</div>
               </div>
             ))}</div>
@@ -51,7 +51,7 @@ export default function PayList({ list, currency, asking, busy, wrong, onPaid, o
               {wrong && <p role="alert" className="mt-2 text-[14px] text-red-600">{wrong}</p>}
               <div className="mt-4 flex gap-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy || !chosen.length} onClick={() => void onAll(chosen.map(p => ({ key: p.key, orders: p.orders.map(o => o.id) })), h.id).then(ok => { if (ok) setPicked(null); })} className="h-12 min-w-0 flex-1 rounded-full bg-accent-600 px-2 text-[16px] font-medium text-white transition active:scale-[0.98] disabled:opacity-40">{h.label}</button>)}</div>
               <button type="button" disabled={busy} onClick={() => setPicked(null)} className="mt-1 h-10 w-full text-[16px] text-accent-600 active:opacity-50">{busy ? 'Сохраняю…' : 'Отмена'}</button>
-            </> : rows.length > 1 && <button type="button" onClick={() => setPicked(rows.map(p => p.key))} className="mt-4 h-12 w-full rounded-full bg-accent-50 text-[17px] font-medium text-accent-700 transition hover:bg-accent-100 active:scale-[0.98]">Оплатил всем</button>}
+            </> : rows.length > 1 && <button type="button" onClick={() => setPicked(rows.filter(p => p.orders.every(o => o.asked)).map(p => p.key))} className="mt-4 h-12 w-full rounded-full bg-accent-50 text-[17px] font-medium text-accent-700 transition hover:bg-accent-100 active:scale-[0.98]">Оплатил всем</button>}
           </>}
         </div>
       </div>, document.body)}
