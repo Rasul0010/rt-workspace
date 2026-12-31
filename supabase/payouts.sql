@@ -34,6 +34,8 @@ alter table public.payouts add column if not exists kind text not null default '
 alter table public.payouts add column if not exists off_state text not null default '' check (off_state in ('', 'new'));
 -- The goods this money pays for, as they were when it was sent: when it is given out they are marked as paid. Empty: only a part of the debt was sent, the order is not marked.
 alter table public.payouts add column if not exists items uuid[] not null default '{}', add column if not exists names text[] not null default '{}', add column if not exists settled jsonb;
+-- The bookkeeper could not give the money: 'absent', 'id', 'cash', or his own words. The payout still waits.
+alter table public.payouts add column if not exists failed text not null default '' check (length(failed) <= 200), add column if not exists failed_at timestamptz;
 alter table public.payouts drop constraint if exists payouts_kind_check;
 alter table public.payouts add constraint payouts_kind_check check (kind in ('out', 'in', 'own', 'card', 'note'));
 -- 'card': the bookkeeper withdraws the cash from a card, it is added to what he has. 'note': only a message, without a sum; «done» means that he has read it.
@@ -58,9 +60,9 @@ revoke truncate on public.supplier_receivers, public.payouts from authenticated;
 -- What the bookkeeper sees: to pay, and what he has paid in the last 90 days.
 drop function if exists public.payer_list(), public.payer_done(uuid[], boolean); -- made before the photo
 create or replace function public.payer_list()
-returns table (id uuid, sum numeric, phone text, photos text[], sent_at timestamptz, place text, ready_at timestamptz, done_at timestamptz, proof text[], kind text, name text, note text)
+returns table (id uuid, sum numeric, phone text, photos text[], sent_at timestamptz, place text, ready_at timestamptz, done_at timestamptz, proof text[], kind text, name text, note text, failed text, failed_at timestamptz)
 language sql stable security definer set search_path = '' as $$
-  select p.id, p.sum, p.phone, p.photos, p.sent_at, p.place, p.ready_at, p.done_at, p.proof, p.kind, p.name, p.note from public.payouts p
+  select p.id, p.sum, p.phone, p.photos, p.sent_at, p.place, p.ready_at, p.done_at, p.proof, p.kind, p.name, p.note, p.failed, p.failed_at from public.payouts p
    where public.app_role() = 'payer' and p.off_at is null and (p.done_at is null or p.done_at > now() - interval '90 days')
    order by p.sent_at;
 $$;
@@ -135,6 +137,18 @@ end $$;
 revoke all on function public.payout_balance() from public, anon;
 grant execute on function public.payout_balance() to authenticated;
 
+create or replace function public.payer_fail(ids uuid[], why text) returns int
+language plpgsql security definer set search_path = '' as $$
+declare n int; t text := left(btrim(coalesce(why, '')), 200);
+begin
+  if public.app_role() is distinct from 'payer' then raise exception 'not allowed'; end if;
+  update public.payouts p set failed = t, failed_at = case when t = '' then null else now() end
+   where p.id = any(ids) and p.kind = 'out' and p.off_at is null and p.done_at is null;
+  get diagnostics n = row_count; return n;
+end $$;
+revoke all on function public.payer_fail(uuid[], text) from public, anon;
+grant execute on function public.payer_fail(uuid[], text) to authenticated;
+
 create or replace function public.payer_done(ids uuid[], done boolean, photos text[]) returns int
 language plpgsql security definer set search_path = '' as $$
 declare one uuid; mine uuid[];
@@ -143,7 +157,7 @@ begin
   -- the photo is not a must; a file outside proof/ is never accepted, or he could open any ID by it
   if done and (coalesce(cardinality(payer_done.photos), 0) > 4 or exists (select 1 from unnest(payer_done.photos) f where f is null or f not like 'proof/%')) then raise exception 'wrong photo'; end if;
   if done then
-    with u as (update public.payouts p set done_at = now(), proof = coalesce(payer_done.photos, '{}') where p.id = any(ids) and p.off_at is null and p.done_at is null returning p.id) select array_agg(u.id) into mine from u;
+    with u as (update public.payouts p set done_at = now(), proof = coalesce(payer_done.photos, '{}'), failed = '', failed_at = null where p.id = any(ids) and p.off_at is null and p.done_at is null returning p.id) select array_agg(u.id) into mine from u;
     -- the money is given in any case: a mark that failed leaves «Оплатил» to the owner
     foreach one in array coalesce(mine, '{}') loop begin perform public.payout_settle(one); exception when others then raise warning 'payout % is not marked: %', one, sqlerrm; end; end loop;
   else -- pressed by mistake

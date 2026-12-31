@@ -44,7 +44,7 @@ const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium t
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<Supplier[] | null>(() => keptOf<Supplier[]>(`suppliers|${owner}`) ?? null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'list' | 'pay' | 'payouts' | 'delivery' | 'statement'>('pay');
+  const [tab, setTab] = useState<'list' | 'pay' | 'payouts' | 'delivery' | 'statement'>(() => { const to = takeFocus('pay'); return to === 'delivery' || to === 'payouts' ? to : 'pay'; });
   const [counts, setCounts] = useState<{ pay: number; delivery: number }>({ pay: 0, delivery: 0 }); // what waits on the tabs
   const onCounts = useCallback((pay: number, delivery: number) => setCounts(c => ({ pay: pay < 0 ? c.pay : pay, delivery: delivery < 0 ? c.delivery : delivery })), []);
   const [names, setNames] = useState<string[]>(() => keptOf<string[]>(`suppliers|${owner}|names`) ?? []);

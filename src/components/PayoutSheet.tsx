@@ -54,7 +54,7 @@ function ReceiverFields({ value, whole, known, onChange, onError, onBusy }: { va
     </div>
   );
 }
-const goodPhone = (p: string) => p.replace(/\D/g, '').length >= 7;
+export const goodPhone = (p: string) => p.replace(/\D/g, '').length >= 7;
 
 /** First the bookkeeper gets the ID, the number and the sum, then the supplier is told how to receive the money. */
 export default function PayoutSheet({ supplier, name, order, sum, now, known, sent, owed, onSaveReceiver, onSend, onAsked, onClose }: { supplier?: Supplier; name: string; order: string; sum: number; now: Receiver; known: (phone: string) => string[]; /** he has it already */ sent: boolean; /** the whole debt; 0 = some prices are not known */ owed: number; onSaveReceiver: (r: Receiver) => Promise<void>; onSend: (sum: number, r: Receiver) => Promise<void>; onAsked: (sum: number) => void; onClose: () => void }) {

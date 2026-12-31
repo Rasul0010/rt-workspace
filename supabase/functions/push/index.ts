@@ -1,7 +1,7 @@
 // RT Workspace «push» Edge Function: app notifications to phone / laptop (Web Push).
 //   {action:'key'}  → public key the app needs to subscribe a device
 //   {action:'test'} → «Уведомления включены ✓» to the signed-in user's devices
-//   {action:'payout', event:'new'|'ready'|'done', ids} → tells the bookkeeper of a new payout, or the owner what the bookkeeper did (payouts.sql)
+//   {action:'payout', event:'new'|'ready'|'done'|'failed', ids} → tells the bookkeeper of a new payout, or the owner what the bookkeeper did (payouts.sql)
 //   {action:'payer-add', email, password} / {action:'payer-remove', id} → the owner makes or deletes the account of the bookkeeper
 //   {action:'account', login} → changes the owner's login («RT» = an address at LOGIN_HOST); only with a sign-in made in the last two minutes
 //   {action:'run'}  → called hourly by pg_cron: sends everything due (see push-notifications.sql)
@@ -92,10 +92,12 @@ async function ownJob(req: Request) {
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const aed = (n: number) => `${n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} AED`;
 
+/** Same as FAIL_WHY in src/lib/payouts.ts. */
+const WHY: Record<string, string> = { absent: 'Не пришёл', id: 'Не тот ID', cash: 'Не хватает денег' };
 /** To the bookkeeper: only the sum. To the owner: the supplier and the order too. Everything is read from the base, nothing is taken from the request. */
 async function payout(role: string, event: string, ids: string[]) {
-  const { data } = await db.from('payouts').select('id, supplier, sum, kind, name, note, place, ready_at, done_at, off_at, proformas (client_code, number)').in('id', ids);
-  const rows = (data ?? []).filter(p => (p.off_at ? event === 'off' : event === 'off' ? false : event === 'new' ? !p.done_at : event === 'ready' ? p.ready_at && !p.done_at : p.done_at));
+  const { data } = await db.from('payouts').select('id, supplier, sum, kind, name, note, place, ready_at, done_at, off_at, failed, proformas (client_code, number)').in('id', ids);
+  const rows = (data ?? []).filter(p => (p.off_at ? event === 'off' : event === 'off' ? false : event === 'new' ? !p.done_at : event === 'failed' ? p.failed && !p.done_at : event === 'ready' ? p.ready_at && !p.done_at : p.done_at));
   if (!rows.length) return 0;
   const sum = aed(rows.reduce((n, p) => n + Number(p.sum), 0)), by = await subsByOwner(), note = rows[0].kind === 'note' ? String(rows[0].note ?? '').slice(0, 200) : '';
   if (role === 'admin') return send(by.get('payer') ?? [], { title: event === 'off' ? '❌ Запрос отменён · Request cancelled' : rows[0].kind === 'own' ? '💰 Деньги лично вам · Money for you' : rows[0].kind === 'note' ? '💬 Сообщение · Message' : rows[0].kind === 'card' ? '💳 Снять с карты · Withdraw from card' : rows[0].kind === 'in' ? '📥 Получить деньги · Collect money' : '💵 Новая выплата · New payment', body: note || sum, tag: `payout-${rows[0].id}`, url: './' });
@@ -103,9 +105,9 @@ async function payout(role: string, event: string, ids: string[]) {
   const { data: names } = saved.length ? await db.from('suppliers').select('id, company, nick').in('id', saved) : { data: [] };
   const nameOf = (x: string) => { const s = (names ?? []).find(n => n.id === x); return s ? s.nick?.trim() || s.company : UUID.test(x) ? 'Поставщик' : x; };
   const codes = rows.map(p => { const o = p.proformas as unknown as { client_code?: string; number?: string } | null; return o?.client_code?.trim() || o?.number || ''; }).filter(Boolean).join(', ');
-  const msg = note ? { title: '✅ Бухгалтер прочитал сообщение', body: note } : { title: `${event === 'done' ? '✅' : '📍'} ${[...new Set(rows.map(p => (p.supplier ? nameOf(p.supplier as string) : p.kind === 'own' ? 'Бухгалтер, лично' : p.kind === 'card' ? 'С карты' : p.name || 'Выплата')))].join(', ')}: ${event === 'done' ? (rows[0].kind === 'card' ? 'деньги сняты' : rows[0].kind !== 'out' ? 'деньги получены' : 'деньги выданы') : 'можно забрать деньги'}`, body: [codes, sum, event === 'ready' ? rows[0].place : ''].filter(Boolean).join(' · ') };
-  const sent = await send(by.get('admin') ?? [], { ...msg, tag: `payout-${rows[0].id}`, url: openUrl('pay', 'list') });
-  await db.from('push_log').insert({ k: `payout-${event}|${rows[0].id}`, kind: 'pay', target: 'list', owner: 'admin', ...msg, devices: sent });
+  const msg = note ? { title: '✅ Бухгалтер прочитал сообщение', body: note } : { title: `${event === 'done' ? '✅' : event === 'failed' ? '⚠️' : '📍'} ${[...new Set(rows.map(p => (p.supplier ? nameOf(p.supplier as string) : p.kind === 'own' ? 'Бухгалтер, лично' : p.kind === 'card' ? 'С карты' : p.name || 'Выплата')))].join(', ')}: ${event === 'failed' ? 'деньги не выданы' : event === 'done' ? (rows[0].kind === 'card' ? 'деньги сняты' : rows[0].kind !== 'out' ? 'деньги получены' : 'деньги выданы') : 'можно забрать деньги'}`, body: [event === 'failed' ? WHY[String(rows[0].failed)] ?? rows[0].failed : '', codes, sum, event === 'ready' ? rows[0].place : ''].filter(Boolean).join(' · ') };
+  const target = event === 'failed' ? 'payouts' : 'list', sent = await send(by.get('admin') ?? [], { ...msg, tag: `payout-${rows[0].id}`, url: openUrl('pay', target) });
+  await db.from('push_log').insert({ k: `payout-${event}|${rows[0].id}`, kind: 'pay', target, owner: 'admin', ...msg, devices: sent });
   return sent;
 }
 
@@ -129,7 +131,7 @@ Deno.serve(async req => {
 
     if (body.action === 'payout') {
       const role = await roleInBase(req), event = String(body.event ?? ''), ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x: string) => UUID.test(x)).slice(0, 50);
-      if (!(role === 'admin' ? event === 'new' || event === 'off' : role === 'payer' && (event === 'ready' || event === 'done'))) return json({ error: 'not allowed' }, 403);
+      if (!(role === 'admin' ? event === 'new' || event === 'off' : role === 'payer' && (event === 'ready' || event === 'done' || event === 'failed'))) return json({ error: 'not allowed' }, 403);
       return json({ sent: ids.length ? await payout(role, event, ids) : 0 });
     }
 

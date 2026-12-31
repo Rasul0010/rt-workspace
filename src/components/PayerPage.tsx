@@ -21,11 +21,11 @@ export default function PayerPage({ onLogout }: { onLogout: () => void }) {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); };
   }, [load]);
   const act = async (f: () => Promise<void>) => { setError(''); try { await f(); await load(); return true; } catch (e) { await load(); setError((e as Error).message); return false; } };
-  const icon = 'flex h-10 w-10 items-center justify-center rounded-full text-zinc-500 transition hover:bg-black/[0.05] hover:text-zinc-900';
+  const icon = 'flex h-10 w-10 max-[400px]:w-8 items-center justify-center rounded-full text-zinc-500 transition hover:bg-black/[0.05] hover:text-zinc-900';
   return (
     <div className="min-h-screen bg-[#f2f2f7] font-pro">
       <main className="mx-auto max-w-[960px] px-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))]">
-        <header className="flex items-center justify-between gap-3"><h1 className="text-[28px] font-bold tracking-tight text-zinc-900">Выплаты</h1><div className="flex items-center gap-1"><LangSwitch /><button type="button" disabled={fresh === 'wait'} onClick={() => void refresh()} title="Обновить" aria-label="Обновить" className={icon}>{fresh === 'done' ? <Check size={21} className="text-accent-600" /> : <RefreshCw size={19} className={fresh === 'wait' ? 'animate-spin' : ''} />}</button><button type="button" onClick={onLogout} title="Выйти" aria-label="Выйти" className={icon}><LogOut size={19} /></button></div></header>
+        <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"><h1 className="text-[24px] max-[400px]:text-[20px] sm:text-[28px] font-bold tracking-tight text-zinc-900">Выплаты</h1><div className="flex items-center gap-1"><LangSwitch className="max-sm:[&_button]:px-2 max-[400px]:[&_button]:px-1 max-[400px]:[&_button]:text-[12px]" /><button type="button" disabled={fresh === 'wait'} onClick={() => void refresh()} title="Обновить" aria-label="Обновить" className={icon}>{fresh === 'done' ? <Check size={21} className="text-accent-600" /> : <RefreshCw size={19} className={fresh === 'wait' ? 'animate-spin' : ''} />}</button><button type="button" onClick={onLogout} title="Выйти" aria-label="Выйти" className={icon}><LogOut size={19} /></button></div></header>
         <div role="status" className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-50 flex justify-center">{fresh === 'done' && <span className="flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[15px] font-medium text-white shadow-lg"><Check size={17} />Обновлено</span>}</div>
         <CancelledList list={off} />
         <PayoutCards list={list} act={act} notes={<>

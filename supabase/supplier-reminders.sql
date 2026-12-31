@@ -1,8 +1,9 @@
--- RT Workspace: three notifications for «Поставщики → Оплата», sent by the same «push» function as the others.
+-- RT Workspace: four notifications for «Поставщики», sent by the same «push» function as the others.
 --  1. The client has paid and a supplier of the order was not asked yet: at once, once per order.
 --  2. A supplier was asked for the payment and is not paid after 2 days: once per request, from 9:00 Dubai.
 --  3. The day before Wednesday and Saturday, when the money is given out: whom to pay, one list, from 9:00.
--- Nothing is sent to suppliers or clients. No table is changed. Run after push-notifications.sql; safe to run more than once.
+--  4. A supplier has not brought the goods for 3 days after the order was confirmed: once per order and supplier, from 9:00. Opens «Доставка».
+-- Nothing is sent to suppliers or clients. No table is changed. Run after push-notifications.sql and supplier-delivery.sql; safe to run more than once.
 begin;
 
 /* A name as the site compares it: src/lib/supplierSums.ts */
@@ -22,7 +23,8 @@ returns table (k text, kind text, target text, owner text, title text, body text
 language sql stable security definer set search_path = '' as $$
   with o as (
     select p.id, coalesce(nullif(btrim(p.client_code), ''), nullif(btrim(p.number), ''), 'Заказ') as code,
-           public.push_client_paid(p.paid, p.deposit_amount, p.total_amount, p.extra_delivery_label) as client_paid
+           public.push_client_paid(p.paid, p.deposit_amount, p.total_amount, p.extra_delivery_label) as client_paid,
+           coalesce(p.delivered, false) as delivered, (coalesce(p.confirmed_at, p.created_at) at time zone 'Asia/Dubai')::date as since
       from public.proformas p
      where p.owner = 'admin' and p.confirmed and not coalesce(p.archived, false) and not coalesce(p.trashed, false) and p.merged_into is null
   ), line as (
@@ -35,9 +37,11 @@ language sql stable security definer set search_path = '' as $$
      where i.owner = 'admin' and btrim(coalesce(i.supplier, '')) <> ''
   ), named as (
     -- the company, the nickname or a name joined to the supplier («aka:…»)
-    select l.*, public.push_name(coalesce(s.company, l.written)) as key, coalesce(nullif(btrim(s.nick), ''), s.company, l.written) as name
+    select l.*, public.push_name(coalesce(s.company, l.written)) as key, coalesce(nullif(btrim(s.nick), ''), s.company, l.written) as name,
+           -- under what his delivery may be kept: refsOf in src/lib/supplierDelivery.ts
+           array[s.id::text, public.push_name(s.company), public.push_name(s.nick), public.push_name(l.written)] || coalesce((select array_agg(public.push_name(substr(x, 5))) from unnest(s.kinds) x where left(x, 4) = 'aka:'), '{}') as refs
       from line l left join lateral (
-        select c.company, c.nick from public.suppliers c
+        select c.id, c.company, c.nick, c.kinds from public.suppliers c
          where c.owner = 'admin' and (public.push_name(l.written) in (public.push_name(c.company), public.push_name(c.nick))
             or exists (select 1 from unnest(c.kinds) x where left(x, 4) = 'aka:' and public.push_name(substr(x, 5)) = public.push_name(l.written)))
          order by (public.push_name(l.written) in (public.push_name(c.company), public.push_name(c.nick))) desc, c.company, c.id limit 1) s on true
@@ -61,6 +65,16 @@ language sql stable security definer set search_path = '' as $$
          w.code || ' · ' || replace(to_char(w.asked_sum, 'FM999G999G990D00'), '.00', '') || ' AED · запрошено ' || to_char(w.at at time zone 'Asia/Dubai', 'DD.MM'),
          (w.at at time zone 'Asia/Dubai')::date + 2
     from wait w where w.at is not null
+  union all
+  -- «ждём N дней» in src/components/DeliveryView.tsx; a part that was brought counts as brought
+  select 'd|' || n.proforma_id || '|' || n.key, 'pay', 'delivery', 'admin',
+         '🚚 ' || min(n.name) || ' ещё не привёз товар',
+         min(o.code) || ' · ждём ' || ((now() at time zone 'Asia/Dubai')::date - min(o.since)) || ' дн.',
+         min(o.since) + 3
+    from named n join o on o.id = n.proforma_id
+   where not o.delivered and o.since + 3 <= (now() at time zone 'Asia/Dubai')::date
+     and not exists (select 1 from public.order_deliveries d where d.owner = 'admin' and d.proforma_id = n.proforma_id and (d.supplier = n.key or d.supplier = any(n.refs)))
+   group by n.proforma_id, n.key
   union all
   -- the same list as src/components/PayList.tsx: the client has paid us, or the payment is already asked for
   select 'l|' || d.day, 'pay', 'list', 'admin',
@@ -119,6 +133,11 @@ grant execute on function public.push_bell() to authenticated;
 insert into public.push_sent (k, day)
 select i.k, (now() at time zone 'Asia/Dubai')::date from public.push_supplier_items() i
  where i.k like 'p|%' and not exists (select 1 from public.push_sent s where s.k like 'p|%')
+on conflict (k) do nothing;
+-- The same for the goods that are already late today.
+insert into public.push_sent (k, day)
+select i.k, (now() at time zone 'Asia/Dubai')::date from public.push_supplier_items() i
+ where i.k like 'd|%' and not exists (select 1 from public.push_sent s where s.k like 'd|%')
 on conflict (k) do nothing;
 
 commit;
