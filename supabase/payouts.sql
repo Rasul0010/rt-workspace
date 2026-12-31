@@ -26,6 +26,7 @@ create table if not exists public.payouts (
   done_at timestamptz,                                                  -- the money is given out
   off_at timestamptz                                                    -- taken back
 );
+alter table public.payouts add column if not exists proof text[] not null default '{}' check (cardinality(proof) <= 4); -- the photo the bookkeeper took when he gave the money
 create unique index if not exists payouts_one_open on public.payouts (owner, proforma_id, supplier) where done_at is null and off_at is null;
 create index if not exists payouts_order on public.payouts (proforma_id);
 alter table public.supplier_receivers enable row level security;
@@ -41,10 +42,11 @@ revoke all on public.supplier_receivers, public.payouts from anon;
 revoke truncate on public.supplier_receivers, public.payouts from authenticated;
 
 -- What the bookkeeper sees: to pay, and what he has paid in the last 30 days.
+drop function if exists public.payer_list(), public.payer_done(uuid[], boolean); -- made before the photo
 create or replace function public.payer_list()
-returns table (id uuid, sum numeric, phone text, photos text[], sent_at timestamptz, place text, ready_at timestamptz, done_at timestamptz)
+returns table (id uuid, sum numeric, phone text, photos text[], sent_at timestamptz, place text, ready_at timestamptz, done_at timestamptz, proof text[])
 language sql stable security definer set search_path = '' as $$
-  select p.id, p.sum, p.phone, p.photos, p.sent_at, p.place, p.ready_at, p.done_at from public.payouts p
+  select p.id, p.sum, p.phone, p.photos, p.sent_at, p.place, p.ready_at, p.done_at, p.proof from public.payouts p
    where public.app_role() = 'payer' and p.off_at is null and (p.done_at is null or p.done_at > now() - interval '30 days')
    order by p.sent_at;
 $$;
@@ -57,21 +59,22 @@ begin
    where p.id = any(ids) and p.off_at is null and p.done_at is null;
   get diagnostics n = row_count; return n;
 end $$;
-create or replace function public.payer_done(ids uuid[], done boolean) returns int
+create or replace function public.payer_done(ids uuid[], done boolean, photos text[]) returns int
 language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
   if public.app_role() is distinct from 'payer' then raise exception 'not allowed'; end if;
-  if done then update public.payouts p set done_at = now() where p.id = any(ids) and p.off_at is null and p.done_at is null;
-  else update public.payouts p set done_at = null where p.id = any(ids) and p.off_at is null and p.done_at > now() - interval '1 hour'; end if; -- pressed by mistake
+  if done and (coalesce(cardinality(payer_done.photos), 0) not between 1 and 4 or exists (select 1 from unnest(payer_done.photos) f where f is null or f not like 'proof/%')) then raise exception 'no photo'; end if;
+  if done then update public.payouts p set done_at = now(), proof = payer_done.photos where p.id = any(ids) and p.off_at is null and p.done_at is null;
+  else update public.payouts p set done_at = null, proof = '{}' where p.id = any(ids) and p.off_at is null and p.done_at > now() - interval '1 hour'; end if; -- pressed by mistake
   get diagnostics n = row_count; return n;
 end $$;
 create or replace function public.payer_may_see(path text) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select public.app_role() = 'payer' and exists (select 1 from public.payouts p where path = any(p.photos) and p.off_at is null and (p.done_at is null or p.done_at > now() - interval '30 days'));
+  select public.app_role() = 'payer' and exists (select 1 from public.payouts p where (path = any(p.photos) or path = any(p.proof)) and p.off_at is null and (p.done_at is null or p.done_at > now() - interval '30 days'));
 $$;
-revoke all on function public.payer_list(), public.payer_ready(uuid[], text), public.payer_done(uuid[], boolean), public.payer_may_see(text) from public, anon;
-grant execute on function public.payer_list(), public.payer_ready(uuid[], text), public.payer_done(uuid[], boolean), public.payer_may_see(text) to authenticated;
+revoke all on function public.payer_list(), public.payer_ready(uuid[], text), public.payer_done(uuid[], boolean, text[]), public.payer_may_see(text) from public, anon;
+grant execute on function public.payer_list(), public.payer_ready(uuid[], text), public.payer_done(uuid[], boolean, text[]), public.payer_may_see(text) to authenticated;
 
 -- The IDs: a private bucket, a photo opens only by a link that works for a short time.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('payout-ids', 'payout-ids', false, 15728640, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
@@ -84,6 +87,9 @@ do $$ begin
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'payer sees sent ids') then
     create policy "payer sees sent ids" on storage.objects for select to authenticated using (bucket_id = 'payout-ids' and public.payer_may_see(name));
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'payer adds proof') then
+    create policy "payer adds proof" on storage.objects for insert to authenticated with check (bucket_id = 'payout-ids' and name like 'proof/%' and (select public.app_role()) = 'payer');
   end if;
 end $$;
 notify pgrst, 'reload schema';

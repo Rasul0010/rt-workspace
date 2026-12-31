@@ -110,7 +110,7 @@ export default function AskPayment({ supplier, sum, order, asked = false, quiet 
   const asking = readSum(typed), changed = Math.abs(asking - sum) > 0.004;
   const text = paymentText(asking, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
   const look = own ?? 'flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[14px] font-medium transition ' + (small ? 'w-9 ' : 'px-3.5 ') + (asked || quiet ? 'bg-black/[0.05] text-zinc-600 hover:bg-black/[0.08]' : small ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-accent-600 text-white hover:bg-accent-700');
-  const inside = <><MessageCircle size={17} />{!small && <span>{asked ? own ? 'Запросить ещё раз' : 'Ещё раз' : 'Запросить'}</span>}</>;
+  const inside = <><MessageCircle size={17} />{!small && <span>{onPress && own ? 'Отправить бухгалтеру' : asked ? own ? 'Запросить ещё раз' : 'Ещё раз' : 'Запросить'}</span>}</>;
   const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; setOpen(false); tell(null);
     // Both in the press itself: Safari opens a program only then, never after a wait.
     void copyPicture().then(ok => { if (ok && note?.is !== 'stuck') tell({ is: 'paste' }); });

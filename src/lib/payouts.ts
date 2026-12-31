@@ -8,10 +8,10 @@ import type { Ready } from './supplierDelivery';
 const BUCKET = 'payout-ids', FAILED = 'Не сохранилось. Проверьте интернет и попробуйте ещё раз';
 export const ID_TYPES = 'image/*,application/pdf', MOST_PHOTOS = 4;
 export interface Receiver { phone: string; photos: string[] }
-export interface Payout { id: string; proforma_id: string; supplier: string; sum: number; phone: string; photos: string[]; sent_at: string; place: string; ready_at: string | null; done_at: string | null; off_at: string | null }
+export interface Payout { id: string; proforma_id: string; supplier: string; sum: number; phone: string; photos: string[]; sent_at: string; place: string; ready_at: string | null; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null }
 export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at'>;
 const off = (e: { code?: string } | null) => e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202';
-const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, place, ready_at, done_at, off_at';
+const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, place, ready_at, done_at, proof, off_at';
 
 /** A photo of the phone is made smaller, and what is written inside it (the place, the camera) goes away. The name of the file is not kept: it may tell the supplier. */
 async function asSent(f: File): Promise<{ body: Blob; ext: string }> {
@@ -25,9 +25,16 @@ async function asSent(f: File): Promise<{ body: Blob; ext: string }> {
   if (!body) throw new Error('Не удалось открыть фото. Подойдёт фото JPG, PNG или PDF');
   return { body, ext: 'jpg' };
 }
+/** The name comes from the picture itself: the same ID added twice is one file, so the bookkeeper sees one person with one sum. */
 export async function addPhoto(f: File): Promise<string> {
-  const { body, ext } = await asSent(f), path = `${crypto.randomUUID()}.${ext}`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: body.type });
+  const { body, ext } = await asSent(f), path = `${[...new Uint8Array(await crypto.subtle.digest('SHA-256', await body.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('')}.${ext}`;
+  const { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: body.type, upsert: true });
+  if (error) throw new Error('Фото не загрузилось. Проверьте интернет и попробуйте ещё раз');
+  return path;
+}
+/** The photo of the moment the money is given. */
+export async function addProof(f: File): Promise<string> {
+  const { body, ext } = await asSent(f), path = `proof/${crypto.randomUUID()}.${ext}`, { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: body.type });
   if (error) throw new Error('Фото не загрузилось. Проверьте интернет и попробуйте ещё раз');
   return path;
 }
@@ -39,6 +46,7 @@ export async function photoLinks(paths: string[]): Promise<Record<string, string
   return Object.fromEntries(paths.flatMap(p => { const l = links.get(p); return l ? [[p, l.url]] : []; }));
 }
 
+const digits = (s: string) => s.replace(/\D/g, '').slice(-9);
 /** Who comes for the money of every supplier. */
 export function useReceivers(owner: string, on = true) {
   const [ready, setReady] = useState<Ready>('wait');
@@ -50,12 +58,14 @@ export function useReceivers(owner: string, on = true) {
     return () => { here = false; };
   }, [owner, on]);
   const of = useCallback((refs: string[]): Receiver => { for (const r of refs) if (all[r]) return all[r]; return { phone: '', photos: [] }; }, [all]);
+  /** The ID that is already kept with this number, at any supplier. */
+  const known = useCallback((phone: string): string[] => { const d = digits(phone); return (d.length >= 7 && Object.values(all).find(r => r.photos.length && digits(r.phone) === d)?.photos) || []; }, [all]);
   const save = useCallback(async (refs: string[], r: Receiver) => {
     const row = { phone: r.phone.trim(), photos: r.photos }, { error } = await supabase.from('supplier_receivers').upsert([{ owner, supplier: refs[0], ...row, updated_at: new Date().toISOString() }], { onConflict: 'owner,supplier' });
     if (error) throw new Error(FAILED);
     setAll(l => ({ ...l, [refs[0]]: row }));
   }, [owner]);
-  return { ready, of, save };
+  return { ready, of, known, save };
 }
 
 const tell = (event: 'new' | 'ready' | 'done', ids: string[]) => { void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).catch(() => undefined); }; // the list shows it anyway
@@ -96,7 +106,8 @@ export async function payerList(): Promise<PayerRow[]> {
 }
 async function act(name: string, args: Record<string, unknown>) { const { data, error } = await supabase.rpc(name, args); if (error) throw new Error(FAILED); if (!data) throw new Error('Эту выплату уже изменили. Обновите страницу'); }
 export async function payerReady(ids: string[], place: string) { await act('payer_ready', { ids, place }); tell('ready', ids); }
-export async function payerDone(ids: string[], done: boolean) { await act('payer_done', { ids, done }); if (done) tell('done', ids); }
+export async function payerDone(ids: string[], photo: File) { await act('payer_done', { ids, done: true, photos: [await addProof(photo)] }); tell('done', ids); }
+export const payerUndo = (ids: string[]) => act('payer_done', { ids, done: false, photos: [] });
 
 /** The account of the bookkeeper: made by the owner, with a password he types himself. */
 export interface PayerAccount { user_id: string; email: string }

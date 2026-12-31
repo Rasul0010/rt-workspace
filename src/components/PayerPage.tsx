@@ -1,30 +1,36 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Check, FileText, LogOut, MapPin, MessageCircle, Phone, RefreshCw } from 'lucide-react';
-import { payerDone, payerList, payerReady, photoLinks, type PayerRow } from '../lib/payouts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, Camera, Check, FileText, LogOut, MapPin, MessageCircle, Phone, RefreshCw } from 'lucide-react';
+import { payerDone, payerUndo, payerList, payerReady, photoLinks, type PayerRow } from '../lib/payouts';
 import { enablePush, pushState, type PushState } from '../lib/push';
-import { waNumber, waWeb } from '../lib/whatsapp';
+import { waNumbers, waWeb } from '../lib/whatsapp';
 import { money, showDate } from '../lib/supplierStatement';
+import { plural } from '../lib/watchdog';
 import LangSwitch from './LangSwitch';
 import Segments from './Segments';
 
 // The page of the bookkeeper: whom to pay and how much. No supplier and no order: they are not sent to him at all.
 
-interface Person { key: string; ids: string[]; sums: number[]; sum: number; phone: string; photos: string[]; place: string; ready: boolean; at: string; done: string | null }
+interface Person { key: string; ids: string[]; sums: number[]; sum: number; phones: string[]; photos: string[]; proof: string[]; place: string; ready: boolean; at: string; done: string | null }
 const dayOf = (at: string) => showDate(new Date(Date.parse(at) + 4 * 36e5).toISOString().slice(0, 10));
-/** The same person with several sums stands in one card. */
+/** The same ID stands in one card with one sum, from whatever supplier it came. */
 function people(l: PayerRow[]): Person[] {
-  const by = new Map<string, Person>();
+  const out: Person[] = [];
   for (const p of l) {
-    const key = [p.photos.join(), p.phone, p.place, !!p.ready_at, p.done_at ? dayOf(p.done_at) : ''].join('|'), x = by.get(key) ?? { key, ids: [], sums: [], sum: 0, phone: p.phone, photos: p.photos, place: p.place, ready: !!p.ready_at, at: p.sent_at, done: p.done_at };
-    x.ids.push(p.id); x.sums.push(p.sum); x.sum = Math.round((x.sum + p.sum) * 100) / 100; by.set(key, x);
+    const day = p.done_at ? dayOf(p.done_at) : '', x = out.find(o => (o.done ? dayOf(o.done) : '') === day && o.photos.some(f => p.photos.includes(f)));
+    if (!x) { out.push({ key: p.id, ids: [p.id], sums: [p.sum], sum: p.sum, phones: [p.phone], photos: [...p.photos], proof: [...p.proof], place: p.place, ready: !!p.ready_at, at: p.sent_at, done: p.done_at }); continue; }
+    x.ids.push(p.id); x.sums.push(p.sum); x.sum = Math.round((x.sum + p.sum) * 100) / 100;
+    x.phones = [...new Set([...x.phones, p.phone])]; x.photos = [...new Set([...x.photos, ...p.photos])]; x.proof = [...new Set([...x.proof, ...p.proof])];
+    // One more sum came after the place was written: the place stays in the field, he confirms it for the whole sum.
+    x.ready = x.ready && !!p.ready_at && x.place === p.place; x.place ||= p.place;
   }
-  return [...by.values()];
+  return out;
 }
 
 function Card({ p, links, act }: { p: Person; links: Record<string, string>; act: (f: () => Promise<void>) => Promise<boolean> }) {
-  const [place, setPlace] = useState(p.place), [editing, setEditing] = useState(!p.ready), [sure, setSure] = useState(false), [busy, setBusy] = useState(false);
+  const [place, setPlace] = useState(p.place), [editing, setEditing] = useState(!p.ready), [shot, setShot] = useState<{ file: File; url: string } | null>(null), camera = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false);
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
   const run = async (f: () => Promise<void>) => { setBusy(true); const ok = await act(f); setBusy(false); return ok; };
-  const wa = waNumber(p.phone), round = 'flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-black/[0.05] text-[15px] font-medium text-zinc-900 transition hover:bg-black/[0.08]';
+  const numbers = p.phones.flatMap(x => waNumbers(x)).filter((n, i, l) => l.indexOf(n) === i), round = 'flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-black/[0.05] text-[15px] font-medium text-zinc-900 transition hover:bg-black/[0.08]';
   return (
     <article className="overflow-hidden rounded-[24px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.05)]">
       <div className={`grid gap-px bg-black/[0.04] ${p.photos.length > 1 ? 'grid-cols-2' : ''}`}>
@@ -32,18 +38,20 @@ function Card({ p, links, act }: { p: Person; links: Record<string, string>; act
       </div>
       <div className="p-5">
         <p className="break-words text-[34px] font-bold leading-tight tabular-nums tracking-tight text-zinc-900">{money(p.sum)} <span className="text-[17px] font-semibold text-zinc-400">AED</span></p>
-        {p.sums.length > 1 && <p className="text-[14px] tabular-nums text-zinc-500">{p.sums.map(money).join(' + ')}</p>}
-        <p className="mt-0.5 text-[15px] text-zinc-500"><span className="tabular-nums text-zinc-900">{p.phone}</span> · {p.done ? `Выдано ${dayOf(p.done)}` : dayOf(p.at)}</p>
+        {p.sums.length > 1 && <p className="text-[14px] tabular-nums text-zinc-500">{`${plural(p.sums.length, 'запрос', 'запроса', 'запросов')}: ${p.sums.map(money).join(' + ')}`}</p>}
+        <p className="mt-0.5 text-[15px] text-zinc-500"><span className="tabular-nums text-zinc-900">{p.phones.join(', ')}</span> · {p.done ? `Выдано ${dayOf(p.done)}` : dayOf(p.at)}</p>
         {!p.done && <>
-          <div className="mt-3 flex gap-2"><a href={`tel:${p.phone.replace(/[^\d+]/g, '')}`} className={round}><Phone size={17} />Позвонить</a>{wa && <a href={waWeb(wa, '')} target="_blank" rel="noopener noreferrer" className={round}><MessageCircle size={17} />WhatsApp</a>}</div>
+          {numbers.map(n => <div key={n} className="mt-3">{numbers.length > 1 && <p className="mb-1 text-[13px] tabular-nums text-zinc-500">{`+${n}`}</p>}<div className="flex gap-2"><a href={waWeb(n, '')} target="_blank" rel="noopener noreferrer" className={round}><MessageCircle size={17} />WhatsApp</a><a href={`tel:+${n}`} className={round}><Phone size={17} />Позвонить</a></div></div>)}
           {editing ? <div className="mt-4">
             <textarea value={place} onChange={e => setPlace(e.target.value)} rows={2} maxLength={1000} placeholder="Где и когда забрать деньги" aria-label="Где и когда забрать деньги" className="w-full resize-none rounded-[16px] bg-black/[0.05] px-4 py-3 text-[16px] leading-snug text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600" />
             <button type="button" disabled={busy || !place.trim()} onClick={() => void run(() => payerReady(p.ids, place))} className="mt-2 h-12 w-full rounded-full bg-accent-600 text-[16px] font-medium text-white transition disabled:opacity-40">Можно забирать</button>
           </div> : <button type="button" onClick={() => setEditing(true)} title="Изменить" className="mt-4 flex w-full items-start gap-2 rounded-[16px] bg-accent-50 px-4 py-3 text-left text-[15px] leading-snug text-accent-700"><MapPin size={18} className="mt-0.5 shrink-0" /><span className="min-w-0 whitespace-pre-line break-words">{p.place}</span></button>}
-          {sure ? <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => setSure(false)} className="h-12 flex-1 rounded-full bg-black/[0.05] text-[16px] font-medium text-zinc-900">Нет</button><button type="button" disabled={busy} onClick={() => void run(() => payerDone(p.ids, true)).then(ok => { if (!ok) setSure(false); })} className="h-12 flex-[2] rounded-full bg-accent-600 text-[16px] font-medium text-white disabled:opacity-40">{`Да, выдал ${money(p.sum)}`}</button></div>
-            : <button type="button" onClick={() => setSure(true)} className={`mt-2 h-12 w-full rounded-full text-[16px] font-medium transition ${p.ready ? 'bg-accent-600 text-white' : 'bg-black/[0.05] text-zinc-900'}`}>Деньги выданы</button>}
+          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Фото выдачи" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) setShot({ file, url: URL.createObjectURL(file) }); }} />
+          {shot ? <div className="mt-3"><img src={shot.url} alt="Фото выдачи" className="max-h-[320px] w-full rounded-[16px] bg-black/[0.05] object-contain" /><div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => camera.current?.click()} className="h-12 flex-1 rounded-full bg-black/[0.05] text-[15px] font-medium text-zinc-900">Переснять</button><button type="button" disabled={busy} onClick={() => void run(() => payerDone(p.ids, shot.file))} className="h-12 flex-[2] rounded-full bg-accent-600 text-[16px] font-medium text-white disabled:opacity-40">{busy ? 'Отправляю…' : `Отправить: выдал ${money(p.sum)}`}</button></div></div>
+            : <button type="button" onClick={() => camera.current?.click()} className={`mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-full text-[16px] font-medium transition ${p.ready ? 'bg-accent-600 text-white' : 'bg-black/[0.05] text-zinc-900'}`}><Camera size={19} />Деньги выданы, сделать фото</button>}
         </>}
-        {p.done && Date.now() - Date.parse(p.done) < 55 * 60000 && <button type="button" disabled={busy} onClick={() => void run(() => payerDone(p.ids, false))} className="mt-2 text-[15px] text-accent-600">Отменить</button>}
+        {p.done && p.proof.length > 0 && <div className="mt-3 flex gap-2">{p.proof.map(x => <a key={x} href={links[x]} target="_blank" rel="noopener noreferrer" aria-label="Фото выдачи" className="block h-24 w-24 overflow-hidden rounded-[14px] bg-black/[0.05]">{links[x] && <img src={links[x]} alt="Фото выдачи" className="h-full w-full object-cover" />}</a>)}</div>}
+        {p.done && Date.now() - Date.parse(p.done) < 55 * 60000 && <button type="button" disabled={busy} onClick={() => void run(() => payerUndo(p.ids))} className="mt-2 text-[15px] text-accent-600">Отменить</button>}
       </div>
     </article>
   );
@@ -51,7 +59,7 @@ function Card({ p, links, act }: { p: Person; links: Record<string, string>; act
 
 export default function PayerPage({ onLogout }: { onLogout: () => void }) {
   const [list, setList] = useState<PayerRow[] | null>(null), [links, setLinks] = useState<Record<string, string>>({}), [error, setError] = useState(''), [tab, setTab] = useState<'todo' | 'done'>('todo'), [push, setPush] = useState<PushState | null>(null);
-  const load = useCallback(async () => { try { const l = await payerList(); setList(l); setError(''); setLinks(await photoLinks(l.flatMap(p => p.photos))); } catch (e) { setError((e as Error).message); } }, []);
+  const load = useCallback(async () => { try { const l = await payerList(); setList(l); setError(''); setLinks(await photoLinks(l.flatMap(p => [...p.photos, ...p.proof]))); } catch (e) { setError((e as Error).message); } }, []);
   useEffect(() => {
     const f = () => { if (document.visibilityState === 'visible') void load(); };
     f(); const t = setInterval(f, 60000); document.addEventListener('visibilitychange', f); void pushState().then(setPush, () => undefined);

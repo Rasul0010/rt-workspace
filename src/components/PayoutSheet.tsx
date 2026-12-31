@@ -10,7 +10,7 @@ import { Window } from './DeliveryView';
 const MAIN = 'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition disabled:opacity-40';
 
 /** The ID of the one who comes for the money, and his number. Kept at the supplier, so it is asked once. */
-function ReceiverFields({ value, onChange, onError, onBusy }: { value: Receiver; onChange: (r: Receiver) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
+function ReceiverFields({ value, known, onChange, onError, onBusy }: { value: Receiver; /** the ID kept with this number */ known: (phone: string) => string[]; onChange: (r: Receiver) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
   const [links, setLinks] = useState<Record<string, string>>({}), [loading, setLoading] = useState(false), input = useRef<HTMLInputElement>(null), names = value.photos.join('|');
   useEffect(() => { let on = true; if (names) void photoLinks(names.split('|')).then(l => { if (on) setLinks(l); }, () => undefined); return () => { on = false; }; }, [names]);
   const add = async (files: File[]) => {
@@ -18,7 +18,7 @@ function ReceiverFields({ value, onChange, onError, onBusy }: { value: Receiver;
     const photos = [...value.photos];
     try { for (const f of files.slice(0, MOST_PHOTOS - photos.length)) photos.push(await addPhoto(f)); } catch (e) { onError((e as Error).message); }
     setLoading(false); onBusy(false);
-    if (photos.length > value.photos.length) onChange({ ...value, photos });
+    if (photos.length > value.photos.length) onChange({ ...value, photos: [...new Set(photos)] });
   };
   return (
     <div>
@@ -32,14 +32,14 @@ function ReceiverFields({ value, onChange, onError, onBusy }: { value: Receiver;
         {value.photos.length < MOST_PHOTOS && <button type="button" disabled={loading} onClick={() => input.current?.click()} className={`flex h-[84px] items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-black/15 text-[14px] font-medium text-accent-600 transition hover:bg-black/[0.02] disabled:opacity-50 ${value.photos.length ? 'w-[84px]' : 'w-full'}`} aria-label="Добавить фото ID"><Plus size={18} />{loading ? !value.photos.length && 'Загружаю…' : !value.photos.length && 'Фото ID получателя'}</button>}
         <input ref={input} type="file" multiple accept={ID_TYPES} className="hidden" aria-label="Файл ID" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; if (l.length) void add(l); }} />
       </div>
-      <input type="tel" inputMode="tel" autoComplete="off" value={value.phone} onChange={e => onChange({ ...value, phone: e.target.value })} maxLength={60} placeholder="Номер получателя" aria-label="Номер получателя" className="mt-2 h-12 w-full rounded-[14px] bg-black/[0.05] px-4 text-[16px] text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600" />
+      <input type="tel" inputMode="tel" autoComplete="off" value={value.phone} onChange={e => { const phone = e.target.value; onChange({ phone, photos: value.photos.length ? value.photos : known(phone) }); }} maxLength={60} placeholder="Номер получателя" aria-label="Номер получателя" className="mt-2 h-12 w-full rounded-[14px] bg-black/[0.05] px-4 text-[16px] text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600" />
     </div>
   );
 }
 const goodPhone = (p: string) => p.replace(/\D/g, '').length >= 7;
 
 /** First the bookkeeper gets the ID, the number and the sum, then the supplier is told how to receive the money. */
-export default function PayoutSheet({ supplier, name, order, sum, now, sent, onSaveReceiver, onSend, onAsked, onClose }: { supplier?: Supplier; name: string; order: string; sum: number; now: Receiver; /** he has it already */ sent: boolean; onSaveReceiver: (r: Receiver) => Promise<void>; onSend: (sum: number, r: Receiver) => Promise<void>; onAsked: (sum: number) => void; onClose: () => void }) {
+export default function PayoutSheet({ supplier, name, order, sum, now, known, sent, onSaveReceiver, onSend, onAsked, onClose }: { supplier?: Supplier; name: string; order: string; sum: number; now: Receiver; known: (phone: string) => string[]; /** he has it already */ sent: boolean; onSaveReceiver: (r: Receiver) => Promise<void>; onSend: (sum: number, r: Receiver) => Promise<void>; onAsked: (sum: number) => void; onClose: () => void }) {
   const [typed, setTyped] = useState(amount(sum)), [r, setR] = useState(now), [busy, setBusy] = useState(false), [error, setError] = useState(''), [step, setStep] = useState<'send' | 'tell'>('send');
   const asking = readSum(typed), can = asking > 0 && r.photos.length > 0 && goodPhone(r.phone), dirty = r.phone !== now.phone || r.photos.join() !== now.photos.join();
   const go = async () => { setBusy(true); setError(''); try { if (dirty) await onSaveReceiver(r); await onSend(asking, r); onAsked(asking); setStep('tell'); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
@@ -64,12 +64,26 @@ export default function PayoutSheet({ supplier, name, order, sum, now, sent, onS
       </label>
       {Math.abs(asking - sum) > 0.004 && <button type="button" onClick={() => setTyped(amount(sum))} className="mt-1.5 px-1 text-[14px] text-accent-600">{`Вернуть ${amount(sum)}`}</button>}
       <p className="mb-2 mt-4 px-1 text-[14px] font-medium text-zinc-900">Кто получит деньги</p>
-      <ReceiverFields value={r} onChange={setR} onError={setError} onBusy={setBusy} />
+      <ReceiverFields value={r} known={known} onChange={setR} onError={setError} onBusy={setBusy} />
       <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">Бухгалтер увидит только ID, номер и сумму</p>
       {error && <p role="alert" className="mt-2 px-1 text-[14px] text-red-600">{error}</p>}
       <button type="button" disabled={!can || busy} onClick={() => void go()} className={`${MAIN} mt-4`}>{busy ? 'Подождите…' : sent ? 'Отправить заново' : 'Отправить бухгалтеру'}</button>
       <details className="mt-2"><summary className="flex h-10 cursor-pointer list-none items-center justify-center text-[15px] text-accent-600 [&::-webkit-details-marker]:hidden">Только написать поставщику</summary><div className="space-y-2 pt-1"><AskWhatsapp supplier={supplier} asking={asking} order={order} onAsked={onAsked} onDone={close} /></div></details>
       <button type="button" disabled={busy} onClick={close} className="h-10 w-full text-[16px] text-accent-600">Отмена</button>
+    </Window>
+  );
+}
+
+/** The photo the bookkeeper sent when he gave the money. */
+export function ProofWindow({ name, sum, photos, onClose }: { name: string; sum: string; photos: string[]; onClose: () => void }) {
+  const [links, setLinks] = useState<Record<string, string>>({}), key = photos.join('|');
+  useEffect(() => { let on = true; void photoLinks(key.split('|')).then(l => { if (on) setLinks(l); }, () => undefined); return () => { on = false; }; }, [key]);
+  return (
+    <Window label="Фото выдачи" wide onClose={onClose}>
+      <p className="text-center text-[17px] font-semibold tracking-tight text-zinc-900">Деньги выданы</p>
+      <p className="mt-0.5 break-words text-center text-[14px] text-zinc-500">{`${name} · ${sum}`}</p>
+      <div className="mt-4 space-y-3">{photos.map(p => <a key={p} href={links[p]} target="_blank" rel="noopener noreferrer" className="block min-h-[160px] overflow-hidden rounded-[16px] bg-black/[0.05]">{links[p] && <img src={links[p]} alt="Фото выдачи" className="max-h-[60vh] w-full object-contain" />}</a>)}</div>
+      <button type="button" onClick={onClose} className="mt-2 h-10 w-full text-[16px] text-accent-600">Закрыть</button>
     </Window>
   );
 }
@@ -84,7 +98,7 @@ export function ReceiverCard({ owner, supplier }: { owner: string; supplier: Sup
     <section>
       <h3 className={GROUP_TITLE}>Кто получает деньги</h3>
       <div className={`${GROUP} p-3.5`}>
-        <ReceiverFields value={r} onChange={x => { setV(x); if (x.photos.join() !== r.photos.join()) void save(x); }} onError={setError} onBusy={setBusy} />
+        <ReceiverFields value={r} known={all.known} onChange={x => { setV(x); if (x.photos.join() !== r.photos.join()) void save(x); }} onError={setError} onBusy={setBusy} />
         {error && <p role="alert" className="mt-2 text-[14px] text-red-600">{error}</p>}
         {dirty && <button type="button" disabled={busy} onClick={() => void save(r)} className="mt-2 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition disabled:opacity-40">{busy ? 'Сохраняю…' : 'Сохранить'}</button>}
       </div>
