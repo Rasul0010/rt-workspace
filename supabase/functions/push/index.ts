@@ -3,6 +3,7 @@
 //   {action:'test'} → «Уведомления включены ✓» to the signed-in user's devices
 //   {action:'payout', event:'new'|'ready'|'done', ids} → tells the bookkeeper of a new payout, or the owner what the bookkeeper did (payouts.sql)
 //   {action:'payer-add', email, password} / {action:'payer-remove', id} → the owner makes or deletes the account of the bookkeeper
+//   {action:'account', password, login?} → checks the owner's present password; with a login also changes it («RT» = an address at LOGIN_HOST)
 //   {action:'run'}  → called hourly by pg_cron: sends everything due (see push-notifications.sql)
 // The signing key pair is made here on first use and kept in public.push_keys (server-only).
 import webpush from 'npm:web-push@3.6.7';
@@ -16,6 +17,9 @@ const cors = {
 };
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+/** Short logins live here: a host of GitHub, nobody can ever get mail at it. Same as in src/lib/auth.ts. */
+const LOGIN_HOST = 'rt-workspace.rasul0010.github.io';
 
 type Sub = { endpoint: string; p256dh: string; auth: string; user_id?: string };
 type Item = { k: string; kind: string; target: string | null; owner: string; title: string; body: string };
@@ -146,6 +150,24 @@ Deno.serve(async req => {
       if (who?.role !== 'payer') return json({ error: 'not allowed' }, 403);
       const { error } = await db.auth.admin.deleteUser(id); // his role and devices go with him
       return error ? json({ error: 'failed' }, 500) : json({ ok: true });
+    }
+
+    if (body.action === 'account') {
+      const me = await caller(req);
+      if (me?.role !== 'admin') return json({ error: 'not allowed' }, 403);
+      const { data: who } = await db.auth.admin.getUserById(me.id);
+      if (!who?.user?.email) return json({ error: 'failed' }, 500);
+      const own = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { error: no } = await own.auth.signInWithPassword({ email: who.user.email, password: String(body.password ?? '') });
+      if (no) return json({ error: no.status === 400 ? 'wrong' : 'failed' }, 400);
+      await own.auth.signOut({ scope: 'local' }); // only the session of this check
+      if (body.login === undefined) return json({ ok: true });
+      const login = String(body.login).trim(), mail = login.includes('@');
+      if (!(mail ? /^\S+@\S+\.\S+$/ : /^[a-z0-9][a-z0-9._-]{0,28}[a-z0-9]$/i).test(login)) return json({ error: 'bad input' }, 400);
+      const { error } = await db.auth.admin.updateUserById(me.id, { email: mail ? login.toLowerCase() : `${login.toLowerCase()}@${LOGIN_HOST}`, email_confirm: true });
+      if (error) return json({ error: /already|exists/i.test(error.message) ? 'exists' : 'failed' }, 400);
+      await db.from('app_users').update({ email: login }).eq('user_id', me.id); // the name the site shows
+      return json({ ok: true });
     }
 
     if (body.action === 'run') {

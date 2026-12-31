@@ -6,27 +6,8 @@ import { signIn, type Account } from '../lib/auth';
 
 export type Role = 'admin' | 'assistant' | 'supplier';
 
-const CREDS_KEY = 'workspace_creds';
-const ASSISTANT_CREDS_KEY = 'workspace_assistant_creds';
-
-export function getCredentials(): { login: string; password: string } {
-  try {
-    const stored = JSON.parse(localStorage.getItem(CREDS_KEY) ?? '{}');
-    return {
-      login: stored.login ?? 'Admin',
-      password: stored.password ?? '',
-    };
-  } catch {
-    return { login: 'Admin', password: '' };
-  }
-}
-
-export function saveCredentials(login: string, password: string) {
-  localStorage.setItem(CREDS_KEY, JSON.stringify({ login, password }));
-}
-
-// The old browser-only assistant account was removed (2026-12-20); forget its saved password.
-try { localStorage.removeItem(ASSISTANT_CREDS_KEY); } catch { /* storage unavailable */ }
+// Older versions kept a login and a password in the browser; forget them.
+try { ['workspace_creds', 'workspace_assistant_creds'].forEach(k => localStorage.removeItem(k)); } catch { /* storage unavailable */ }
 
 interface Props {
   onLogin: (account: Account) => void;

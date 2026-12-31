@@ -22,9 +22,12 @@ export async function loadAccount(): Promise<Account | null> {
   return { role: row.role as AppRole, supplierName: row.supplier_name ?? null, email: row.email ?? session.session.user.email ?? '' };
 }
 
-export async function signIn(email: string, password: string): Promise<Account> {
-  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-  if (error) throw new Error('Неверный email или пароль');
+/** Supabase knows only mails: a short login like «RT» becomes an address at a host where nobody can ever get mail. Same host in supabase/functions/push. */
+const mailOf = (login: string) => { const l = login.trim(); return l.includes('@') ? l : `${l.toLowerCase()}@rt-workspace.rasul0010.github.io`; };
+
+export async function signIn(login: string, password: string): Promise<Account> {
+  const { error } = await supabase.auth.signInWithPassword({ email: mailOf(login), password });
+  if (error) throw new Error(error.status === 400 ? 'Неверный логин или пароль' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
   rememberSignIn();
   const account = await loadAccount();
   if (!account) {
@@ -39,9 +42,22 @@ export async function signOut() {
   await supabase.auth.signOut({ scope: 'local' });
 }
 
-export async function changePassword(newPassword: string) {
+/** The present password is checked on the server; with a login it is changed there too. */
+async function account(password: string, login?: string) {
+  const { data, error } = await supabase.functions.invoke('push', { body: { action: 'account', password, login } });
+  if (!error && data?.ok) return;
+  const why = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null) as { error?: string } | null | undefined;
+  throw new Error(why?.error === 'wrong' ? 'Неверный текущий пароль' : why?.error === 'exists' ? 'Такой логин уже есть. Возьмите другой'
+    : why?.error === 'bad input' ? 'Логин: латинские буквы и цифры, от 2 знаков' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
+}
+
+export const changeLogin = (password: string, login: string) => account(password, login.trim());
+
+/** The other devices are signed out by Supabase, this one stays. */
+export async function changePassword(password: string, newPassword: string) {
+  await account(password);
   const { error } = await supabase.auth.updateUser({ password: newPassword });
-  if (error) throw error;
+  if (error) throw new Error(error.code === 'same_password' ? 'Новый пароль такой же, как старый' : error.code === 'weak_password' ? 'Слишком простой пароль. Возьмите другой' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
 }
 
 // ── Supplier cost of one order line (same rules as the smeta) ─────────────

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { MessageCircle, LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell, Globe } from 'lucide-react';
-import { getCredentials, saveCredentials } from './LoginPage';
+import { changeLogin, changePassword, loadAccount } from '../lib/auth';
 import { changeSection, checkSection } from '../lib/sectionCode';
 import type { DeviceMode } from '../App';
 import { WA_HOW, keepWaHow, onPhone, waHow } from '../lib/whatsapp';
@@ -47,10 +47,11 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const creds = getCredentials();
+  const [login, setLogin] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { loadAccount().then(a => setLogin(a?.email ?? ''), () => undefined); }, []);
 
   function openLoginModal() {
-    setNewLogin(creds.login);
+    setNewLogin(login.includes('@') ? '' : login);
     setCurrentPassword('');
     setShowPw(false);
     setError('');
@@ -107,31 +108,28 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
     setTimeout(() => { setModal(null); setSuccess(''); }, 1200);
   }
 
-  function saveLogin() {
-    const c = getCredentials();
-    if (!currentPassword) { setError('Введите текущий пароль'); return; }
-    if (currentPassword !== c.password) { setError('Неверный текущий пароль'); return; }
-    if (!newLogin.trim()) { setError('Логин не может быть пустым'); return; }
-    saveCredentials(newLogin.trim(), c.password);
-    setSuccess('Логин успешно изменён');
-    setError('');
+  async function saveAccount(change: () => Promise<void>, done: string) {
+    setError(''); setBusy(true);
+    try { await change(); } catch (e) { setError((e as Error).message); return; } finally { setBusy(false); }
+    setSuccess(done);
     setTimeout(() => { setModal(null); setSuccess(''); }, 1200);
+  }
+
+  function saveLogin() {
+    if (!currentPassword) { setError('Введите текущий пароль'); return; }
+    if (!newLogin.trim()) { setError('Логин не может быть пустым'); return; }
+    void saveAccount(async () => { await changeLogin(currentPassword, newLogin); setLogin(newLogin.trim()); }, 'Логин успешно изменён');
   }
 
   function savePassword() {
-    const c = getCredentials();
     if (!currentPassword) { setError('Введите текущий пароль'); return; }
-    if (currentPassword !== c.password) { setError('Неверный текущий пароль'); return; }
-    if (newPassword.length < 6) { setError('Новый пароль минимум 6 символов'); return; }
+    if (newPassword.length < 10) { setError('Новый пароль минимум 10 символов'); return; }
     if (newPassword !== confirmPassword) { setError('Пароли не совпадают'); return; }
-    saveCredentials(c.login, newPassword);
-    setSuccess('Пароль успешно изменён');
-    setError('');
-    setTimeout(() => { setModal(null); setSuccess(''); }, 1200);
+    void saveAccount(() => changePassword(currentPassword, newPassword), 'Пароль успешно изменён');
   }
 
   const menuItems = [
-    { icon: <User size={16} />, label: 'Изменить логин', sub: creds.login, onClick: openLoginModal },
+    { icon: <User size={16} />, label: 'Изменить логин', sub: login, onClick: openLoginModal },
     { icon: <Key size={16} />, label: 'Изменить пароль входа', sub: '••••••••', onClick: openPasswordModal },
     { icon: <Calculator size={16} />, label: 'Пароль раздела Бухгалтер', sub: '••••', onClick: openAccountantModal },
     { icon: <BookOpen size={16} />, label: 'Пароль раздела Бухгалтерия', sub: '••••', onClick: openDeliveryModal },
@@ -265,7 +263,7 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
                   <div className="relative">
                     <input type={showNewPw ? 'text' : 'password'} value={newPassword}
                       onChange={e => setNewPassword(e.target.value)}
-                      placeholder={modal === 'accountant' || modal === 'delivery' ? 'Минимум 4 символа' : 'Минимум 6 символов'} className={`${inputCls} pr-10`} />
+                      placeholder={modal === 'accountant' || modal === 'delivery' ? 'Минимум 4 символа' : 'Минимум 10 символов'} className={`${inputCls} pr-10`} />
                     <button type="button" onClick={() => setShowNewPw(v => !v)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600">
                       {showNewPw ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -288,7 +286,7 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
               </>
             )}
 
-            <button onClick={handleSave}
+            <button onClick={handleSave} disabled={busy}
               className="w-full h-11 rounded-full bg-accent-600 text-white text-[15px] font-medium hover:bg-accent-700 transition-colors">
               Сохранить
             </button>
