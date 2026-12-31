@@ -9,7 +9,8 @@ import type { Ready } from './supplierDelivery';
 const BUCKET = 'payout-ids', FAILED = 'Не сохранилось. Проверьте интернет и попробуйте ещё раз';
 export const ID_TYPES = 'image/*,application/pdf', MOST_PHOTOS = 4;
 export interface Receiver { phone: string; photos: string[] }
-export type PayoutKind = 'out' | 'in' | 'own';
+/** 'card': he withdraws it from a card; 'note': only a message, done = read. */
+export type PayoutKind = 'out' | 'in' | 'own' | 'card' | 'note';
 export interface Payout { id: string; /** none: asked without a supplier */ proforma_id: string | null; supplier: string | null; off_state?: string; /** 'in': the bookkeeper takes the money from somebody; 'own': it is for himself */ kind: PayoutKind; name: string; note: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null; /** the order was marked as paid by itself */ settled?: unknown; proformas?: { number: string | null; client_code: string | null } | null }
 export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at' | 'off_state' | 'settled' | 'proformas'>;
 const off = (e: { code?: string } | null) => e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202';
@@ -134,6 +135,11 @@ export async function ownCancelled(owner: string): Promise<Cancelled[]> {
 }
 export async function eraseCancelled(owner: string, id: string) {
   const { error } = await supabase.from('payouts').delete().eq('id', id).eq('owner', owner).not('off_at', 'is', null).is('done_at', null);
+  if (error) throw new Error('Не удалилось. Проверьте интернет и попробуйте ещё раз');
+}
+/** A message to the bookkeeper is deleted, read or not. */
+export async function eraseNote(owner: string, id: string) {
+  const { error } = await supabase.from('payouts').delete().eq('id', id).eq('owner', owner).eq('kind', 'note');
   if (error) throw new Error('Не удалилось. Проверьте интернет и попробуйте ещё раз');
 }
 async function act(name: string, args: Record<string, unknown>) { const { data, error } = await supabase.rpc(name, args); if (error) throw new Error(FAILED); if (!data) throw new Error('Эту выплату уже изменили. Обновите страницу'); }

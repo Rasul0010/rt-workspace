@@ -35,7 +35,10 @@ alter table public.payouts add column if not exists off_state text not null defa
 -- The goods this money pays for, as they were when it was sent: when it is given out they are marked as paid. Empty: only a part of the debt was sent, the order is not marked.
 alter table public.payouts add column if not exists items uuid[] not null default '{}', add column if not exists names text[] not null default '{}', add column if not exists settled jsonb;
 alter table public.payouts drop constraint if exists payouts_kind_check;
-alter table public.payouts add constraint payouts_kind_check check (kind in ('out', 'in', 'own'));
+alter table public.payouts add constraint payouts_kind_check check (kind in ('out', 'in', 'own', 'card', 'note'));
+-- 'card': the bookkeeper withdraws the cash from a card, it is added to what he has. 'note': only a message, without a sum; «done» means that he has read it.
+alter table public.payouts drop constraint if exists payouts_sum_check;
+alter table public.payouts add constraint payouts_sum_check check (case when kind = 'note' then sum = 0 and length(btrim(note)) > 0 else sum > 0 end);
 alter table public.payouts drop constraint if exists payouts_photos_check;
 alter table public.payouts add constraint payouts_photos_check check (cardinality(photos) <= 4 and (cardinality(photos) > 0 or proforma_id is null or done_at is not null or off_at is not null));
 create unique index if not exists payouts_one_open on public.payouts (owner, proforma_id, supplier) where done_at is null and off_at is null;
@@ -122,12 +125,12 @@ begin
 end $$;
 revoke all on function public.payout_settle(uuid), public.payout_unsettle(uuid) from public, anon, authenticated;
 
--- How much cash the bookkeeper has: what he took, less what he gave out and what was for himself.
+-- How much cash the bookkeeper has: what he took or withdrew from a card, less what he gave out and what was for himself.
 create or replace function public.payout_balance() returns numeric
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if coalesce(public.app_role(), '') not in ('admin', 'payer') then raise exception 'not allowed'; end if;
-  return (select coalesce(sum(case when p.kind = 'in' then p.sum else -p.sum end), 0) from public.payouts p where p.owner = 'admin' and p.done_at is not null and p.off_at is null);
+  return (select coalesce(sum(case when p.kind in ('in', 'card') then p.sum else -p.sum end), 0) from public.payouts p where p.owner = 'admin' and p.done_at is not null and p.off_at is null);
 end $$;
 revoke all on function public.payout_balance() from public, anon;
 grant execute on function public.payout_balance() to authenticated;
