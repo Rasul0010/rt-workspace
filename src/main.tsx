@@ -6,6 +6,8 @@ import { applyLook } from './lib/theme';
 import './lib/windows';
 
 applyLook();
+// The extra fonts do not hold the page back. (No «onload» in the page: code inside it is forbidden, see vite.config.ts.)
+document.querySelectorAll<HTMLLinkElement>('link[data-late]').forEach(l => { l.media = 'all'; });
 import { applySiteFont, getSiteFont } from './lib/siteFont';
 
 // The font chosen in «Бухгалтер» applies to the whole site.

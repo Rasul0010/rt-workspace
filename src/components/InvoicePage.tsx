@@ -15,6 +15,7 @@ import AskPayment, { AskNotes } from './AskPayment';
 import { useOrderDues } from '../lib/useOrderDues';
 import { askedDay } from '../lib/paymentRequests';
 import { downloadBlob } from '../lib/download';
+import { useMediaLinks } from '../lib/mediaLinks';
 import { setOrderGroup } from '../lib/orderGroup';
 import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, supplierPaidHow, offerKey, PAID_HOW, type PaidHow, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
 import { supabase, type Proforma, type ProformaItem, type Client } from '../lib/supabase';
@@ -432,10 +433,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     else setVideos([]);
   }
 
-  function getPhotoUrl(path: string) {
-    const { data } = supabase.storage.from('invoice-photos').getPublicUrl(path);
-    return data.publicUrl;
-  }
+  const photoLinks = useMediaLinks('invoice-photos', photos.map(p => p.storage_path));
+  const videoLinks = useMediaLinks('invoice-videos', videos.map(v => v.storage_path));
 
   // Supabase free plan: one file up to 50 MB (bigger uploads fail with «Payload too large»).
   const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -467,11 +466,6 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     await supabase.from('invoice_photos').delete().eq('id', photo.id);
     setPhotos(prev => prev.filter(p => p.id !== photo.id));
     if (lightboxPhoto?.id === photo.id) setLightboxPhoto(null);
-  }
-
-  function getVideoUrl(path: string) {
-    const { data } = supabase.storage.from('invoice-videos').getPublicUrl(path);
-    return data.publicUrl;
   }
 
   async function deleteVideo(video: InvoiceVideo) {
@@ -1887,6 +1881,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
   }
 
   async function exportPackingPdf() {
+    const esc = (v: string | null | undefined) => (v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
     if (!selected) return;
     const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -1896,13 +1891,12 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
 
     const rows = items.map((item, idx) => `
       <tr style="height:32px;background:${idx % 2 !== 0 ? '#f3f4f6' : '#ffffff'};">
-        <td class="ctr">${idx + 1}</td><td class="ctr">${item.brand || ''}</td><td class="ctr">${item.origin || ''}</td>
-        <td class="ctr mono">${item.article || ''}</td><td class="desc">${item.description || ''}</td>
-        <td class="ctr">${item.quantity}</td><td class="ctr">${item.uom || ''}</td>
+        <td class="ctr">${idx + 1}</td><td class="ctr">${esc(item.brand || '')}</td><td class="ctr">${esc(item.origin || '')}</td>
+        <td class="ctr mono">${esc(item.article || '')}</td><td class="desc">${esc(item.description || '')}</td>
+        <td class="ctr">${item.quantity}</td><td class="ctr">${esc(item.uom || '')}</td>
       </tr>`).join('');
 
     const deliveryDate = packingDate();
-    const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // Big tiles: places / boxes, line items, total pieces
     const bigTile = (label: string, value: string) => `
       <div style="flex:1;background:#fff;border:1px solid #8db7a0;border-radius:8px;padding:12px 14px;text-align:center;">
@@ -1919,9 +1913,9 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       <div style="font-family:'Arial','Helvetica Neue',Helvetica,sans-serif;font-size:8px;color:#111;padding:30px;width:900px;background:#fff;box-sizing:border-box;">
         <div style="text-align:center;margin-bottom:20px;padding-bottom:14px;border-bottom:2px solid #111;">
           <div style="font-size:36px;font-weight:900;letter-spacing:0.18em;color:#111;line-height:1.2;padding-bottom:10px;font-family:'Calibri',sans-serif;">PACKING LIST</div>
-          <div style="font-size:12px;font-weight:700;color:#555;margin-top:3px;font-family:'Calibri',sans-serif;">${selected.number}</div>
+          <div style="font-size:12px;font-weight:700;color:#555;margin-top:3px;font-family:'Calibri',sans-serif;">${esc(selected.number)}</div>
           <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:9px;">
-            <div><span style="color:#888;font-weight:500;">КК: </span><span style="font-weight:700;">${selected.client_code || '—'}</span></div>
+            <div><span style="color:#888;font-weight:500;">КК: </span><span style="font-weight:700;">${esc(selected.client_code || '—')}</span></div>
             <div><span style="color:#888;font-weight:500;">Date: </span><span style="font-weight:700;">${date}</span></div>
           </div>
         </div>
@@ -3179,8 +3173,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                   {photos.map(photo => (
                     <div key={photo.id} className="relative group aspect-square rounded-xl overflow-hidden bg-gray-100 cursor-pointer"
                       onClick={() => setLightboxPhoto(photo)}>
-                      <img src={getPhotoUrl(photo.storage_path)} alt={photo.filename}
-                        className="w-full h-full object-cover transition-transform group-hover:scale-105" />
+                      {photoLinks[photo.storage_path] && <img src={photoLinks[photo.storage_path]} alt={photo.filename}
+                        className="w-full h-full object-cover transition-transform group-hover:scale-105" />}
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-all flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100">
                         <button onClick={e => { e.stopPropagation(); void downloadMedia('invoice-photos', photo.storage_path, photo.filename); }}
                           title="Скачать" className="w-7 h-7 rounded-full bg-white text-gray-800 flex items-center justify-center hover:bg-gray-100 transition-colors">
@@ -3196,7 +3190,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                   {videos.map(video => (
                     <div key={video.id} className="relative group aspect-square rounded-xl overflow-hidden bg-gray-900 cursor-pointer"
                       onClick={() => setLightboxVideo(video)}>
-                      <video src={getVideoUrl(video.storage_path)} className="w-full h-full object-cover" muted preload="metadata" />
+                      <video src={videoLinks[video.storage_path]} className="w-full h-full object-cover" muted preload="metadata" />
                       <div className="absolute inset-0 bg-black/20 flex items-center justify-center group-hover:opacity-0 transition-opacity">
                         <div className="w-9 h-9 rounded-full bg-white/80 flex items-center justify-center">
                           <Play size={16} className="text-gray-800 ml-0.5" fill="currentColor" />
@@ -3252,14 +3246,14 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
             </div>
           </div>
           <div className="flex-1 flex items-center justify-center p-4" onClick={e => e.stopPropagation()}>
-            <img src={getPhotoUrl(lightboxPhoto.storage_path)} alt={lightboxPhoto.filename}
+            <img src={photoLinks[lightboxPhoto.storage_path]} alt={lightboxPhoto.filename}
               className="max-w-full max-h-full object-contain rounded-lg" />
           </div>
           <div className="flex gap-2 justify-center px-4 py-3 flex-shrink-0 overflow-x-auto" onClick={e => e.stopPropagation()}>
             {photos.map(p => (
               <button key={p.id} onClick={() => setLightboxPhoto(p)}
                 className={`w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 border-2 transition-all ${lightboxPhoto.id === p.id ? 'border-white' : 'border-transparent opacity-60 hover:opacity-100'}`}>
-                <img src={getPhotoUrl(p.storage_path)} alt={p.filename} className="w-full h-full object-cover" />
+                <img src={photoLinks[p.storage_path]} alt={p.filename} className="w-full h-full object-cover" />
               </button>
             ))}
           </div>
@@ -3282,7 +3276,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
             </div>
           </div>
           <div className="flex-1 flex items-center justify-center p-4" onClick={e => e.stopPropagation()}>
-            <video src={getVideoUrl(lightboxVideo.storage_path)} controls autoPlay className="max-w-full max-h-full rounded-lg" />
+            <video src={videoLinks[lightboxVideo.storage_path]} controls autoPlay className="max-w-full max-h-full rounded-lg" />
           </div>
         </div>
       )}

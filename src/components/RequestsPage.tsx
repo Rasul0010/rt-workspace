@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { supabase, type OrderRequest, type RequestStatus } from '../lib/supabase';
+import { mediaLinks } from '../lib/mediaLinks';
 
 interface Props {
   owner: string;
@@ -200,7 +201,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
   const [showLost, setShowLost] = useState(false);
   // «Файлы» of one request
   const [filesFor, setFilesFor] = useState<OrderRequest | null>(null);
-  const [fileList, setFileList] = useState<{ name: string; path: string; size: number }[] | null>(null);
+  const [fileList, setFileList] = useState<{ name: string; path: string; size: number; url?: string }[] | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -489,7 +490,8 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
       name: f.name.replace(/^\d+_/, ''),
       size: Number((f.metadata as { size?: number } | null)?.size ?? 0),
     }));
-    setFileList(list);
+    const links = await mediaLinks(FILES_BUCKET, list.map(f => f.path)).catch(() => ({} as Record<string, string>));
+    setFileList(list.map(f => ({ ...f, url: links[f.path] })));
     return list.length;
   }
   function openFiles(req: OrderRequest): void {
@@ -519,7 +521,6 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
     const n = await loadFiles(filesFor);
     await updateRequest(filesFor.id, { files: n });
   }
-  const fileUrl = (path: string) => supabase.storage.from(FILES_BUCKET).getPublicUrl(path).data.publicUrl;
 
   // ── Отказ / потерян ───────────────────────────────────────────────────
   function askLost(req: OrderRequest): void {
@@ -983,9 +984,9 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
               ) : fileList.map(f => (
                 <div key={f.path} className="group/file flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-zinc-50">
                   <Paperclip size={14} className="shrink-0 text-zinc-400" />
-                  <a href={fileUrl(f.path)} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-[13px] text-zinc-800 hover:underline">{f.name}</a>
+                  <a href={f.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-[13px] text-zinc-800 hover:underline">{f.name}</a>
                   {f.size > 0 && <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{f.size >= 1048576 ? `${(f.size / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(f.size / 1024))} КБ`}</span>}
-                  <a href={fileUrl(f.path)} target="_blank" rel="noreferrer" title="Открыть" className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800"><ExternalLink size={13} /></a>
+                  <a href={f.url} target="_blank" rel="noreferrer" title="Открыть" className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800"><ExternalLink size={13} /></a>
                   <button onClick={() => void removeFile(f.path)} title="Удалить файл" className="rounded-md p-1 text-zinc-300 hover:bg-red-50 hover:text-red-600"><Trash2 size={13} /></button>
                 </div>
               ))}

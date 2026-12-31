@@ -2,7 +2,7 @@ import { forget } from '../lib/keep';
 import Bones from './Bones';
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Contact, Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
-import { getAccountantPassword, getDeliveryPassword } from './LoginPage';
+import { checkSection } from '../lib/sectionCode';
 import { supabase } from '../lib/supabase';
 import { requestOpenArchive, requestOpenProforma, requestNewSmeta } from '../lib/openProforma';
 import { openOrder } from '../lib/openOrder';
@@ -260,9 +260,15 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     setRefreshKey(k => k + 1);
   }
 
-  function submitPassword() {
-    const expected = pendingTab === 'accountant' ? getAccountantPassword() : getDeliveryPassword();
-    if (passwordInput === expected) {
+  const checking = useRef(false);
+  async function submitPassword() {
+    if (checking.current) return;
+    checking.current = true;
+    let right = false;
+    try { right = await checkSection(pendingTab === 'accountant' ? 'accountant' : 'delivery', passwordInput); }
+    catch { alert('Не получилось. Проверьте интернет и попробуйте ещё раз'); return; }
+    finally { checking.current = false; }
+    if (right) {
       setShowPasswordModal(false);
       if (pendingTab) {
         setHistory(h => [...h, tab]);

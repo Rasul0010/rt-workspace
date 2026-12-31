@@ -28,25 +28,6 @@ export function saveCredentials(login: string, password: string) {
 // The old browser-only assistant account was removed (2026-12-20); forget its saved password.
 try { localStorage.removeItem(ASSISTANT_CREDS_KEY); } catch { /* storage unavailable */ }
 
-const ACCOUNTANT_PW_KEY = 'workspace_accountant_pw';
-const DELIVERY_PW_KEY = 'workspace_delivery_pw';
-
-export function getAccountantPassword(): string {
-  return localStorage.getItem(ACCOUNTANT_PW_KEY) ?? '215130';
-}
-
-export function saveAccountantPassword(password: string) {
-  localStorage.setItem(ACCOUNTANT_PW_KEY, password);
-}
-
-export function getDeliveryPassword(): string {
-  return localStorage.getItem(DELIVERY_PW_KEY) ?? '215130';
-}
-
-export function saveDeliveryPassword(password: string) {
-  localStorage.setItem(DELIVERY_PW_KEY, password);
-}
-
 interface Props {
   onLogin: (account: Account) => void;
   /** the site signed out by itself at 6:00 */

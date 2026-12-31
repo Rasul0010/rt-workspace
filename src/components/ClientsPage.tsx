@@ -9,6 +9,7 @@ import {
   ArrowLeft, ArrowDown, ArrowUp, Check, Search, Globe, FileSpreadsheet, FileText, Package, Eye,
 } from 'lucide-react';
 import type * as XLSX from 'xlsx-js-style';
+import { htmlText } from '../lib/htmlText';
 import { supabase, type Client, type Proforma, type ProformaItem } from '../lib/supabase';
 import { parseExpenseLabels, invoicePayment, partialPaid, invoiceDue, DEFAULT_COST_LABEL } from '../lib/expenseLabels';
 import { downloadBlob } from '../lib/download';
@@ -343,10 +344,10 @@ export default function ClientsPage({ owner }: { owner: string }) {
     container.id = 'invoice-pdf-render';
 
     const deliveryLines = [
-      inv.delivery_date ? `<span style="color:#15803d;"><strong>Delivery date:</strong> ${inv.delivery_date}</span>` : '',
-      inv.delivery_location ? `<span style="color:#15803d;"><strong>Delivery location:</strong> ${inv.delivery_location}</span>` : '',
-      inv.delivery_type ? `<span style="color:#15803d;"><strong>Type of delivery:</strong> ${inv.delivery_type}</span>` : '',
-      inv.delivery_qty ? `<span style="color:#15803d;"><strong>QTY:</strong> ${inv.delivery_qty}</span>` : '',
+      inv.delivery_date ? `<span style="color:#15803d;"><strong>Delivery date:</strong> ${htmlText(inv.delivery_date)}</span>` : '',
+      inv.delivery_location ? `<span style="color:#15803d;"><strong>Delivery location:</strong> ${htmlText(inv.delivery_location)}</span>` : '',
+      inv.delivery_type ? `<span style="color:#15803d;"><strong>Type of delivery:</strong> ${htmlText(inv.delivery_type)}</span>` : '',
+      inv.delivery_qty ? `<span style="color:#15803d;"><strong>QTY:</strong> ${htmlText(inv.delivery_qty)}</span>` : '',
     ].filter(Boolean).join('');
 
     const stampHtml = (label: string, sub: string, color: string, bg: string, stampDate?: string) => {
@@ -373,9 +374,9 @@ export default function ClientsPage({ owner }: { owner: string }) {
 
     const rows = items.map((item, idx) => `
       <tr style="background:${idx % 2 !== 0 ? '#f3f4f6' : '#ffffff'};">
-        <td class="ctr">${idx + 1}</td><td class="ctr">${item.brand}</td><td class="ctr">${item.origin}</td>
-        <td class="ctr mono">${item.article}</td><td class="desc">${item.description}</td>
-        <td class="ctr">${item.quantity}</td><td class="ctr">${item.uom}</td>
+        <td class="ctr">${idx + 1}</td><td class="ctr">${htmlText(item.brand)}</td><td class="ctr">${htmlText(item.origin)}</td>
+        <td class="ctr mono">${htmlText(item.article)}</td><td class="desc">${htmlText(item.description)}</td>
+        <td class="ctr">${item.quantity}</td><td class="ctr">${htmlText(item.uom)}</td>
         <td class="ctr">${fmt(item.unit_price)}</td><td class="ctr bold">${fmt(item.quantity * item.unit_price)}</td>
       </tr>`).join('');
 
@@ -383,9 +384,9 @@ export default function ClientsPage({ owner }: { owner: string }) {
       <div style="font-family:'Arial','Helvetica Neue',Helvetica,sans-serif;font-size:8px;color:#111;padding:30px;width:900px;background:#fff;box-sizing:border-box;">
         <div style="text-align:center;margin-bottom:20px;padding-bottom:14px;border-bottom:2px solid #111;">
           <div style="font-size:36px;font-weight:900;letter-spacing:0.18em;color:#111;line-height:1;font-family:'Calibri',sans-serif;">INVOICE</div>
-          <div style="font-size:12px;font-weight:700;color:#555;margin-top:3px;font-family:'Calibri',sans-serif;">${inv.number}</div>
+          <div style="font-size:12px;font-weight:700;color:#555;margin-top:3px;font-family:'Calibri',sans-serif;">${htmlText(inv.number)}</div>
           <div style="display:flex;justify-content:space-between;margin-top:12px;font-size:9px;">
-            <div><span style="color:#888;font-weight:500;">КК: </span><span style="font-weight:700;">${inv.client_code || '—'}</span></div>
+            <div><span style="color:#888;font-weight:500;">КК: </span><span style="font-weight:700;">${htmlText(inv.client_code || '—')}</span></div>
             <div><span style="color:#888;font-weight:500;">Date: </span><span style="font-weight:700;">${date}</span></div>
           </div>
         </div>
@@ -765,11 +766,11 @@ export default function ClientsPage({ owner }: { owner: string }) {
         <div style="font-family:'Arial','Helvetica Neue',Helvetica,sans-serif;font-size:9px;color:#111;padding:30px;width:900px;background:#fff;box-sizing:border-box;">
           <div style="text-align:center;margin-bottom:18px;padding-bottom:12px;border-bottom:2px solid #111;">
             <div style="font-size:20px;font-weight:900;letter-spacing:0.1em;color:#111;">БУХГАЛТЕРИЯ КЛИЕНТА</div>
-            <div style="font-size:13px;font-weight:700;color:#555;margin-top:4px;">${client.name}</div>
+            <div style="font-size:13px;font-weight:700;color:#555;margin-top:4px;">${htmlText(client.name)}</div>
             <div style="display:flex;justify-content:center;gap:20px;margin-top:6px;font-size:9px;color:#888;">
-              <span>Код: <b>${client.code}</b></span>
-              ${client.country ? `<span>${client.country}</span>` : ''}
-              ${client.phones ? `<span>${client.phones}</span>` : ''}
+              <span>Код: <b>${htmlText(client.code)}</b></span>
+              ${client.country ? `<span>${htmlText(client.country)}</span>` : ''}
+              ${client.phones ? `<span>${htmlText(client.phones)}</span>` : ''}
             </div>
           </div>
           <table style="width:100%;border-collapse:collapse;">
@@ -786,7 +787,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
               ${rows.map(({ tx, balance: bal }) => `
                 <tr>
                   <td style="text-align:center;padding:5px 4px;border-bottom:1px solid #ebebeb;font-size:9px;">${fmtDateShort(tx.date)}</td>
-                  <td style="padding:5px 4px;border-bottom:1px solid #ebebeb;font-size:9px;">${tx.details || '—'}</td>
+                  <td style="padding:5px 4px;border-bottom:1px solid #ebebeb;font-size:9px;">${htmlText(tx.details || '—')}</td>
                   <td style="text-align:right;padding:5px 4px;border-bottom:1px solid #ebebeb;font-size:9px;font-weight:700;color:${tx.amount >= 0 ? '#059669' : '#DC2626'};">${tx.amount >= 0 ? '+' : ''}${fmt(tx.amount)}</td>
                   <td style="text-align:right;padding:5px 4px;border-bottom:1px solid #ebebeb;font-size:9px;font-weight:700;">${fmt(bal)}</td>
                 </tr>

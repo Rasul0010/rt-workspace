@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MessageCircle, LogOut, Key, User, ChevronRight, X, Check, Eye, EyeOff, Monitor, Smartphone, Calculator, BookOpen, Bell, Globe } from 'lucide-react';
-import { getCredentials, saveCredentials, getAccountantPassword, saveAccountantPassword, getDeliveryPassword, saveDeliveryPassword } from './LoginPage';
+import { getCredentials, saveCredentials } from './LoginPage';
+import { changeSection, checkSection } from '../lib/sectionCode';
 import type { DeviceMode } from '../App';
 import { WA_HOW, keepWaHow, onPhone, waHow } from '../lib/whatsapp';
 import AppearanceCard from './AppearanceCard';
@@ -93,17 +94,14 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
     setModal('delivery');
   }
 
-  function saveSectionPassword(section: 'accountant' | 'delivery') {
-    const oldPw = section === 'accountant' ? getAccountantPassword() : getDeliveryPassword();
+  async function saveSectionPassword(section: 'accountant' | 'delivery') {
     if (!currentPassword) { setError('Введите текущий пароль'); return; }
-    if (currentPassword !== oldPw) { setError('Неверный текущий пароль'); return; }
     if (newPassword.length < 4) { setError('Пароль минимум 4 символа'); return; }
     if (newPassword !== confirmPassword) { setError('Пароли не совпадают'); return; }
-    if (section === 'accountant') {
-      saveAccountantPassword(newPassword);
-    } else {
-      saveDeliveryPassword(newPassword);
-    }
+    try {
+      if (!(await checkSection(section, currentPassword))) { setError('Неверный текущий пароль'); return; }
+      await changeSection(section, newPassword);
+    } catch { setError('Не получилось. Проверьте интернет и попробуйте ещё раз'); return; }
     setSuccess('Пароль успешно изменён');
     setError('');
     setTimeout(() => { setModal(null); setSuccess(''); }, 1200);
@@ -149,8 +147,8 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
   function handleSave() {
     if (modal === 'login') saveLogin();
     else if (modal === 'password') savePassword();
-    else if (modal === 'accountant') saveSectionPassword('accountant');
-    else if (modal === 'delivery') saveSectionPassword('delivery');
+    else if (modal === 'accountant') void saveSectionPassword('accountant');
+    else if (modal === 'delivery') void saveSectionPassword('delivery');
   }
 
   return (

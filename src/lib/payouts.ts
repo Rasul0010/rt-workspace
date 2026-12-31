@@ -153,7 +153,7 @@ async function account(body: Record<string, unknown>) {
   const { error } = await supabase.functions.invoke('push', { body });
   if (!error) return;
   const why = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null;
-  throw new Error(why?.error === 'exists' ? 'Такой email уже есть. Возьмите другой' : why?.error === 'bad input' ? 'Проверьте email. Пароль не короче 8 знаков' : 'Не получилось. Попробуйте ещё раз');
+  throw new Error(why?.error === 'exists' ? 'Такой email уже есть. Возьмите другой' : why?.error === 'bad input' ? 'Проверьте email. Пароль не короче 10 знаков' : 'Не получилось. Попробуйте ещё раз');
 }
 export const addPayer = (email: string, password: string) => account({ action: 'payer-add', email, password });
 export const removePayer = (id: string) => account({ action: 'payer-remove', id });

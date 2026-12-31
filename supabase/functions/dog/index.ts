@@ -132,6 +132,14 @@ function filesOf(v: unknown): AskFile[] | null {
   return size > 9_500_000 || out.includes(null) ? null : out as AskFile[];
 }
 
+/** Only the jobs of our own base know this key (supabase/security.sql). */
+async function ownJob(req: Request) {
+  const sent = req.headers.get('x-job-key') ?? '';
+  if (sent.length < 32) return false;
+  const { data } = await db.from('job_key').select('key').eq('key', sent).maybeSingle();
+  return !!data;
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
@@ -179,6 +187,7 @@ Deno.serve(async req => {
         cancel() { open = false; },
       }), { headers: { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } });
     }
+    if (!(await ownJob(req))) return json({ error: 'not allowed' }, 403); // the rest is only for the jobs of our own base
     if (body.action === 'evening') {
       const { data, error } = await db.rpc('dog_evening_claim');
       if (error) return json({ error: error.message }, 500);

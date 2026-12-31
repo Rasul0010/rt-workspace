@@ -78,6 +78,13 @@ async function roleInBase(req: Request) {
   const d = await r.json(), row = Array.isArray(d) ? d[0] : d;
   return String(row?.role ?? '');
 }
+/** Only the jobs of our own base know this key (supabase/security.sql). */
+async function ownJob(req: Request) {
+  const sent = req.headers.get('x-job-key') ?? '';
+  if (sent.length < 32) return false;
+  const { data } = await db.from('job_key').select('key').eq('key', sent).maybeSingle();
+  return !!data;
+}
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const aed = (n: number) => `${n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })} AED`;
 
@@ -127,7 +134,7 @@ Deno.serve(async req => {
       if (me?.role !== 'admin') return json({ error: 'not allowed' }, 403);
       if (body.action === 'payer-add') {
         const email = String(body.email ?? '').trim().toLowerCase(), password = String(body.password ?? '');
-        if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 8) return json({ error: 'bad input' }, 400);
+        if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 10) return json({ error: 'bad input' }, 400);
         const made = await db.auth.admin.createUser({ email, password, email_confirm: true }); // never touches an account that exists
         if (made.error || !made.data.user) return json({ error: /already|exists/i.test(made.error?.message ?? '') ? 'exists' : 'failed' }, 400);
         const { error } = await db.from('app_users').insert({ user_id: made.data.user.id, email, role: 'payer' });
@@ -142,6 +149,7 @@ Deno.serve(async req => {
     }
 
     if (body.action === 'run') {
+      if (!(await ownJob(req))) return json({ error: 'not allowed' }, 403);
       // IDs older than 90 days (payouts.sql). A failure here must not hold the reminders back: the next run tries again.
       const { data: old } = await db.rpc('payout_cleanup');
       if (old?.length) await db.storage.from('payout-ids').remove(old as string[]);
@@ -161,6 +169,7 @@ Deno.serve(async req => {
     }
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    console.error('push', String(e));
+    return json({ error: 'failed' }, 500);
   }
 });

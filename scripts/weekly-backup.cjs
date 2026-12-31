@@ -8,7 +8,6 @@ const path = require('path');
 const os = require('os');
 
 const FN = 'https://oehpxwvwqahdyejztkna.supabase.co/functions/v1/backup';
-const STORAGE = 'https://oehpxwvwqahdyejztkna.supabase.co/storage/v1/object/public';
 const ROOT = path.resolve(__dirname, '../../RT-data-backups');
 const KEEP = 12;
 
@@ -50,8 +49,8 @@ async function get(q) {
     summary.files.total++;
     summary.files.bytes += f.size || 0;
     if (fs.existsSync(out) && (!f.size || fs.statSync(out).size === f.size)) continue;
-    const url = `${STORAGE}/${f.bucket}/${f.name.split('/').map(encodeURIComponent).join('/')}`;
-    const r = await fetch(url);
+    const link = await get(`?table=_link&bucket=${f.bucket}&name=${encodeURIComponent(f.name)}`).catch(() => null);
+    const r = link ? await fetch(link.url) : { ok: false };
     if (!r.ok) { summary.files.failed = (summary.files.failed || 0) + 1; continue; }
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, Buffer.from(await r.arrayBuffer()));
