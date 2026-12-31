@@ -30,6 +30,8 @@ alter table public.payouts add column if not exists proof text[] not null defaul
 -- Without a supplier: the owner asks to give money to somebody, to take money from somebody ('in'), or gives the money to the bookkeeper himself ('own').
 alter table public.payouts alter column proforma_id drop not null, alter column supplier drop not null;
 alter table public.payouts add column if not exists kind text not null default 'out', add column if not exists name text not null default '' check (length(name) <= 200), add column if not exists note text not null default '' check (length(note) <= 1000);
+-- 'new': cancelled by the owner, the bookkeeper is told about it for 3 days, or until the owner deletes it. Empty: replaced by another sum for the same order, nothing to tell.
+alter table public.payouts add column if not exists off_state text not null default '' check (off_state in ('', 'new'));
 -- The goods this money pays for, as they were when it was sent: when it is given out they are marked as paid. Empty: only a part of the debt was sent, the order is not marked.
 alter table public.payouts add column if not exists items uuid[] not null default '{}', add column if not exists names text[] not null default '{}', add column if not exists settled jsonb;
 alter table public.payouts drop constraint if exists payouts_kind_check;
@@ -59,6 +61,14 @@ language sql stable security definer set search_path = '' as $$
    where public.app_role() = 'payer' and p.off_at is null and (p.done_at is null or p.done_at > now() - interval '90 days')
    order by p.sent_at;
 $$;
+create or replace function public.payer_cancelled()
+returns table (id uuid, sum numeric, kind text, name text, phone text, off_at timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.sum, p.kind, p.name, p.phone, p.off_at from public.payouts p
+   where public.app_role() = 'payer' and p.off_state = 'new' and p.done_at is null and p.off_at > now() - interval '3 days' order by p.off_at desc;
+$$;
+revoke all on function public.payer_cancelled() from public, anon;
+grant execute on function public.payer_cancelled() to authenticated;
 create or replace function public.payer_ready(ids uuid[], place text) returns int
 language plpgsql security definer set search_path = '' as $$
 declare n int;
@@ -148,13 +158,14 @@ $$;
 revoke all on function public.payer_list(), public.payer_ready(uuid[], text), public.payer_done(uuid[], boolean, text[]), public.payer_may_see(text) from public, anon;
 grant execute on function public.payer_list(), public.payer_ready(uuid[], text), public.payer_done(uuid[], boolean, text[]), public.payer_may_see(text) to authenticated;
 
--- 90 days after the money was given (or the payout taken back) the ID, the number and the photo go away; the sum and the day stay for the owner.
+-- A cancelled payout is deleted after 3 days. 90 days after the money was given the ID, the number and the photo go away; the sum and the day stay for the owner.
 -- An ID kept at a supplier goes when nobody was paid by it for 90 days. Returns the files nobody needs any more: the «push» function deletes them.
 create or replace function public.payout_cleanup() returns setof text
 language plpgsql security definer set search_path = '' as $$
 declare old timestamptz := now() - interval '90 days';
 begin
-  update public.payouts p set photos = '{}', proof = '{}', phone = '' where coalesce(p.done_at, p.off_at) < old and (p.photos <> '{}' or p.proof <> '{}' or p.phone <> '');
+  delete from public.payouts p where p.off_at < now() - interval '3 days' and p.done_at is null;
+  update public.payouts p set photos = '{}', proof = '{}', phone = '' where p.done_at < old and (p.photos <> '{}' or p.proof <> '{}' or p.phone <> '');
   delete from public.supplier_receivers r where r.updated_at < old and not exists (select 1 from public.payouts p where p.photos && r.photos);
   return query select o.name from storage.objects o where o.bucket_id = 'payout-ids' and greatest(o.created_at, o.updated_at) < old
     and not exists (select 1 from public.payouts p where o.name = any(p.photos) or o.name = any(p.proof))

@@ -75,11 +75,11 @@ const aed = (n: number) => `${n.toLocaleString('en-US', { minimumFractionDigits:
 
 /** To the bookkeeper: only the sum. To the owner: the supplier and the order too. Everything is read from the base, nothing is taken from the request. */
 async function payout(role: string, event: string, ids: string[]) {
-  const { data } = await db.from('payouts').select('id, supplier, sum, kind, name, place, ready_at, done_at, proformas (client_code, number)').in('id', ids).is('off_at', null);
-  const rows = (data ?? []).filter(p => (event === 'new' ? !p.done_at : event === 'ready' ? p.ready_at && !p.done_at : p.done_at));
+  const { data } = await db.from('payouts').select('id, supplier, sum, kind, name, place, ready_at, done_at, off_at, proformas (client_code, number)').in('id', ids);
+  const rows = (data ?? []).filter(p => (p.off_at ? event === 'off' : event === 'off' ? false : event === 'new' ? !p.done_at : event === 'ready' ? p.ready_at && !p.done_at : p.done_at));
   if (!rows.length) return 0;
   const sum = aed(rows.reduce((n, p) => n + Number(p.sum), 0)), by = await subsByOwner();
-  if (role === 'admin') return send(by.get('payer') ?? [], { title: rows[0].kind === 'own' ? '💰 Деньги лично вам · Money for you' : rows[0].kind === 'in' ? '📥 Получить деньги · Collect money' : '💵 Новая выплата · New payment', body: sum, tag: `payout-${rows[0].id}`, url: './' });
+  if (role === 'admin') return send(by.get('payer') ?? [], { title: event === 'off' ? '❌ Запрос отменён · Request cancelled' : rows[0].kind === 'own' ? '💰 Деньги лично вам · Money for you' : rows[0].kind === 'in' ? '📥 Получить деньги · Collect money' : '💵 Новая выплата · New payment', body: sum, tag: `payout-${rows[0].id}`, url: './' });
   const saved = rows.map(p => String(p.supplier ?? '')).filter(x => UUID.test(x));
   const { data: names } = saved.length ? await db.from('suppliers').select('id, company, nick').in('id', saved) : { data: [] };
   const nameOf = (x: string) => { const s = (names ?? []).find(n => n.id === x); return s ? s.nick?.trim() || s.company : UUID.test(x) ? 'Поставщик' : x; };
@@ -110,7 +110,7 @@ Deno.serve(async req => {
 
     if (body.action === 'payout') {
       const me = await caller(req), event = String(body.event ?? ''), ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x: string) => UUID.test(x)).slice(0, 50);
-      if (!me || !(me.role === 'admin' ? event === 'new' : me.role === 'payer' && (event === 'ready' || event === 'done'))) return json({ error: 'not allowed' }, 403);
+      if (!me || !(me.role === 'admin' ? event === 'new' || event === 'off' : me.role === 'payer' && (event === 'ready' || event === 'done'))) return json({ error: 'not allowed' }, 403);
       return json({ sent: ids.length ? await payout(me.role, event, ids) : 0 });
     }
 

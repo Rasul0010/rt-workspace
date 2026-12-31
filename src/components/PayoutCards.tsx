@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Camera, Check, FileText, MessageCircle, Phone, Plus, X } from 'lucide-react';
-import { payerDone, payerUndo, payoutBalance, photoLinks, usePayouts, type PayerRow, type PayoutKind } from '../lib/payouts';
+import { eraseCancelled, ownCancelled, payerDone, payerUndo, payoutBalance, photoLinks, usePayouts, type Cancelled, type PayerRow, type PayoutKind } from '../lib/payouts';
 import { askedHere, askedKey, pullAsked, setAsked } from '../lib/paymentRequests';
 import { isCalled, type Supplier } from '../lib/suppliers';
 import { waNumbers, waWeb } from '../lib/whatsapp';
@@ -46,7 +46,7 @@ function Card({ p, links, act, onOff }: { p: Person; links: Record<string, strin
         {(took || p.name) && <p className="break-words text-[16px] font-semibold tracking-tight text-zinc-900">{own ? act ? 'Лично вам' : 'Бухгалтеру лично' : <><span className="font-normal text-zinc-500">{took ? 'Получить от' : 'Выдать'}</span> {p.name}</>}</p>}
         <p className="break-words text-[34px] font-bold leading-tight tabular-nums tracking-tight text-zinc-900">{money(p.sum)} <span className="text-[17px] font-semibold text-zinc-400">AED</span></p>
         {p.lines.length > 0 ? <div className="mb-1 mt-1.5 divide-y divide-black/[0.06] border-y border-black/[0.06]">{p.lines.map((o, i) => <div key={p.ids[i]} className="flex items-center gap-1"><button type="button" disabled={!o.onOpen} onClick={o.onOpen} className="flex min-w-0 flex-1 items-baseline justify-between gap-3 py-2 text-left"><span className="min-w-0"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{o.name}</span><span className="block text-[14px] text-zinc-500">{o.order}</span></span><span className="shrink-0 text-[15px] tabular-nums text-zinc-900">{money(p.sums[i])}</span></button>{onOff && !p.done && p.ids.length > 1 && (one === p.ids[i] ? <button type="button" disabled={busy} onClick={() => drop([p.ids[i]])} className="shrink-0 pl-2 text-[14px] font-medium text-red-600">Точно отменить?</button> : <button type="button" onClick={() => setOne(p.ids[i])} aria-label={`Отменить запрос: ${o.name}`} title="Отменить запрос" className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-black/[0.05] hover:text-zinc-700"><X size={17} /></button>)}</div>)}</div> : p.sums.length > 1 && <p className="text-[14px] tabular-nums text-zinc-500">{`${plural(p.sums.length, 'запрос', 'запроса', 'запросов')}: ${p.sums.map(money).join(' + ')}`}</p>}
-        <p className="mt-0.5 text-[15px] text-zinc-500">{p.phones.some(Boolean) && <><span className="tabular-nums text-zinc-900">{p.phones.filter(Boolean).join(', ')}</span> · </>}{p.done ? took ? `Получено ${dayOf(p.done)}` : `Выдано ${dayOf(p.done)}` : dayOf(p.at)}</p>
+        <p className="mt-0.5 text-[15px] text-zinc-500">{p.phones.some(Boolean) && <><span className="tabular-nums text-zinc-900">{p.phones.filter(Boolean).join(', ')}</span> · </>}{p.done ? took ? `Получено ${dayOf(p.done)}` : `Выдано ${dayOf(p.done)}` : `${dayOf(p.at)}, ${timeOf(p.at)}`}</p>
         {p.note && <p className="mt-2 whitespace-pre-line break-words rounded-[14px] bg-black/[0.03] px-3.5 py-2.5 text-[15px] leading-snug text-zinc-900">{p.note}</p>}
         {!p.done && <>
           {numbers.map(n => <div key={n} className="mt-3">{numbers.length > 1 && <p className="mb-1 text-[13px] tabular-nums text-zinc-500">{`+${n}`}</p>}<div className="flex gap-2"><a href={waWeb(n, '')} target="_blank" rel="noopener noreferrer" className={round}><MessageCircle size={17} />WhatsApp</a><a href={`tel:+${n}`} className={round}><Phone size={17} />Позвонить</a></div></div>)}
@@ -63,17 +63,31 @@ function Card({ p, links, act, onOff }: { p: Person; links: Record<string, strin
   );
 }
 
+const timeOf = (at: string) => new Date(Date.parse(at) + 4 * 36e5).toISOString().slice(11, 16);
+/** On top of the page of the bookkeeper: do not pay these. The owner sees the same and may delete it. */
+export function CancelledList({ list, onErase }: { list: (Cancelled & { who?: string })[]; onErase?: (id: string) => void }) {
+  if (!list.length) return null;
+  return (
+    <section role="alert" aria-label="Отменённые запросы" className="mt-4 rounded-[24px] bg-red-600 p-5 text-white">
+      <h2 className="text-[17px] font-semibold tracking-tight">{list.length > 1 ? 'Запросы отменены' : 'Запрос отменён'}</h2>
+      <div className="mt-1 divide-y divide-white/20">{list.map(p => <div key={p.id} className="flex items-center justify-between gap-3 py-2"><p className="min-w-0 flex-1 break-words text-[15px] leading-snug">{[p.kind === 'own' ? onErase ? 'Бухгалтеру лично' : 'Лично вам' : p.kind === 'in' ? 'Получить' : 'Выдать', p.who || p.name, p.phone].filter(Boolean).join(' · ')}<span className="block text-[13px] text-white/75">{`${dayOf(p.off_at)}, ${timeOf(p.off_at)}`}</span></p><span className="shrink-0 text-[17px] font-semibold tabular-nums">{money(p.sum)}</span>{onErase && <button type="button" onClick={() => onErase(p.id)} aria-label={`Удалить отменённый запрос ${money(p.sum)}`} title="Удалить" className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/80 transition hover:bg-white/15 hover:text-white"><X size={18} /></button>}</div>)}</div>
+      {onErase && <p className="mt-1 text-[13px] text-white/75">Бухгалтер видит это наверху. Само удалится через 3 дня</p>}
+    </section>
+  );
+}
+
 /** The sum to give out, then the cards. Without `act` it is only to look at. */
 export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutCard[] | null; act?: Act; onOff?: (ids: string[]) => Promise<void>; notes?: ReactNode }) {
   const [tab, setTab] = useState<'todo' | 'take' | 'done'>('todo'), [links, setLinks] = useState<Record<string, string>>({});
   useEffect(() => { let on = true; if (list) void photoLinks(list.flatMap(p => [...p.photos, ...p.proof])).then(l => { if (on) setLinks(l); }, () => undefined); return () => { on = false; }; }, [list]);
+  const fresh = useMemo(() => [...(list ?? [])].sort((a, b) => b.sent_at.localeCompare(a.sent_at)), [list]); // the newest on top
   const [has, setHas] = useState<number | null>(null);
   useEffect(() => { let on = true; if (list) void payoutBalance().then(n => { if (on) setHas(n); }, () => undefined); return () => { on = false; }; }, [list]);
-  const [todo, take] = useMemo(() => [false, true].map(k => people((list ?? []).filter(p => !p.done_at && (p.kind !== 'out') === k))), [list]), done = useMemo(() => people((list ?? []).filter(p => p.done_at)).sort((a, b) => b.done!.localeCompare(a.done!)), [list]), shown = { todo, take, done }[tab], all = (l: Person[]) => l.reduce((n, p) => n + p.sum, 0), sum = all(todo);
+  const [todo, take] = useMemo(() => [false, true].map(k => people(fresh.filter(p => !p.done_at && (p.kind !== 'out') === k))), [fresh]), done = useMemo(() => people(fresh.filter(p => p.done_at)).sort((a, b) => b.done!.localeCompare(a.done!)), [fresh]), shown = { todo, take, done }[tab], all = (l: Person[]) => l.reduce((n, p) => n + p.sum, 0), sum = all(todo);
   const count = (n: number) => n > 0 && <span data-count className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 align-middle text-[12px] font-semibold leading-none tabular-nums text-white">{n}</span>;
   return <>
     <div className="mt-4 rounded-[24px] bg-accent-600 p-5 text-white"><div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div className="min-w-0"><p className="text-[15px] text-white/75">Нужно выдать</p><p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight">{list ? money(sum) : '…'} <span className="text-[18px] font-semibold text-white/60">AED</span></p></div>
+      <div className="min-w-0"><p className="text-[15px] text-white/75">Нужно выдать</p><p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight">{list ? money(sum) : '…'} <span className="text-[18px] font-semibold text-white/60">AED</span></p>{todo.length > 0 && <p data-people className="mt-0.5 text-[15px] tabular-nums text-white/75">{plural(new Set(todo.map(p => p.phones[0]?.replace(/\D/g, '') || p.key)).size, 'человек', 'человека', 'человек')}</p>}</div>
       {has !== null && <div className="min-w-0 sm:text-right"><p className="text-[15px] text-white/75">{act ? 'У вас осталось' : 'Осталось у бухгалтера'}</p><p data-balance className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight">{money(has)} <span className="text-[18px] font-semibold text-white/60">AED</span></p></div>}
     </div>{take.some(p => p.kind === 'in') && <p className="mt-1 text-[15px] tabular-nums text-white/75">{`Нужно получить: ${money(all(take.filter(p => p.kind === 'in')))}`}</p>}{take.some(p => p.kind === 'own') && <p className="mt-1 text-[15px] tabular-nums text-white/75">{act ? `Лично вам: ${money(all(take.filter(p => p.kind === 'own')))}` : `Бухгалтеру лично: ${money(all(take.filter(p => p.kind === 'own')))}`}</p>}</div>
     {notes}
@@ -109,12 +123,16 @@ function NewPayout({ onAsk, onClose }: { onAsk: (v: { kind: PayoutKind; sum: num
 /** For the owner: the page of the bookkeeper, with the supplier and the order. */
 export function PayoutsView({ owner, suppliers, onOpenOrder }: { owner: string; suppliers: Supplier[] | null; onOpenOrder?: OpenOrder }) {
   const { ready, list, ask, takeBack } = usePayouts(owner, true), [adding, setAdding] = useState(false), [error, setError] = useState('');
-  const cards = useMemo(() => [...list].reverse().map((p): PayoutCard => {
+  const cards = useMemo(() => list.map((p): PayoutCard => {
     const { supplier, proforma_id: id } = p;
     if (!supplier || !id) return p;
     const s = suppliers?.find(x => x.id === supplier || isCalled(x, supplier)), client = p.proformas?.client_code?.trim() ?? '', number = p.proformas?.number ?? '';
     return { ...p, line: { name: s ? s.nick.trim() || s.company : supplier.toUpperCase(), order: [client, `Заказ ${number || 'без номера'}`, p.settled && 'оплачено'].filter(Boolean).join(' · '), onOpen: onOpenOrder && (() => onOpenOrder({ id, confirmed: true })) } };
   }), [list, suppliers, onOpenOrder]);
+  const [off, setOff] = useState<Cancelled[]>([]);
+  useEffect(() => { let on = true; void ownCancelled(owner).then(l => { if (on) setOff(l); }, () => undefined); return () => { on = false; }; }, [owner, list]);
+  const erase = (id: string) => void eraseCancelled(owner, id).then(() => { setError(''); setOff(l => l.filter(p => p.id !== id)); }, e => setError((e as Error).message));
+  const nameOf = (x?: string | null) => { if (!x) return ''; const s = suppliers?.find(s => s.id === x || isCalled(s, x)); return s ? s.nick.trim() || s.company : x.toUpperCase(); };
   /** Taken from the bookkeeper, and the order is no longer «Запрошено». */
   const cancel = async (ids: string[]) => {
     try {
@@ -126,6 +144,7 @@ export function PayoutsView({ owner, suppliers, onOpenOrder }: { owner: string; 
   if (ready === 'wait') return <div className="mt-5"><Bones hero /></div>;
   if (ready !== 'ok') return <p role="alert" className="mt-6 text-center text-[15px] text-zinc-500">Не удалось загрузить выплаты. Проверьте интернет</p>;
   return <>
+    <CancelledList list={off.map(p => ({ ...p, who: nameOf(p.supplier) }))} onErase={erase} />
     <PayoutCards list={cards} onOff={cancel} notes={<>
       <button type="button" aria-haspopup="dialog" onClick={() => setAdding(true)} className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[16px] font-medium text-accent-700 transition hover:bg-white/70 sm:w-auto sm:px-6"><Plus size={19} />Выдать, получить или дать лично</button>
       {error && <p role="alert" className="mt-3 text-[14px] text-red-600">{error}</p>}

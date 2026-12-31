@@ -10,8 +10,8 @@ const BUCKET = 'payout-ids', FAILED = 'Не сохранилось. Провер
 export const ID_TYPES = 'image/*,application/pdf', MOST_PHOTOS = 4;
 export interface Receiver { phone: string; photos: string[] }
 export type PayoutKind = 'out' | 'in' | 'own';
-export interface Payout { id: string; /** none: asked without a supplier */ proforma_id: string | null; supplier: string | null; /** 'in': the bookkeeper takes the money from somebody; 'own': it is for himself */ kind: PayoutKind; name: string; note: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null; /** the order was marked as paid by itself */ settled?: unknown; proformas?: { number: string | null; client_code: string | null } | null }
-export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at' | 'settled' | 'proformas'>;
+export interface Payout { id: string; /** none: asked without a supplier */ proforma_id: string | null; supplier: string | null; off_state?: string; /** 'in': the bookkeeper takes the money from somebody; 'own': it is for himself */ kind: PayoutKind; name: string; note: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null; /** the order was marked as paid by itself */ settled?: unknown; proformas?: { number: string | null; client_code: string | null } | null }
+export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at' | 'off_state' | 'settled' | 'proformas'>;
 const off = (e: { code?: string } | null) => e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202';
 const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, done_at, proof, kind, name, note, off_at, settled, proformas (number, client_code)';
 
@@ -70,7 +70,7 @@ export function useReceivers(owner: string, on = true) {
   return { ready, of, known, save };
 }
 
-const tell = (event: 'new' | 'done', ids: string[]) => { void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).catch(() => undefined); }; // the list shows it anyway
+const tell = (event: 'new' | 'done' | 'off', ids: string[]) => { void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).catch(() => undefined); }; // the list shows it anyway
 
 /** What was sent to the bookkeeper. */
 export function usePayouts(owner: string, on: boolean) {
@@ -106,12 +106,13 @@ export function usePayouts(owner: string, on: boolean) {
   /** Cancelled by the owner. If the bookkeeper has paid it meanwhile, it stays. */
   const takeBack = async (ids: string[]) => {
     if (!ids.length) return;
-    const { data, error } = await supabase.from('payouts').update({ off_at: new Date().toISOString() }).in('id', ids).eq('owner', owner).is('done_at', null).select('id');
+    const { data, error } = await supabase.from('payouts').update({ off_at: new Date().toISOString(), off_state: 'new' }).in('id', ids).eq('owner', owner).is('done_at', null).select('id');
     if (error) throw new Error(FAILED);
+    if (data?.length) tell('off', data.map(x => x.id as string));
     await load();
     if ((data?.length ?? 0) < ids.length) throw new Error('Бухгалтер уже закрыл этот запрос');
   };
-  return { ready, list, of, send, ask, load, takeBack, giveBack: (ids: string[]) => put(ids, { off_at: null, done_at: null }, false), close: (ids: string[]) => put(ids, { done_at: new Date().toISOString() }) };
+  return { ready, list, of, send, ask, load, takeBack, giveBack: (ids: string[]) => put(ids, { off_at: null, off_state: '', done_at: null }, false), close: (ids: string[]) => put(ids, { done_at: new Date().toISOString() }) };
 }
 
 /** The cash he has now; null = not known. */
@@ -122,6 +123,17 @@ export async function payerList(): Promise<PayerRow[]> {
   const { data, error } = await supabase.rpc('payer_list');
   if (error) throw new Error('Не удалось загрузить выплаты. Проверьте интернет');
   return ((data ?? []) as PayerRow[]).map(p => ({ ...p, sum: Number(p.sum) }));
+}
+/** What the owner has cancelled in the last 3 days. The bookkeeper sees it on top; the owner may delete it earlier. */
+export interface Cancelled { id: string; sum: number; kind: PayoutKind; name: string; phone: string; off_at: string; /** only for the owner */ supplier?: string | null }
+export async function payerCancelled(): Promise<Cancelled[]> { const { data } = await supabase.rpc('payer_cancelled'); return ((data ?? []) as Cancelled[]).map(p => ({ ...p, sum: Number(p.sum) })); }
+export async function ownCancelled(owner: string): Promise<Cancelled[]> {
+  const { data } = await supabase.from('payouts').select('id, sum, kind, name, phone, off_at, supplier').eq('owner', owner).eq('off_state', 'new').is('done_at', null).gt('off_at', new Date(Date.now() - 3 * 864e5).toISOString()).order('off_at', { ascending: false }).limit(100);
+  return (data ?? []).map(p => ({ ...p, sum: Number(p.sum) })) as Cancelled[];
+}
+export async function eraseCancelled(owner: string, id: string) {
+  const { error } = await supabase.from('payouts').delete().eq('id', id).eq('owner', owner).not('off_at', 'is', null).is('done_at', null);
+  if (error) throw new Error('Не удалилось. Проверьте интернет и попробуйте ещё раз');
 }
 async function act(name: string, args: Record<string, unknown>) { const { data, error } = await supabase.rpc(name, args); if (error) throw new Error(FAILED); if (!data) throw new Error('Эту выплату уже изменили. Обновите страницу'); }
 export async function payerDone(ids: string[], photo: File | null) { await act('payer_done', { ids, done: true, photos: photo ? [await addProof(photo)] : [] }); tell('done', ids); }
