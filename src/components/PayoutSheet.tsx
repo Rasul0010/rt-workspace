@@ -39,7 +39,7 @@ function ReceiverFields({ value, known, onChange, onError, onBusy }: { value: Re
 const goodPhone = (p: string) => p.replace(/\D/g, '').length >= 7;
 
 /** First the bookkeeper gets the ID, the number and the sum, then the supplier is told how to receive the money. */
-export default function PayoutSheet({ supplier, name, order, sum, now, known, sent, onSaveReceiver, onSend, onAsked, onClose }: { supplier?: Supplier; name: string; order: string; sum: number; now: Receiver; known: (phone: string) => string[]; /** he has it already */ sent: boolean; onSaveReceiver: (r: Receiver) => Promise<void>; onSend: (sum: number, r: Receiver) => Promise<void>; onAsked: (sum: number) => void; onClose: () => void }) {
+export default function PayoutSheet({ supplier, name, order, sum, now, known, sent, owed, onSaveReceiver, onSend, onAsked, onClose }: { supplier?: Supplier; name: string; order: string; sum: number; now: Receiver; known: (phone: string) => string[]; /** he has it already */ sent: boolean; /** the whole debt; 0 = some prices are not known */ owed: number; onSaveReceiver: (r: Receiver) => Promise<void>; onSend: (sum: number, r: Receiver) => Promise<void>; onAsked: (sum: number) => void; onClose: () => void }) {
   const [typed, setTyped] = useState(amount(sum)), [r, setR] = useState(now), [busy, setBusy] = useState(false), [error, setError] = useState(''), [step, setStep] = useState<'send' | 'tell'>('send');
   const asking = readSum(typed), can = asking > 0 && r.photos.length > 0 && goodPhone(r.phone), dirty = r.phone !== now.phone || r.photos.join() !== now.photos.join();
   const go = async () => { setBusy(true); setError(''); try { if (dirty) await onSaveReceiver(r); await onSend(asking, r); onAsked(asking); setStep('tell'); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
@@ -66,6 +66,7 @@ export default function PayoutSheet({ supplier, name, order, sum, now, known, se
       <p className="mb-2 mt-4 px-1 text-[14px] font-medium text-zinc-900">Кто получит деньги</p>
       <ReceiverFields value={r} known={known} onChange={setR} onError={setError} onBusy={setBusy} />
       <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">Бухгалтер увидит только ID, номер и сумму</p>
+      {can && (asking < owed - 0.004 || !owed) && <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">{owed ? 'Это часть долга. После выдачи заказ сам не отметится оплаченным' : 'Не все цены указаны. После выдачи заказ сам не отметится оплаченным'}</p>}
       {error && <p role="alert" className="mt-2 px-1 text-[14px] text-red-600">{error}</p>}
       <button type="button" disabled={!can || busy} onClick={() => void go()} className={`${MAIN} mt-4`}>{busy ? 'Подождите…' : sent ? 'Отправить заново' : 'Отправить бухгалтеру'}</button>
       <details className="mt-2"><summary className="flex h-10 cursor-pointer list-none items-center justify-center text-[15px] text-accent-600 [&::-webkit-details-marker]:hidden">Только написать поставщику</summary><div className="space-y-2 pt-1"><AskWhatsapp supplier={supplier} asking={asking} order={order} onAsked={onAsked} onDone={close} /></div></details>

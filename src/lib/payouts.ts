@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
+import type { Cover } from './paySupplier';
 import type { Ready } from './supplierDelivery';
 
 // The cash for a supplier is given out by the bookkeeper. He gets the ID of the receiver, his number and the sum,
@@ -8,10 +9,11 @@ import type { Ready } from './supplierDelivery';
 const BUCKET = 'payout-ids', FAILED = 'Не сохранилось. Проверьте интернет и попробуйте ещё раз';
 export const ID_TYPES = 'image/*,application/pdf', MOST_PHOTOS = 4;
 export interface Receiver { phone: string; photos: string[] }
-export interface Payout { id: string; /** none: asked without a supplier */ proforma_id: string | null; supplier: string | null; /** 'in': the bookkeeper takes the money from somebody */ kind: 'out' | 'in'; name: string; note: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null; proformas?: { number: string | null; client_code: string | null } | null }
-export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at' | 'proformas'>;
+export type PayoutKind = 'out' | 'in' | 'own';
+export interface Payout { id: string; /** none: asked without a supplier */ proforma_id: string | null; supplier: string | null; /** 'in': the bookkeeper takes the money from somebody; 'own': it is for himself */ kind: PayoutKind; name: string; note: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null; /** the order was marked as paid by itself */ settled?: unknown; proformas?: { number: string | null; client_code: string | null } | null }
+export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at' | 'settled' | 'proformas'>;
 const off = (e: { code?: string } | null) => e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202';
-const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, done_at, proof, kind, name, note, off_at, proformas (number, client_code)';
+const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, done_at, proof, kind, name, note, off_at, settled, proformas (number, client_code)';
 
 /** A photo of the phone is made smaller, and what is written inside it (the place, the camera) goes away. The name of the file is not kept: it may tell the supplier. */
 async function asSent(f: File): Promise<{ body: Blob; ext: string }> {
@@ -88,15 +90,15 @@ export function usePayouts(owner: string, on: boolean) {
   const of = useCallback((order: string, refs: string[]) => list.find(p => p.proforma_id === order && !!p.supplier && refs.includes(p.supplier)) ?? null, [list]);
   const put = async (ids: string[], v: Partial<Payout>, open = true) => { if (!ids.length) return; const q = supabase.from('payouts').update(v).in('id', ids).eq('owner', owner), { error } = await (open ? q.is('done_at', null) : q); if (error) throw new Error(FAILED); await load(); };
   /** The one sent before for the same order is taken back: the bookkeeper must not pay twice. */
-  const send = async (order: string, refs: string[], sum: number, r: Receiver) => {
+  const send = async (order: string, refs: string[], sum: number, r: Receiver, cover: Cover) => {
     const before = list.find(p => p.proforma_id === order && !!p.supplier && refs.includes(p.supplier) && !p.done_at);
     if (before) { const { data, error } = await supabase.from('payouts').update({ off_at: new Date().toISOString() }).eq('id', before.id).is('done_at', null).select('id'); if (error) throw new Error(FAILED); if (!data?.length) { await load(); throw new Error('Бухгалтер уже выдал эти деньги'); } }
-    const { data, error } = await supabase.from('payouts').insert([{ owner, proforma_id: order, supplier: refs[0], sum, phone: r.phone.trim(), photos: r.photos }]).select('id').single();
+    const { data, error } = await supabase.from('payouts').insert([{ owner, proforma_id: order, supplier: refs[0], sum, phone: r.phone.trim(), photos: r.photos, ...cover }]).select('id').single();
     if (error || !data) { await load(); throw new Error('Бухгалтеру не отправлено. Проверьте интернет и попробуйте ещё раз'); }
     tell('new', [data.id as string]); await load();
   };
   /** Without a supplier and an order: give to somebody, or take from somebody. */
-  const ask = async (v: { kind: 'out' | 'in'; sum: number; name: string; phone: string; note: string }) => {
+  const ask = async (v: { kind: PayoutKind; sum: number; name: string; phone: string; note: string }) => {
     const { data, error } = await supabase.from('payouts').insert([{ owner, ...v, name: v.name.trim(), phone: v.phone.trim(), note: v.note.trim(), photos: [] }]).select('id').single();
     if (error || !data) throw new Error('Бухгалтеру не отправлено. Проверьте интернет и попробуйте ещё раз');
     tell('new', [data.id as string]); await load();
@@ -111,6 +113,9 @@ export function usePayouts(owner: string, on: boolean) {
   };
   return { ready, list, of, send, ask, load, takeBack, giveBack: (ids: string[]) => put(ids, { off_at: null, done_at: null }, false), close: (ids: string[]) => put(ids, { done_at: new Date().toISOString() }) };
 }
+
+/** The cash he has now; null = not known. */
+export async function payoutBalance(): Promise<number | null> { const { data, error } = await supabase.rpc('payout_balance'); return error || data === null ? null : Number(data); }
 
 /** The bookkeeper's side. */
 export async function payerList(): Promise<PayerRow[]> {

@@ -44,6 +44,12 @@ export async function paySupplier(owner: string, order: string, key: string, sav
   if (everyPaid(lines.map(i => (ids.includes(i.id) ? { ...i, supplier_paid: true } : i)))) { undo.request = true; await sync(owner, order, true); }
   return undo;
 }
+/** The goods of one supplier in the order that are not paid yet: they are marked when the bookkeeper gives the money. */
+export interface Cover { items: string[]; names: string[] }
+export async function coverOf(owner: string, order: string, key: string, saved: Saved): Promise<Cover> {
+  const mine = (await readOrder(owner, order)).lines.filter(i => (i.supplier ?? '').trim() && !i.supplier_paid && supplierKey(i.supplier!, saved) === key);
+  return { items: mine.map(i => i.id), names: [...new Set(mine.map(i => i.supplier!.trim()))] };
+}
 export async function undoPaid(owner: string, u: PaidUndo): Promise<void> {
   const { labels } = await readOrder(owner, u.order), dates = { ...labels.supPaid }, hows = { ...labels.supHow };
   for (const n of u.names) { delete dates[n]; delete hows[n]; }

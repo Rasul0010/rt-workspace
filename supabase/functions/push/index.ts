@@ -79,12 +79,12 @@ async function payout(role: string, event: string, ids: string[]) {
   const rows = (data ?? []).filter(p => (event === 'new' ? !p.done_at : event === 'ready' ? p.ready_at && !p.done_at : p.done_at));
   if (!rows.length) return 0;
   const sum = aed(rows.reduce((n, p) => n + Number(p.sum), 0)), by = await subsByOwner();
-  if (role === 'admin') return send(by.get('payer') ?? [], { title: rows[0].kind === 'in' ? '📥 Получить деньги · Collect money' : '💵 Новая выплата · New payment', body: sum, tag: `payout-${rows[0].id}`, url: './' });
+  if (role === 'admin') return send(by.get('payer') ?? [], { title: rows[0].kind === 'own' ? '💰 Деньги лично вам · Money for you' : rows[0].kind === 'in' ? '📥 Получить деньги · Collect money' : '💵 Новая выплата · New payment', body: sum, tag: `payout-${rows[0].id}`, url: './' });
   const saved = rows.map(p => String(p.supplier ?? '')).filter(x => UUID.test(x));
   const { data: names } = saved.length ? await db.from('suppliers').select('id, company, nick').in('id', saved) : { data: [] };
   const nameOf = (x: string) => { const s = (names ?? []).find(n => n.id === x); return s ? s.nick?.trim() || s.company : UUID.test(x) ? 'Поставщик' : x; };
   const codes = rows.map(p => { const o = p.proformas as unknown as { client_code?: string; number?: string } | null; return o?.client_code?.trim() || o?.number || ''; }).filter(Boolean).join(', ');
-  const msg = { title: `${event === 'done' ? '✅' : '📍'} ${[...new Set(rows.map(p => (p.supplier ? nameOf(p.supplier as string) : p.name || 'Выплата')))].join(', ')}: ${event === 'done' ? (rows[0].kind === 'in' ? 'деньги получены' : 'деньги выданы') : 'можно забрать деньги'}`, body: [codes, sum, event === 'ready' ? rows[0].place : ''].filter(Boolean).join(' · ') };
+  const msg = { title: `${event === 'done' ? '✅' : '📍'} ${[...new Set(rows.map(p => (p.supplier ? nameOf(p.supplier as string) : p.kind === 'own' ? 'Бухгалтер, лично' : p.name || 'Выплата')))].join(', ')}: ${event === 'done' ? (rows[0].kind !== 'out' ? 'деньги получены' : 'деньги выданы') : 'можно забрать деньги'}`, body: [codes, sum, event === 'ready' ? rows[0].place : ''].filter(Boolean).join(' · ') };
   const sent = await send(by.get('admin') ?? [], { ...msg, tag: `payout-${rows[0].id}`, url: openUrl('pay', 'list') });
   await db.from('push_log').insert({ k: `payout-${event}|${rows[0].id}`, kind: 'pay', target: 'list', owner: 'admin', ...msg, devices: sent });
   return sent;
