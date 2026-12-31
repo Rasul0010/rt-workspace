@@ -70,8 +70,8 @@ export function supplierStory(f: SupplierFacts, text = '', key = '', now = new D
     const came = f.brought, coming = mine.flatMap(a => a.orders.filter(o => !o.over).flatMap(o => {
       const b = refs(a).map(r => came[`${o.id}|${r}`]).find(Boolean), short = stillShort(b, o.lines);
       return b && !short.length ? [] : [{ a, o, short: short.reduce((n, s) => n + s.left, 0) }];
-    })).sort((x, y) => x.o.date.localeCompare(y.o.date));
-    if (coming.length) out.push(`## Ждём доставку · ${coming.length}`, row('Поставщик', 'Клиент', 'Дней', 'Не хватает'), ...coming.slice(0, SHOWN).map(c => row(nameOf(c.a), c.o.client || 'Без кода', String(days(c.o.date)), c.short ? `${c.short} шт.` : '—')), ...(coming.length > SHOWN ? [`И ещё ${coming.length - SHOWN}.`] : []));
+    })).sort((x, y) => x.o.date.localeCompare(y.o.date)), lacks = coming.some(c => c.short > 0);
+    if (coming.length) out.push(`## Ждём доставку · ${coming.length}`, row('Поставщик', 'Клиент', ...(lacks ? ['Не хватает'] : []), 'Дней'), ...coming.slice(0, SHOWN).map(c => row(nameOf(c.a), c.o.client || 'Без кода', ...(lacks ? [c.short ? `${c.short} шт.` : '—'] : []), String(days(c.o.date)))), ...(coming.length > SHOWN ? [`И ещё ${coming.length - SHOWN}.`] : []));
     else out.push('Все товары привезли.');
   }
   const p = periodOf(text, now), bought = pick((_, o) => o.date >= p.from && o.date <= p.to, (_, o) => o.total);
