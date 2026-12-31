@@ -28,14 +28,15 @@ export async function signIn(email: string, password: string): Promise<Account> 
   rememberSignIn();
   const account = await loadAccount();
   if (!account) {
-    await supabase.auth.signOut();
+    await signOut();
     throw new Error('Для этого аккаунта ещё не настроен доступ. Обратитесь к администратору.');
   }
   return account;
 }
 
+/** Only this device. Without the scope Supabase ends the account everywhere: a sign-out on a phone threw the owner out on the Mac too. */
 export async function signOut() {
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: 'local' });
 }
 
 export async function changePassword(newPassword: string) {
