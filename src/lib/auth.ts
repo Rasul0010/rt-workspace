@@ -1,4 +1,5 @@
-import { supabase } from './supabase';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { apartClient, supabase } from './supabase';
 import { rememberSignIn } from './morning';
 
 // Accounts live in Supabase Auth; public.app_users says who is who
@@ -22,6 +23,7 @@ export async function loadAccount(): Promise<Account | null> {
   return { role: row.role as AppRole, supplierName: row.supplier_name ?? null, email: row.email ?? session.session.user.email ?? '' };
 }
 
+const NO_NET = 'Не получилось. Проверьте интернет и попробуйте ещё раз';
 /** Supabase knows only mails: a short login like «RT» becomes an address at a host where nobody can ever get mail. Same host in supabase/functions/push. */
 const mailOf = (login: string) => { const l = login.trim(); return l.includes('@') ? l : `${l.toLowerCase()}@rt-workspace.rasul0010.github.io`; };
 
@@ -42,20 +44,27 @@ export async function signOut() {
   await supabase.auth.signOut({ scope: 'local' });
 }
 
-/** The present password is checked on the server; with a login it is changed there too. */
-async function account(password: string, login?: string) {
-  const { data, error } = await supabase.functions.invoke('push', { body: { action: 'account', password, login } });
-  if (!error && data?.ok) return;
-  const why = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null) as { error?: string } | null | undefined;
-  throw new Error(why?.error === 'wrong' ? 'Неверный текущий пароль' : why?.error === 'exists' ? 'Такой логин уже есть. Возьмите другой'
-    : why?.error === 'bad input' ? 'Логин: латинские буквы и цифры, от 2 знаков' : why?.error ? 'Ошибка на сервере. Попробуйте позже' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
+/** The present password is checked by a sign-in of its own, apart from the session of the site; `use` gets that client. */
+async function withPassword(password: string, use: (own: SupabaseClient) => Promise<void>) {
+  const { data } = await supabase.auth.getUser();
+  if (!data.user?.email) throw new Error(NO_NET);
+  const own = apartClient();
+  const { error } = await own.auth.signInWithPassword({ email: data.user.email, password });
+  if (error) throw new Error(error.code === 'invalid_credentials' ? 'Неверный текущий пароль' : error.status === 429 ? 'Слишком много попыток. Подождите несколько минут' : NO_NET);
+  try { await use(own); } finally { await own.auth.signOut({ scope: 'local' }).catch(() => undefined); }
 }
 
-export const changeLogin = (password: string, login: string) => account(password, login.trim());
+export const changeLogin = (password: string, login: string) => withPassword(password, async own => {
+  const { data, error } = await own.functions.invoke('push', { body: { action: 'account', login: login.trim() } });
+  if (!error && data?.ok) return;
+  const why = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null) as { error?: string } | null | undefined;
+  throw new Error(why?.error === 'exists' ? 'Такой логин уже есть. Возьмите другой' : why?.error === 'bad input' ? 'Логин: латинские буквы и цифры, от 2 знаков'
+    : why?.error ? 'Ошибка на сервере. Попробуйте позже' : NO_NET);
+});
 
 /** The other devices are signed out by Supabase, this one stays. */
 export async function changePassword(password: string, newPassword: string) {
-  await account(password);
+  await withPassword(password, async () => undefined);
   const { error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) throw new Error(error.code === 'same_password' ? 'Новый пароль такой же, как старый' : error.code === 'weak_password' ? 'Слишком простой пароль. Возьмите другой' : 'Не получилось. Проверьте интернет и попробуйте ещё раз');
 }
