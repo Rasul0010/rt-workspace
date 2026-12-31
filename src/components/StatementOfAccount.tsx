@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, FileText, FileSpreadsheet, ScrollText } from 'lucide-react';
-import * as XLSX from 'xlsx-js-style';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import type * as XLSX from 'xlsx-js-style';
 import { supabase, type Client, type Proforma } from '../lib/supabase';
 import { downloadBlob } from '../lib/download';
 import { invoicePayment, partialPayments } from '../lib/expenseLabels';
@@ -127,6 +125,7 @@ export default function StatementOfAccount({ client, owner, onClose, year }: { c
   const fileBase = `Statement_${client.code}_${(to || today()).split('-').reverse().join('.')}`;
 
   async function exportPdf() {
+    const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
     if (exporting) return;
     setExporting(true);
     const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -270,7 +269,8 @@ export default function StatementOfAccount({ client, owner, onClose, year }: { c
     }
   }
 
-  function exportExcel() {
+  async function exportExcel() {
+    const XLSX = await import('xlsx-js-style');
     try {
       const thin = { style: 'thin', color: { rgb: 'E5E7EB' } };
       const border = { top: thin, bottom: thin, left: thin, right: thin };

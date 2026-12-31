@@ -9,9 +9,7 @@ import {
   Copy, ChevronUp, ChevronDown, Check, AlertTriangle, Package, Save, Play,
   Layers, ChevronLeft, MousePointerClick,
 } from 'lucide-react';
-import * as XLSX from 'xlsx-js-style';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import type * as XLSX from 'xlsx-js-style';
 import SupplierInput from './SupplierInput';
 import AskPayment, { AskNotes } from './AskPayment';
 import { useOrderDues } from '../lib/useOrderDues';
@@ -420,13 +418,16 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     setNotesVal(p.notes ?? '');
     setView('detail');
     setLoadingItems(true);
+    const media = Promise.all([
+      supabase.from('invoice_photos').select('*').eq('proforma_id', p.id).eq('owner', owner).order('created_at'),
+      supabase.from('invoice_videos').select('*').eq('proforma_id', p.id).eq('owner', owner).order('created_at'),
+    ]);
     const { data } = await supabase.from('proforma_items').select('*').eq('proforma_id', p.id).eq('owner', owner).order('sort_order');
     if (data) setItems(data as ProformaItem[]);
     setLoadingItems(false);
-    const { data: photoData } = await supabase.from('invoice_photos').select('*').eq('proforma_id', p.id).eq('owner', owner).order('created_at');
+    const [{ data: photoData }, { data: videoData }] = await media;
     if (photoData) setPhotos(photoData as InvoicePhoto[]);
     else setPhotos([]);
-    const { data: videoData } = await supabase.from('invoice_videos').select('*').eq('proforma_id', p.id).eq('owner', owner).order('created_at');
     if (videoData) setVideos(videoData as InvoiceVideo[]);
     else setVideos([]);
   }
@@ -1255,7 +1256,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     setSavingSettings(false);
   }
 
-  function exportExcel() {
+  async function exportExcel() {
+    const XLSX = await import('xlsx-js-style');
     if (!selected) return;
     try {
     const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -1438,6 +1440,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
   }
 
   async function exportPdf() {
+    const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
     if (!selected) return;
     const fmtD = (d: string | null | undefined) => {
       if (!d) return '';
@@ -1699,7 +1702,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     return [...by].map(([u, n]) => `${n} ${u}`).join(' + ') || '0';
   }
 
-  function exportPackingExcel() {
+  async function exportPackingExcel() {
+    const XLSX = await import('xlsx-js-style');
     if (!selected) return;
     try {
     const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -1883,6 +1887,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
   }
 
   async function exportPackingPdf() {
+    const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
     if (!selected) return;
     const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
     document.getElementById('pl-pdf-render')?.remove();
@@ -1985,7 +1990,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     finally { container.remove(); }
   }
 
-  function exportSupplierExcel(supplierName: string) {
+  async function exportSupplierExcel(supplierName: string) {
+    const XLSX = await import('xlsx-js-style');
     if (!selected) return;
     try {
     const supplierItems = items.filter(i => (i.supplier ?? '').trim() === supplierName);

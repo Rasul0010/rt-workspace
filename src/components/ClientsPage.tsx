@@ -1,3 +1,4 @@
+import { keeper, keptOf } from '../lib/keep';
 import Bones from './Bones';
 import { useState, useEffect, useMemo } from 'react';
 import { takeFocus } from '../lib/focus';
@@ -7,9 +8,7 @@ import {
   Phone, Hash, User, Receipt, CreditCard, Truck,
   ArrowLeft, ArrowDown, ArrowUp, Check, Search, Globe, FileSpreadsheet, FileText, Package, Eye,
 } from 'lucide-react';
-import * as XLSX from 'xlsx-js-style';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import type * as XLSX from 'xlsx-js-style';
 import { supabase, type Client, type Proforma, type ProformaItem } from '../lib/supabase';
 import { parseExpenseLabels, invoicePayment, partialPaid, invoiceDue, DEFAULT_COST_LABEL } from '../lib/expenseLabels';
 import { downloadBlob } from '../lib/download';
@@ -131,9 +130,9 @@ const emptyTx = (): Omit<ClientTransaction, 'id' | 'client_id' | 'created_at'> =
 });
 
 export default function ClientsPage({ owner }: { owner: string }) {
-  const [clients, setClients] = useState<Client[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [clientBalances, setClientBalances] = useState<Record<string, number>>({});
+  const [clients, setClients] = useState<Client[]>(() => keptOf<Client[]>(`clients|${owner}`) ?? []);
+  const [loading, setLoading] = useState(() => !keptOf(`clients|${owner}`));
+  const [clientBalances, setClientBalances] = useState<Record<string, number>>(() => keptOf<Record<string, number>>(`clients|${owner}|sums`) ?? {});
   const [view, setView] = useState<View>('list');
   const [selected, setSelected] = useState<Client | null>(null);
   const [form, setForm] = useState(emptyClient());
@@ -145,7 +144,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
   const [searchQ, setSearchQ] = useState(() => takeFocus('client') ?? '');
   const [countryFilter, setCountryFilter] = useState('');
   // Per-client numbers from confirmed invoices (same basis as the Statement of Account)
-  const [invoiceRows, setInvoiceRows] = useState<InvoiceLite[]>([]);
+  const [invoiceRows, setInvoiceRows] = useState<InvoiceLite[]>(() => keptOf<InvoiceLite[]>(`clients|${owner}|orders`) ?? []);
   // Each year starts from zero; earlier years open with the year arrows.
   const [year, setYear] = useViewYear();
   const clientStats = useMemo(() => buildClientStats(invoiceRows, year), [invoiceRows, year]);
@@ -186,7 +185,8 @@ export default function ClientsPage({ owner }: { owner: string }) {
     setLoadingInvoiceItems(false);
   }
 
-  function exportInvoiceExcel(inv: Proforma, items: ProformaItem[]) {
+  async function exportInvoiceExcel(inv: Proforma, items: ProformaItem[]) {
+    const XLSX = await import('xlsx-js-style');
     try {
       const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
       const COLS = 9;
@@ -336,6 +336,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
   }
 
   async function exportInvoicePdf(inv: Proforma, items: ProformaItem[]) {
+    const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
     const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
     document.getElementById('invoice-pdf-render')?.remove();
     const container = document.createElement('div');
@@ -482,24 +483,26 @@ export default function ClientsPage({ owner }: { owner: string }) {
   useEffect(() => { fetchClients(); }, []);
 
   async function fetchClients() {
-    setLoading(true);
-    const { data } = await supabase.from('clients').select('*').eq('owner', owner).order('name').limit(1000);
-    if (data) setClients(data as Client[]);
-    setLoading(false);
-    // Invoice numbers per client code
-    const { data: pfData } = await supabase.from('proformas')
-      .select('id, number, client_code, currency, total_amount, deposit_amount, paid, confirmed_at, created_at, extra_delivery_label')
-      .eq('owner', owner).eq('confirmed', true).eq('trashed', false).limit(10000);
-    if (pfData) setInvoiceRows(pfData as InvoiceLite[]);
-    // Load all balances
-    const { data: txData } = await supabase.from('client_transactions').select('client_id, amount').eq('owner', owner);
-    if (txData) {
-      const map: Record<string, number> = {};
-      for (const tx of txData as { client_id: string; amount: number }[]) {
-        map[tx.client_id] = (map[tx.client_id] ?? 0) + tx.amount;
-      }
-      setClientBalances(map);
-    }
+    const main = `clients|${owner}`;
+    setLoading(!keptOf(main));
+    const k = keeper(main, ['clients']), ko = keeper(`${main}|orders`, ['proformas']), ks = keeper(`${main}|sums`, ['client_transactions']);
+    await Promise.all([
+      supabase.from('clients').select('*').eq('owner', owner).order('name').limit(1000).then(({ data }) => {
+        if (data) { setClients(data as Client[]); k.put(data); }
+        setLoading(false);
+      }),
+      // Invoice numbers per client code
+      supabase.from('proformas')
+        .select('id, number, client_code, currency, total_amount, deposit_amount, paid, confirmed_at, created_at, extra_delivery_label')
+        .eq('owner', owner).eq('confirmed', true).eq('trashed', false).limit(10000).then(({ data }) => { if (data) { setInvoiceRows(data as InvoiceLite[]); ko.put(data); } }),
+      // All balances
+      supabase.from('client_transactions').select('client_id, amount').eq('owner', owner).then(({ data }) => {
+        if (!data) return;
+        const map: Record<string, number> = {};
+        for (const tx of data as { client_id: string; amount: number }[]) map[tx.client_id] = (map[tx.client_id] ?? 0) + tx.amount;
+        setClientBalances(map); ks.put(map);
+      }),
+    ]);
   }
 
   async function openDetail(c: Client) {
@@ -613,6 +616,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
   }
 
   async function exportArticleList(client: Client) {
+    const XLSX = await import('xlsx-js-style');
     try {
     // Fetch all confirmed invoices for this client
     const { data: invData } = await supabase
@@ -691,6 +695,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
   const fmtDateShort = (s: string) => { const d = new Date(s + 'T00:00:00'); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getFullYear()).slice(2)}`; };
 
   async function exportLedgerExcel(client: Client) {
+    const XLSX = await import('xlsx-js-style');
     try {
       const boldFont = { name: 'Arial', bold: true, sz: 10, color: { rgb: '111827' } };
       const normalFont = { name: 'Arial', sz: 10, color: { rgb: '111827' } };
@@ -750,6 +755,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
   }
 
   async function exportLedgerPDF(client: Client) {
+    const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
     try {
       const sorted = [...transactions].sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at));
       let balance = 0;

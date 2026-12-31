@@ -1,8 +1,6 @@
 import { Fragment, useState, useEffect, useRef, useMemo } from 'react';
 import { ArrowLeft, Plus, Trash2, Search, X, Check, FileSpreadsheet, FileText as FilePdf, CheckCircle2, CreditCard, Truck, ChevronDown, Filter, GripVertical, Pencil, Layers } from 'lucide-react';
-import * as XLSX from 'xlsx-js-style';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import type * as XLSX from 'xlsx-js-style';
 import SupplierInput from './SupplierInput';
 import { downloadBlob } from '../lib/download';
 import { parseExpenseLabels, serializeExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, offerKey, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL, ORDER_TYPES, proformaOrderType, orderTypeLabel, type OrderType } from '../lib/expenseLabels';
@@ -384,7 +382,8 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
     }
   }
 
-  function exportSupplierExcel(supplierName: string) {
+  async function exportSupplierExcel(supplierName: string) {
+    const XLSX = await import('xlsx-js-style');
     try {
     const supplierItems = items.filter(i => (i.supplier ?? '').trim() === supplierName);
     const hasTax = supplierItems.some(i => i.purchase_tax_enabled);
@@ -1076,7 +1075,8 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
 
   const fmt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  function exportExcel() {
+  async function exportExcel() {
+    const XLSX = await import('xlsx-js-style');
     try {
     const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const COLS = 9;
@@ -1223,6 +1223,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
   }
 
   async function exportPdf() {
+    const [{ default: jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
     const date = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
     document.getElementById('proforma-pdf-render')?.remove();
     const container = document.createElement('div');

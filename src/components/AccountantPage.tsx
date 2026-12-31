@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Fra
 import { takeFocus } from '../lib/focus';
 import { DateButton } from './MiniCalendar';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
-import * as XLSX from 'xlsx-js-style';
+import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
 import { downloadBlob } from '../lib/download';
 import { monthKey } from '../lib/profit';
@@ -1026,7 +1026,8 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     violet: 'DDD6FE', gray: 'D4D4D8',
   };
 
-  function exportExcel() {
+  async function exportExcel() {
+    const XLSX = await import('xlsx-js-style');
     if (monthEntries.length === 0) return;
     const headerStyle: XLSX.CellObject['s'] = {
       font: { bold: true, sz: 11, color: { rgb: 'FFFFFF' } },

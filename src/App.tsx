@@ -3,6 +3,7 @@ import LoginPage from './components/LoginPage';
 import Dashboard from './components/Dashboard';
 import SupplierPortal from './components/SupplierPortal';
 import { loadAccount, signOut, type Account } from './lib/auth';
+import { forget } from './lib/keep';
 import { supabase } from './lib/supabase';
 import { endHere, isOver, watchMorning } from './lib/morning';
 import { Monitor, Smartphone } from 'lucide-react';
@@ -106,6 +107,7 @@ export default function App() {
   }, []);
   const [showWelcome, setShowWelcome] = useState(false);
   const signedIn = !!account;
+  useEffect(() => { if (!signedIn) forget(); }, [signedIn]);
   useEffect(() => {
     if (!signedIn) return;
     return watchMorning(() => { setMorning(true); setAccount(null); setShowWelcome(false); void endHere(); });

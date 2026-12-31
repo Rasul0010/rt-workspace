@@ -1,3 +1,4 @@
+import { keeper, keptOf } from '../lib/keep';
 import Bones from './Bones';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -39,12 +40,12 @@ const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium t
 
 /** Section «Поставщики»: first the company is saved, then its card takes sellers, contacts, place, brands and service. */
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
-  const [list, setList] = useState<Supplier[] | null>(null);
+  const [list, setList] = useState<Supplier[] | null>(() => keptOf<Supplier[]>(`suppliers|${owner}`) ?? null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'list' | 'pay' | 'delivery' | 'statement'>('pay');
   const [counts, setCounts] = useState<{ pay: number; delivery: number }>({ pay: 0, delivery: 0 }); // what waits on the tabs
   const onCounts = useCallback((pay: number, delivery: number) => setCounts(c => ({ pay: pay < 0 ? c.pay : pay, delivery: delivery < 0 ? c.delivery : delivery })), []);
-  const [names, setNames] = useState<string[]>([]);
+  const [names, setNames] = useState<string[]>(() => keptOf<string[]>(`suppliers|${owner}|names`) ?? []);
   const [q, setQ] = useState(() => takeFocus('supplier') ?? '');
   useEffect(() => { if (q) setTab('list'); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- opened for one supplier: he is in the list
   const [only, setOnly] = useState<string[]>([]); // chosen places and kinds
@@ -64,9 +65,10 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
     let on = true;
     // A failed load is tried again by itself, so the section comes back without a reload.
     let again: ReturnType<typeof setTimeout> | undefined;
-    const load = () => { loadSuppliers(owner).then(l => { if (on) { setList(l); setError(''); } }, e => { if (on) { setError((e as Error).message); again = setTimeout(load, 5000); } }); };
+    const load = () => { const k = keeper(`suppliers|${owner}`, ['suppliers']); loadSuppliers(owner).then(l => { if (on && !k.fresh()) { load(); return; } if (on) { k.put(l); setList(l); setError(''); } }, e => { if (on) { setError((e as Error).message); again = setTimeout(load, 5000); } }); };
     load();
-    namesInOrders(owner).then(l => { if (on) setNames(l); }, () => undefined);
+    const kn = keeper(`suppliers|${owner}|names`, ['proforma_items']);
+    namesInOrders(owner).then(l => { if (on) { setNames(l); if (l.length) kn.put(l); } }, () => undefined);
     return () => { on = false; clearTimeout(again); };
   }, [owner]);
   const s = q.trim().toLowerCase();

@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { TrendingUp, TrendingDown, Banknote, ShoppingCart, Users, ChevronDown, ChevronUp, Calendar, ChevronRight, Plus, Trash2, X, Download, Truck, Package, Wallet, Receipt } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import AccountingStats, { type StatMonth } from './AccountingStats';
 import { buildStatsMore, fetchStatsExtra, type StatsExtraData } from '../lib/statsMore';
 import { supabase } from '../lib/supabase';
@@ -224,7 +223,8 @@ export default function DeliveryPage({ owner, onOpenProforma }: { owner: string;
   }, [view, yearMonths, monthlyTotals, year, cur, proformas, extraProfits, astMonthlyTotals, statsExtra]);
   const prevSum = sumYear(year - 1);
 
-  function exportExcel() {
+  async function exportExcel() {
+    const XLSX = await import('xlsx');
     const months = [...yearMonths].reverse();
     const num = (n: number) => r2(n);
     const monthRows = months.map(k => {

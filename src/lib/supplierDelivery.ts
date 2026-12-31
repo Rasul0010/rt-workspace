@@ -1,3 +1,4 @@
+import { keeper, keptOf } from './keep';
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
 import { othersOf, type Supplier } from './suppliers';
@@ -75,18 +76,19 @@ export function useOrderPlaces(owner: string) {
 /** Which orders were brought. */
 /** `at`: the tab. Read again when it changes. */
 export function useBrought(owner: string, on: boolean, at = '') {
-  const [ready, setReady] = useState<Ready>('wait');
-  const [done, setDone] = useState<Record<string, Brought>>({});
+  const key = `brought|${owner}`;
+  const [ready, setReady] = useState<Ready>(() => (keptOf(key) ? 'ok' : 'wait'));
+  const [done, setDone] = useState<Record<string, Brought>>(() => keptOf<Record<string, Brought>>(key) ?? {});
   const [checks, setChecks] = useState(true); // the base can keep what is short
   useEffect(() => {
     if (!on) return;
     let here = true;
     type Row = Brought & { proforma_id: string; supplier: string };
     const cols = 'proforma_id, supplier, day, address', read = () => all<Row>('order_deliveries', `${cols}, missing`, owner, 'at').catch(e => { if ((e as { code?: string }).code !== '42703') throw e; if (here) setChecks(false); return all<Row>('order_deliveries', cols, owner, 'at'); });
-    const load = () => { if (document.visibilityState === 'visible') read().then(l => { if (here) { setDone(Object.fromEntries(l.map(r => [`${r.proforma_id}|${r.supplier}`, { day: r.day, address: r.address, missing: Array.isArray(r.missing) ? r.missing : [] }]))); setReady('ok'); } }, e => { if (here) setReady(r => (r === 'ok' ? r : missing(e) ? 'off' : 'error')); }); };
+    const load = () => { const k = keeper(key, ['order_deliveries']); if (document.visibilityState === 'visible') read().then(l => { if (here && !k.fresh()) { load(); return; } if (here) { const by = Object.fromEntries(l.map(r => [`${r.proforma_id}|${r.supplier}`, { day: r.day, address: r.address, missing: Array.isArray(r.missing) ? r.missing : [] }])); k.put(by); setDone(by); setReady('ok'); } }, e => { if (here) setReady(r => (r === 'ok' ? r : missing(e) ? 'off' : 'error')); }); };
     load(); document.addEventListener('visibilitychange', load);
     return () => { here = false; document.removeEventListener('visibilitychange', load); };
-  }, [owner, on, at]);
+  }, [owner, on, at, key]);
   const of = useCallback((order: string, refs: string[]) => first(done, refs.map(r => `${order}|${r}`)), [done]);
   /** null: not brought after all. */
   const mark = useCallback(async (order: string, refs: string[], b: Brought | null, /** the order is over: what the page shows before it goes */ seen?: () => Promise<void>) => {

@@ -1,8 +1,23 @@
 // RT Workspace service worker: makes the site installable and shows push notifications.
-// No caching: the app always loads the newest version from the network.
+// The page itself always comes from the network, so the newest version opens. Its parts (assets/, a new name with every change)
+// are kept on the device: the second start does not download them again.
+const PARTS = 'rt-parts', MOST = 150;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', () => {});
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || !u.href.startsWith(self.registration.scope + 'assets/')) return;
+  e.respondWith((async () => {
+    const c = await caches.open(PARTS).catch(() => null), had = c && await c.match(u.href).catch(() => null);
+    if (had) return had;
+    const r = await fetch(e.request);
+    if (c && r.ok && r.status === 200) {
+      const copy = r.clone();
+      e.waitUntil((async () => { await c.put(u.href, copy); const all = await c.keys(); await Promise.all(all.slice(0, Math.max(0, all.length - MOST)).map(k => c.delete(k))); })().catch(() => undefined));
+    }
+    return r;
+  })());
+});
 
 self.addEventListener('push', e => {
   let d = {};

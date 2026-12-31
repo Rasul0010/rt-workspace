@@ -1,3 +1,4 @@
+import { forget } from '../lib/keep';
 import Bones from './Bones';
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Contact, Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
@@ -12,18 +13,38 @@ import type { Place } from '../lib/dogActions';
 import { requestFocus, takeOpenFromUrl, parseOpen, type FocusKind } from '../lib/focus';
 import type { Role } from './LoginPage';
 
-// Pages load on first open: the site starts faster.
-const ProductsPage = lazy(() => import('./ProductsPage'));
-const RequestsPage = lazy(() => import('./RequestsPage'));
-const SmetaPage = lazy(() => import('./SmetaPage'));
-const OrdersPage = lazy(() => import('./OrdersPage'));
-const InvoicePage = lazy(() => import('./InvoicePage'));
-const DeliveryPage = lazy(() => import('./DeliveryPage'));
-const AccountantPage = lazy(() => import('./AccountantPage'));
-const SettingsPage = lazy(() => import('./SettingsPage'));
-const ClientsPage = lazy(() => import('./ClientsPage'));
-const SuppliersPage = lazy(() => import('./SuppliersPage'));
-const WatchDog = lazy(() => import('./WatchDog'));
+// Pages load on first open: the site starts faster. The rest come one by one while the site is idle, so a section opens at once.
+const pages = {
+  ProductsPage: () => import('./ProductsPage'),
+  RequestsPage: () => import('./RequestsPage'),
+  SmetaPage: () => import('./SmetaPage'),
+  OrdersPage: () => import('./OrdersPage'),
+  InvoicePage: () => import('./InvoicePage'),
+  DeliveryPage: () => import('./DeliveryPage'),
+  AccountantPage: () => import('./AccountantPage'),
+  SettingsPage: () => import('./SettingsPage'),
+  ClientsPage: () => import('./ClientsPage'),
+  SuppliersPage: () => import('./SuppliersPage'),
+  WatchDog: () => import('./WatchDog'),
+};
+const idle = () => new Promise<void>(r => { if ('requestIdleCallback' in window) requestIdleCallback(() => r(), { timeout: 4000 }); else setTimeout(r, 400); });
+async function fetchPages() {
+  for (const p of [pages.OrdersPage, pages.SuppliersPage, pages.ClientsPage, pages.InvoicePage, pages.SmetaPage, pages.ProductsPage, pages.RequestsPage]) {
+    await idle();
+    try { await p(); } catch { return; } // no connection: it loads when it is opened
+  }
+}
+const ProductsPage = lazy(pages.ProductsPage);
+const RequestsPage = lazy(pages.RequestsPage);
+const SmetaPage = lazy(pages.SmetaPage);
+const OrdersPage = lazy(pages.OrdersPage);
+const InvoicePage = lazy(pages.InvoicePage);
+const DeliveryPage = lazy(pages.DeliveryPage);
+const AccountantPage = lazy(pages.AccountantPage);
+const SettingsPage = lazy(pages.SettingsPage);
+const ClientsPage = lazy(pages.ClientsPage);
+const SuppliersPage = lazy(pages.SuppliersPage);
+const WatchDog = lazy(pages.WatchDog);
 type StaffRole = Exclude<Role, 'supplier'>;
 
 type Tab = 'accountant' | 'clients' | 'products' | 'orders' | 'smeta' | 'invoice' | 'delivery' | 'requests' | 'suppliers';
@@ -157,6 +178,8 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
     });
   }, [owner, refreshKey]);
 
+  useEffect(() => { const t = setTimeout(() => void fetchPages(), 2500); return () => clearTimeout(t); }, []);
+
   function navigate(next: Tab) {
     if (next === tab) return;
     if (PROTECTED_TABS.includes(next) && role === 'admin') {
@@ -233,6 +256,7 @@ export default function Dashboard({ onLogout, deviceMode, onChangeDevice, role }
   }, []);
 
   function refreshPage() {
+    forget(); // «Обновить» reads everything anew
     setRefreshKey(k => k + 1);
   }
 

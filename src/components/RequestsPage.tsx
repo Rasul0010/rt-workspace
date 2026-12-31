@@ -1,3 +1,4 @@
+import { keeper, keptOf } from '../lib/keep';
 import Bones from './Bones';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tr } from '../lib/lang';
@@ -165,11 +166,12 @@ function formatDate(value: string): string {
 export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: Props) {
   // Smeta number on a request that has no smeta yet.
   const [missingSmeta, setMissingSmeta] = useState<{ number: string; title: string; requestId: string } | null>(null);
-  const [requests, setRequests] = useState<OrderRequest[]>([]);
+  const key = `requests|${owner}`;
+  const [requests, setRequests] = useState<OrderRequest[]>(() => keptOf<OrderRequest[]>(key) ?? []);
   // Font of the whole site (applied everywhere — see lib/siteFont.ts)
   const [siteFont, setSiteFont] = useState<string>(getSiteFont);
   useEffect(() => { applySiteFont(siteFont); }, [siteFont]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !keptOf(key));
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newComment, setNewComment] = useState('');
@@ -203,7 +205,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
   const fileInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // Smeta numbers of linked proformas (request.proforma_id → number)
-  const [proformaNumbers, setProformaNumbers] = useState<Record<string, string>>({});
+  const [proformaNumbers, setProformaNumbers] = useState<Record<string, string>>(() => keptOf<Record<string, string>>(`${key}|numbers`) ?? {});
   // Whether the DB already has requests.check_marked (migration 20261108120000)
   const [markedSupported, setMarkedSupported] = useState(false);
   // Until that column exists, «Отмечено» is kept in this browser (localStorage)
@@ -243,7 +245,8 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
   const inView = (r: OrderRequest) => r.is_gsn === isGsn && (!isGsn || !!r.b2b === isB2b);
 
   async function loadRequests(): Promise<void> {
-    setLoading(true);
+    setLoading(!keptOf(key));
+    const k = keeper(key, ['requests']), numbers = keeper(`${key}|numbers`, ['requests', 'proformas']);
     const { data } = await supabase
       .from('requests')
       .select('*')
@@ -252,7 +255,12 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
       .order('sort_order')
       .order('created_at', { ascending: false })
       .limit(1000);
-    setRequests(((data ?? []) as OrderRequest[]).map(fromDb));
+    if (!data && keptOf(key)) return; // no connection: what was seen stays
+    if (!k.fresh()) return loadRequests(); // changed by the user meanwhile: this answer is old
+    const list = ((data ?? []) as OrderRequest[]).map(fromDb);
+    if (data) k.put(list);
+    setRequests(list);
+    setLoading(false);
     const focus = takeFocus('request');
     if (focus) setTimeout(() => {
       const el = document.getElementById(`req-card-${focus}`);
@@ -264,11 +272,13 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
     const ids = [...new Set(((data ?? []) as OrderRequest[]).map(r => r.proforma_id).filter((v): v is string => !!v))];
     if (ids.length) {
       const { data: pf } = await supabase.from('proformas').select('id, number').in('id', ids);
-      setProformaNumbers(Object.fromEntries(((pf ?? []) as { id: string; number: string }[]).map(p => [p.id, p.number])));
+      if (!pf) return;
+      const by = Object.fromEntries((pf as { id: string; number: string }[]).map(p => [p.id, p.number]));
+      numbers.put(by);
+      setProformaNumbers(by);
     } else {
       setProformaNumbers({});
     }
-    setLoading(false);
   }
 
   useEffect(() => {

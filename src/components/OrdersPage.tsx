@@ -1,3 +1,4 @@
+import { keeper, keptOf } from '../lib/keep';
 import Bones from './Bones';
 import { useEffect, useMemo, useState } from 'react';
 import { takeFocus } from '../lib/focus';
@@ -67,10 +68,11 @@ export default function OrdersPage({ owner, onOpen, onCreate, onOpenList }: {
   /** The old lists: invoice archive / trash, smeta trash. */
   onOpenList: (which: 'invoice' | 'smeta') => void;
 }) {
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
+  const key = `orders|${owner}`;
+  const [rows, setRows] = useState<Row[]>(() => keptOf<Row[]>(key)?.filter(p => !(p.confirmed && p.archived)) ?? []);
+  const [loading, setLoading] = useState(() => !keptOf(key));
   const [q, setQ] = useState(() => takeFocus('orders') ?? '');
-  const [archivedCount, setArchivedCount] = useState(0);
+  const [archivedCount, setArchivedCount] = useState(() => keptOf<Row[]>(key)?.filter(p => p.confirmed && p.archived).length ?? 0);
   const [group, setGroup] = useState<Group>('all');
   // Click on a counter at the top → the table shows only those orders; click again → all.
   const [open, setOpen] = useState<OpenFilter | null>(null);
@@ -85,7 +87,8 @@ export default function OrdersPage({ owner, onOpen, onCreate, onOpenList }: {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setLoading(true);
+      setLoading(!keptOf(key));
+      const k = keeper(key, ['proformas', 'requests']);
       const [{ data }, { data: reqs }] = await Promise.all([
         supabase.from('proformas').select('*')
           .eq('owner', owner).eq('trashed', false).is('merged_into', null)
@@ -93,6 +96,7 @@ export default function OrdersPage({ owner, onOpen, onCreate, onOpenList }: {
         supabase.from('requests').select('proforma_id, comment').eq('owner', owner).eq('is_gsn', true).eq('archived', false),
       ]);
       if (cancelled) return;
+      if (!data && keptOf(key)) return; // no connection: what was seen stays
       const byId = new Map<string, Group>();
       const byNumber = new Map<string, Group>();
       for (const r of (reqs ?? []) as { proforma_id: string | null; comment: string | null }[]) {
@@ -102,13 +106,14 @@ export default function OrdersPage({ owner, onOpen, onCreate, onOpenList }: {
         const n = leadingNumber(c.split(B2B_MARK).join(''));
         if (n) byNumber.set(n, g);
       }
-      const all = (data ?? []) as Proforma[];
-      setArchivedCount(all.filter(p => p.confirmed && p.archived).length);
-      setRows(all.filter(p => !(p.confirmed && p.archived)).map(p => ({
+      const all: Row[] = ((data ?? []) as Proforma[]).map(p => ({
         ...p, kind: p.confirmed ? 'invoice' : 'smeta',
         // Tab by the order type (Cash / NA / B2B Order); without a type — by its request (NA / B2B).
         group: TYPE_GROUP[proformaOrderType(p)] ?? byId.get(p.id) ?? byNumber.get((p.number ?? '').trim()) ?? 'all',
-      })));
+      }));
+      if (data && reqs) k.put(all);
+      setArchivedCount(all.filter(p => p.confirmed && p.archived).length);
+      setRows(all.filter(p => !(p.confirmed && p.archived)));
       setLoading(false);
     })();
     return () => { cancelled = true; };

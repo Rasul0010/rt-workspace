@@ -17,7 +17,7 @@ import SupplierFace from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
 import { useAsked } from '../lib/useOrderDues';
 import { paySupplier, undoPaid, type PaidUndo } from '../lib/paySupplier';
-import { loadAccounts, money, showDate, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
+import { loadAccounts, readBought, seenAccounts, money, showDate, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import { SUPPLIER_CURRENCY, whoIs } from '../lib/supplierSums';
 import Segments from './Segments';
 import Tick from './Tick';
@@ -42,7 +42,7 @@ function periods(days: string[]): { id: string; name: string; from: string; to: 
 
 /** The money side of the suppliers. «pay»: whom to pay now and for which order. «statement»: everything bought and every payment. */
 export default function AllStatements({ view, owner, suppliers, onSupplier, onOpenOrder, onCounts }: { view: 'pay' | 'delivery' | 'statement'; owner: string; suppliers: Supplier[] | null; /** a name was joined to him */ onSupplier: (s: Supplier) => void; onOpenOrder?: OpenOrder; /** how many orders wait on the tabs */ onCounts: (pay: number, delivery: number) => void }) {
-  const [list, setList] = useState<SupplierAccount[] | null>(null);
+  const [list, setList] = useState<SupplierAccount[] | null>(() => seenAccounts(owner, suppliers));
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'all' | 'paid'>('all');
   const [how, setHow] = useState<PaidHow | 'none' | ''>('');
@@ -64,6 +64,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [slipsOf, setSlipsOf] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const receipts = useReceipts(owner, view !== 'delivery');
   const requests = useAsked(owner, true, view), brought = useBrought(owner, true, view); // who was already sent how to receive the money
+  useEffect(() => { void readBought(owner).catch(() => undefined); }, [owner]); // does not wait for the list of suppliers
   useEffect(() => {
     if (!suppliers) return;
     let on = true;

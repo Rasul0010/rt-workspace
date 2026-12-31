@@ -1,3 +1,4 @@
+import { keeper, keptOf } from '../lib/keep';
 import Bones from './Bones';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { takeFocus } from '../lib/focus';
@@ -61,11 +62,12 @@ const EMPTY_FORM: NewProduct = {
 
 export default function ProductsPage({ owner, hideDelete }: { owner: string; hideDelete?: boolean }) {
   // Only the rows on screen are loaded; search, filters and counts run on the server.
-  const [products, setProducts] = useState<Product[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  type Seen = { f: string; rows: Product[]; total: number };
+  const [products, setProducts] = useState<Product[]>(() => keptOf<Seen>('products')?.rows ?? []);
+  const [total, setTotal] = useState(() => keptOf<Seen>('products')?.total ?? 0);
+  const [loading, setLoading] = useState(() => !keptOf('products'));
   const [loadingMore, setLoadingMore] = useState(false);
-  const [kpi, setKpi] = useState({ all: 0, noPrice: 0 });
+  const [kpi, setKpi] = useState(() => keptOf<{ all: number; noPrice: number }>('products|kpi') ?? { all: 0, noPrice: 0 });
   const [cur, setCur] = useState<Currency>(() => {
     try { const s = localStorage.getItem(CUR_KEY); if (s === 'AED' || s === 'USD' || s === 'TJS') return s; } catch { /* ignore */ }
     return 'AED';
@@ -84,7 +86,7 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
   const dupModeRef = useRef(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<() => void>(() => {});
-  const [facets, setFacets] = useState<ProductFacets>({ brands: [], origins: [] });
+  const [facets, setFacets] = useState<ProductFacets>(() => keptOf<ProductFacets>('products|facets') ?? { brands: [], origins: [] });
   const [articleTaken, setArticleTaken] = useState(false);
   const [justCreatedProduct, setJustCreatedProduct] = useState<Product | null>(null);
   const [search, setSearch] = useState('');
@@ -213,10 +215,12 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
 
   async function fetchProducts() {
     const id = ++requestId.current;
-    setLoading(true);
+    // The list as it opens is kept; a search or a filter always waits for its answer.
+    const f = JSON.stringify(filters), plain = !filters.q && !filters.brands?.length && !filters.origin && !filters.onlyNoPrice, k = keeper('products', ['products']), seen = keptOf<Seen>('products');
+    setLoading(!(plain && seen?.f === f));
     const res = await searchProducts(filters, 0, PAGE - 1);
     if (id !== requestId.current) return; // a newer search already started
-    if (res) { setProducts(res.rows); setTotal(res.total); }
+    if (res) { setProducts(res.rows); setTotal(res.total); if (plain) k.put({ f, rows: res.rows, total: res.total }); }
     setLoading(false);
   }
 
@@ -237,9 +241,11 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
 
   async function loadStats() {
     // Counts first (fast); the brand list may take a little longer.
-    const facetsReady = productFacets().then(setFacets);
+    const kf = keeper('products|facets', ['products']), kk = keeper('products|kpi', ['products']);
+    const facetsReady = productFacets().then(x => { setFacets(x); if (x.brands.length) kf.put(x); });
     const [all, noPriceN] = await Promise.all([countProducts(), countProducts({ onlyNoPrice: true })]);
     setKpi({ all, noPrice: noPriceN });
+    if (all) kk.put({ all, noPrice: noPriceN });
     await facetsReady;
   }
 

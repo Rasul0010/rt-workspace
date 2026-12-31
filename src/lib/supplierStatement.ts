@@ -1,3 +1,4 @@
+import { keeper, keptOf } from './keep';
 import { supabase } from './supabase';
 import { accountsOf, isCalled, othersOf, type Named, sameName, statementOf, type SupplierAccount, type BoughtLine, type BoughtOrder, type StatementOrder } from './supplierSums';
 export type { StatementOrder, SupplierAccount } from './supplierSums';
@@ -58,8 +59,28 @@ export async function loadStatement(owner: string, supplier: Named): Promise<Sta
   return statementOf(orders, items);
 }
 
+type Raw = { items: BoughtLine[]; orders: BoughtOrder[] };
+let going: { owner: string; at: number; fresh: () => boolean; raw: Promise<Raw> } | null = null;
+/** The orders and what was bought. Asked for twice at once, they are read once; after any change they are read anew. */
+export function readBought(owner: string): Promise<Raw> {
+  if (going && going.owner === owner && Date.now() - going.at < 3000 && going.fresh()) return going.raw;
+  const key = `bought|${owner}`, k = keeper(key, ['proforma_items', 'proformas']);
+  const mine = { owner, at: Date.now(), fresh: k.fresh, raw: bought(owner) };
+  going = mine;
+  mine.raw.then(r => k.put(r), () => { if (going === mine) going = null; });
+  return mine.raw;
+}
 /** All suppliers at once: what was bought, paid and is still owed. */
 export async function loadAccounts(owner: string, saved: Named[]): Promise<SupplierAccount[]> {
+  const { orders, items } = await readBought(owner);
+  return accountsOf(orders, items, saved);
+}
+/** The same as it was seen last, if nothing has changed here since. */
+export function seenAccounts(owner: string, saved: Named[] | null): SupplierAccount[] | null {
+  const r = saved && keptOf<Raw>(`bought|${owner}`);
+  return r ? accountsOf(r.orders, r.items, saved) : null;
+}
+async function bought(owner: string): Promise<Raw> {
   const all = async <T,>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, failed: string) => {
     const out: T[] = [];
     for (let from = 0; ; from += 1000) {
@@ -73,5 +94,5 @@ export async function loadAccounts(owner: string, saved: Named[]): Promise<Suppl
     all<BoughtLine>((a, b) => supabase.from('proforma_items').select(ITEM).eq('owner', owner).not('supplier', 'is', null).order('id').range(a, b), 'Не получилось загрузить закупки'),
     all<BoughtOrder>((a, b) => supabase.from('proformas').select('id, number, client_code, currency, confirmed, confirmed_at, created_at, archived, delivered, paid, deposit_amount, total_amount, extra_delivery_label').eq('owner', owner).eq('confirmed', true).eq('trashed', false).is('merged_into', null).order('id').range(a, b), 'Не получилось загрузить заказы'),
   ]);
-  return accountsOf(orders, items, saved);
+  return { items, orders };
 }

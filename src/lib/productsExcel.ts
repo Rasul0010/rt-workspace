@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { supabase, searchProducts, type Product, type ProductQuery } from './supabase';
 
 export const normKey = (s: unknown) => String(s ?? '').trim().toUpperCase();
@@ -32,7 +31,8 @@ export async function fetchAllProducts(f: ProductQuery, onProgress?: (loaded: nu
   return out;
 }
 
-export function exportProductsExcel(rows: Product[]) {
+export async function exportProductsExcel(rows: Product[]) {
+  const XLSX = await import('xlsx');
   const head = ['Part Number', 'Brand', 'Description', 'COO', 'UOM', 'AED', 'USD', 'TJS', 'Price date'];
   const body = rows.map(p => [
     p.article, p.brand, p.description, p.origin, p.uom,
@@ -100,7 +100,7 @@ const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(
 /** The file as a plain table of text cells (all rows, all columns). */
 /** Every sheet of a file that has something in it. */
 export async function readSheets(file: File): Promise<{ name: string; rows: string[][] }[]> {
-  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', dense: true });
+  const XLSX = await import('xlsx'), wb = XLSX.read(await file.arrayBuffer(), { type: 'array', dense: true });
   return wb.SheetNames.flatMap(name => { const rows = clean(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, defval: '', raw: true }).map(r => (r ?? []).map(c => String(c ?? '').trim()))); return rows.length ? [{ name, rows }] : []; });
 }
 
@@ -108,7 +108,7 @@ export async function readTable(file: File): Promise<string[][]> {
   let rows: string[][];
   if (isPdf(file)) rows = await readPdfTable(file);
   else {
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const XLSX = await import('xlsx'), wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const ws = wb.Sheets[wb.SheetNames[0]];
     if (!ws) throw new Error('В файле нет листов');
     rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '', raw: true })
