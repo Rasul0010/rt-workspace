@@ -1,0 +1,130 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Camera, Check, FileText, MessageCircle, Phone, Plus, X } from 'lucide-react';
+import { payerDone, payerUndo, photoLinks, usePayouts, type PayerRow } from '../lib/payouts';
+import { askedHere, askedKey, pullAsked, setAsked } from '../lib/paymentRequests';
+import { isCalled, type Supplier } from '../lib/suppliers';
+import { waNumbers, waWeb } from '../lib/whatsapp';
+import { money, showDate } from '../lib/supplierStatement';
+import { plural } from '../lib/watchdog';
+import { amount, readSum } from './AskPayment';
+import { Window } from './DeliveryView';
+import Bones from './Bones';
+import Segments from './Segments';
+import { type OpenOrder } from './SupplierStatement';
+
+// Whom to pay in cash and what is paid already. The bookkeeper sees it on his page, the owner in «Поставщики → Выплаты».
+
+type Act = (f: () => Promise<void>) => Promise<boolean>;
+export interface PayoutLine { name: string; order: string; onOpen?: () => void }
+export type PayoutCard = PayerRow & { line?: PayoutLine };
+interface Person { key: string; kind: 'out' | 'in'; name: string; note: string; ids: string[]; sums: number[]; sum: number; phones: string[]; photos: string[]; proof: string[]; /** only for the owner: whose money it is */ lines: PayoutLine[]; at: string; done: string | null }
+const dayOf = (at: string) => showDate(new Date(Date.parse(at) + 4 * 36e5).toISOString().slice(0, 10));
+/** The same ID stands in one card with one sum, from whatever supplier it came. */
+function people(l: PayoutCard[]): Person[] {
+  const out: Person[] = [];
+  for (const p of l) {
+    const day = p.done_at ? dayOf(p.done_at) : '', x = out.find(o => o.kind === p.kind && (o.done ? dayOf(o.done) : '') === day && o.photos.some(f => p.photos.includes(f)));
+    if (!x) { out.push({ key: p.id, kind: p.kind, name: p.name, note: p.note, ids: [p.id], sums: [p.sum], sum: p.sum, phones: [p.phone], photos: [...p.photos], proof: [...p.proof], lines: p.line ? [p.line] : [], at: p.sent_at, done: p.done_at }); continue; }
+    x.ids.push(p.id); x.sums.push(p.sum); if (p.line) x.lines.push(p.line); x.sum = Math.round((x.sum + p.sum) * 100) / 100;
+    x.phones = [...new Set([...x.phones, p.phone])]; x.photos = [...new Set([...x.photos, ...p.photos])]; x.proof = [...new Set([...x.proof, ...p.proof])];
+  }
+  return out;
+}
+
+function Card({ p, links, act, onOff }: { p: Person; links: Record<string, string>; act?: Act; /** the owner takes it back */ onOff?: (ids: string[]) => Promise<void> }) {
+  const [shot, setShot] = useState<{ file: File; url: string } | null>(null), camera = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [sure, setSure] = useState(false), [one, setOne] = useState(''), took = p.kind === 'in';
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
+  const run = async (f: () => Promise<void>) => { setBusy(true); const ok = !!act && await act(f); setBusy(false); return ok; };
+  const drop = (ids: string[]) => { setBusy(true); void onOff?.(ids).finally(() => { setBusy(false); setSure(false); setOne(''); }); };
+  const numbers = p.phones.flatMap(x => waNumbers(x)).filter((n, i, l) => l.indexOf(n) === i), round = 'flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-black/[0.05] text-[15px] font-medium text-zinc-900 transition hover:bg-black/[0.08]';
+  return (
+    <article className="overflow-hidden rounded-[24px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.05)]">
+      <div className={`grid gap-px bg-black/[0.04] ${p.photos.length > 1 ? 'grid-cols-2' : ''}`}>
+        {p.photos.map(x => <a key={x} href={links[x]} target="_blank" rel="noopener noreferrer" aria-label="Открыть ID" className="flex aspect-[1.586] items-center justify-center bg-zinc-100 text-zinc-500">{x.endsWith('.pdf') ? <span className="flex flex-col items-center gap-1 text-[14px]"><FileText size={30} />PDF</span> : links[x] && <img src={links[x]} alt="ID" className="h-full w-full object-contain" />}</a>)}
+      </div>
+      <div className="p-5">
+        {(took || p.name) && <p className="break-words text-[16px] font-semibold tracking-tight text-zinc-900"><span className="font-normal text-zinc-500">{took ? 'Получить от' : 'Выдать'}</span> {p.name}</p>}
+        <p className="break-words text-[34px] font-bold leading-tight tabular-nums tracking-tight text-zinc-900">{money(p.sum)} <span className="text-[17px] font-semibold text-zinc-400">AED</span></p>
+        {p.lines.length > 0 ? <div className="mb-1 mt-1.5 divide-y divide-black/[0.06] border-y border-black/[0.06]">{p.lines.map((o, i) => <div key={p.ids[i]} className="flex items-center gap-1"><button type="button" disabled={!o.onOpen} onClick={o.onOpen} className="flex min-w-0 flex-1 items-baseline justify-between gap-3 py-2 text-left"><span className="min-w-0"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{o.name}</span><span className="block text-[14px] text-zinc-500">{o.order}</span></span><span className="shrink-0 text-[15px] tabular-nums text-zinc-900">{money(p.sums[i])}</span></button>{onOff && !p.done && p.ids.length > 1 && (one === p.ids[i] ? <button type="button" disabled={busy} onClick={() => drop([p.ids[i]])} className="shrink-0 pl-2 text-[14px] font-medium text-red-600">Точно отменить?</button> : <button type="button" onClick={() => setOne(p.ids[i])} aria-label={`Отменить запрос: ${o.name}`} title="Отменить запрос" className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-black/[0.05] hover:text-zinc-700"><X size={17} /></button>)}</div>)}</div> : p.sums.length > 1 && <p className="text-[14px] tabular-nums text-zinc-500">{`${plural(p.sums.length, 'запрос', 'запроса', 'запросов')}: ${p.sums.map(money).join(' + ')}`}</p>}
+        <p className="mt-0.5 text-[15px] text-zinc-500">{p.phones.some(Boolean) && <><span className="tabular-nums text-zinc-900">{p.phones.filter(Boolean).join(', ')}</span> · </>}{p.done ? took ? `Получено ${dayOf(p.done)}` : `Выдано ${dayOf(p.done)}` : dayOf(p.at)}</p>
+        {p.note && <p className="mt-2 whitespace-pre-line break-words rounded-[14px] bg-black/[0.03] px-3.5 py-2.5 text-[15px] leading-snug text-zinc-900">{p.note}</p>}
+        {!p.done && <>
+          {numbers.map(n => <div key={n} className="mt-3">{numbers.length > 1 && <p className="mb-1 text-[13px] tabular-nums text-zinc-500">{`+${n}`}</p>}<div className="flex gap-2"><a href={waWeb(n, '')} target="_blank" rel="noopener noreferrer" className={round}><MessageCircle size={17} />WhatsApp</a><a href={`tel:+${n}`} className={round}><Phone size={17} />Позвонить</a></div></div>)}
+          {act && took && (sure ? <div className="mt-3 flex gap-2"><button type="button" disabled={busy} onClick={() => setSure(false)} className="h-12 flex-1 rounded-full bg-black/[0.05] text-[16px] font-medium text-zinc-900">Нет</button><button type="button" disabled={busy} onClick={() => void run(() => payerDone(p.ids, null))} className="h-12 flex-[2] rounded-full bg-accent-600 text-[16px] font-medium text-white disabled:opacity-40">{`Да, получил ${money(p.sum)}`}</button></div> : <button type="button" onClick={() => setSure(true)} className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent-600 text-[16px] font-medium text-white transition"><Check size={19} />Получил</button>)}
+          {act && !took && <><input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Фото выдачи" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) setShot({ file, url: URL.createObjectURL(file) }); }} />
+          {shot ? <div className="mt-3"><img src={shot.url} alt="Фото выдачи" className="max-h-[320px] w-full rounded-[16px] bg-black/[0.05] object-contain" /><div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => camera.current?.click()} className="h-12 flex-1 rounded-full bg-black/[0.05] text-[15px] font-medium text-zinc-900">Переснять</button><button type="button" disabled={busy} onClick={() => void run(() => payerDone(p.ids, shot.file))} className="h-12 flex-[2] rounded-full bg-accent-600 text-[16px] font-medium text-white disabled:opacity-40">{busy ? 'Отправляю…' : `Отправить: выдал ${money(p.sum)}`}</button></div></div>
+            : <button type="button" onClick={() => camera.current?.click()} className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent-600 text-[16px] font-medium text-white transition"><Camera size={19} />Деньги выданы, сделать фото</button>}</>}
+          {onOff && (sure ? <button type="button" disabled={busy} onClick={() => drop(p.ids)} className="mt-3 py-1 text-[15px] font-medium text-red-600">Точно отменить?</button> : <button type="button" onClick={() => setSure(true)} className="mt-3 py-1 text-[15px] text-accent-600">{p.ids.length > 1 ? 'Отменить все запросы' : 'Отменить запрос'}</button>)}
+        </>}
+        {p.done && p.proof.length > 0 && <div className="mt-3 flex gap-2">{p.proof.map(x => <a key={x} href={links[x]} target="_blank" rel="noopener noreferrer" aria-label="Фото выдачи" className="block h-24 w-24 overflow-hidden rounded-[14px] bg-black/[0.05]">{links[x] && <img src={links[x]} alt="Фото выдачи" className="h-full w-full object-cover" />}</a>)}</div>}
+        {act && p.done && Date.now() - Date.parse(p.done) < 55 * 60000 && <button type="button" disabled={busy} onClick={() => void run(() => payerUndo(p.ids))} className="mt-2 text-[15px] text-accent-600">Отменить</button>}
+      </div>
+    </article>
+  );
+}
+
+/** The sum to give out, then the cards. Without `act` it is only to look at. */
+export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutCard[] | null; act?: Act; onOff?: (ids: string[]) => Promise<void>; notes?: ReactNode }) {
+  const [tab, setTab] = useState<'todo' | 'take' | 'done'>('todo'), [links, setLinks] = useState<Record<string, string>>({});
+  useEffect(() => { let on = true; if (list) void photoLinks(list.flatMap(p => [...p.photos, ...p.proof])).then(l => { if (on) setLinks(l); }, () => undefined); return () => { on = false; }; }, [list]);
+  const [todo, take] = useMemo(() => (['out', 'in'] as const).map(k => people((list ?? []).filter(p => !p.done_at && p.kind === k))), [list]), done = useMemo(() => people((list ?? []).filter(p => p.done_at)).sort((a, b) => b.done!.localeCompare(a.done!)), [list]), shown = { todo, take, done }[tab], all = (l: Person[]) => l.reduce((n, p) => n + p.sum, 0), sum = all(todo);
+  const count = (n: number) => n > 0 && <span className="ml-1 tabular-nums text-zinc-400">{n}</span>;
+  return <>
+    <div className="mt-4 rounded-[24px] bg-accent-600 p-5 text-white"><p className="text-[15px] text-white/75">Нужно выдать</p><p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight">{list ? money(sum) : '…'} <span className="text-[18px] font-semibold text-white/60">AED</span></p>{take.length > 0 && <p className="mt-1 text-[15px] tabular-nums text-white/75">{`Нужно получить: ${money(all(take))}`}</p>}</div>
+    {notes}
+    <Segments label="Выплаты" className="mt-4 w-full sm:w-[400px]" value={tab} onChange={setTab} options={[{ id: 'todo', name: 'К выплате', more: count(todo.length) }, { id: 'take', name: 'Получить', more: count(take.length) }, { id: 'done', name: 'Выдано' }]} />
+    {list && !shown.length && <p className="flex flex-col items-center gap-2 py-16 text-center text-[15px] text-zinc-500"><Check size={28} className="text-accent-600" />{tab === 'todo' ? 'Всё выдано' : tab === 'take' ? 'Получать пока нечего' : act ? 'За последние 90 дней выплат не было' : 'Выплат ещё не было'}</p>}
+    <div className="mt-4 grid items-start gap-4 sm:grid-cols-2">{shown.map(p => <Card key={p.key} p={p} links={links} act={act} onOff={onOff} />)}</div>
+  </>;
+}
+
+/** Money without a supplier: to whom or from whom, the numbers, how much. */
+function NewPayout({ onAsk, onClose }: { onAsk: (v: { kind: 'out' | 'in'; sum: number; name: string; phone: string; note: string }) => Promise<void>; onClose: () => void }) {
+  const [kind, setKind] = useState<'out' | 'in'>('out'), [typed, setTyped] = useState(''), [name, setName] = useState(''), [phone, setPhone] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const sum = readSum(typed), field = 'mt-2 w-full rounded-[14px] bg-black/[0.05] px-4 text-[16px] text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600';
+  const go = async () => { setBusy(true); setError(''); try { await onAsk({ kind, sum, name, phone, note }); onClose(); } catch (e) { setError((e as Error).message); setBusy(false); } };
+  return (
+    <Window label="Новая выплата" locked={busy || !!(typed || name || phone || note)} onClose={onClose}>
+      <Segments label="Что сделать" value={kind} onChange={setKind} options={[{ id: 'out', name: 'Выдать' }, { id: 'in', name: 'Получить' }]} />
+      <label className="mt-4 flex h-16 items-center gap-2 rounded-[16px] bg-black/[0.05] px-4 focus-within:ring-2 focus-within:ring-accent-600">
+        <input value={typed} onChange={e => setTyped(e.target.value)} onBlur={() => { if (sum) setTyped(amount(sum)); }} inputMode="decimal" autoComplete="off" placeholder="0" aria-label="Сумма" className="min-w-0 flex-1 bg-transparent text-[28px] font-bold tabular-nums tracking-tight text-zinc-900 !shadow-none !outline-none !ring-0 placeholder:text-zinc-300" />
+        <span className="shrink-0 text-[16px] font-medium text-zinc-500">AED</span>
+      </label>
+      <input value={name} onChange={e => setName(e.target.value)} maxLength={200} autoComplete="off" placeholder={kind === 'in' ? 'У кого взять' : 'Кому выдать'} aria-label="Имя" className={`${field} h-12`} />
+      <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} maxLength={60} autoComplete="off" placeholder="Номер, можно два через запятую" aria-label="Номер" className={`${field} h-12`} />
+      <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={1000} placeholder="Комментарий бухгалтеру" aria-label="Комментарий бухгалтеру" className={`${field} resize-none py-3 leading-snug`} />
+      <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">Бухгалтер увидит всё, что здесь написано</p>
+      {error && <p role="alert" className="mt-2 px-1 text-[14px] text-red-600">{error}</p>}
+      <button type="button" disabled={busy || !(sum > 0) || !(name.trim() || phone.trim())} onClick={() => void go()} className="mt-4 flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition disabled:opacity-40">{busy ? 'Подождите…' : 'Отправить бухгалтеру'}</button>
+      <button type="button" disabled={busy} onClick={onClose} className="mt-1 h-10 w-full text-[16px] text-accent-600">Отмена</button>
+    </Window>
+  );
+}
+
+/** For the owner: the page of the bookkeeper, with the supplier and the order. */
+export function PayoutsView({ owner, suppliers, onOpenOrder }: { owner: string; suppliers: Supplier[] | null; onOpenOrder?: OpenOrder }) {
+  const { ready, list, ask, takeBack } = usePayouts(owner, true), [adding, setAdding] = useState(false), [error, setError] = useState('');
+  const cards = useMemo(() => [...list].reverse().map((p): PayoutCard => {
+    const { supplier, proforma_id: id } = p;
+    if (!supplier || !id) return p;
+    const s = suppliers?.find(x => x.id === supplier || isCalled(x, supplier)), client = p.proformas?.client_code?.trim() ?? '', number = p.proformas?.number ?? '';
+    return { ...p, line: { name: s ? s.nick.trim() || s.company : supplier.toUpperCase(), order: [client, `Заказ ${number || 'без номера'}`].filter(Boolean).join(' · '), onOpen: onOpenOrder && (() => onOpenOrder({ id, confirmed: true })) } };
+  }), [list, suppliers, onOpenOrder]);
+  /** Taken from the bookkeeper, and the order is no longer «Запрошено». */
+  const cancel = async (ids: string[]) => {
+    try {
+      await takeBack(ids); setError('');
+      const gone = list.filter(p => ids.includes(p.id) && p.supplier && p.proforma_id), asked = gone.length ? (await pullAsked(owner)) ?? askedHere() : {};
+      for (const p of gone) { const s = suppliers?.find(x => x.id === p.supplier || isCalled(x, p.supplier!)), start = askedKey(p.proforma_id!, ''); for (const [k, m] of Object.entries(asked)) { const name = k.slice(start.length); if (m.asked && k.startsWith(start) && (name === p.supplier || (s && isCalled(s, name)))) setAsked(owner, k, false, m.sum); } }
+    } catch (e) { setError((e as Error).message); }
+  };
+  if (ready === 'wait') return <div className="mt-5"><Bones hero /></div>;
+  if (ready !== 'ok') return <p role="alert" className="mt-6 text-center text-[15px] text-zinc-500">Не удалось загрузить выплаты. Проверьте интернет</p>;
+  return <>
+    <PayoutCards list={cards} onOff={cancel} notes={<>
+      <button type="button" aria-haspopup="dialog" onClick={() => setAdding(true)} className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[16px] font-medium text-accent-700 transition hover:bg-white/70 sm:w-auto sm:px-6"><Plus size={19} />Выдать или получить без заказа</button>
+      {error && <p role="alert" className="mt-3 text-[14px] text-red-600">{error}</p>}
+    </>} />
+    {adding && <NewPayout onAsk={ask} onClose={() => setAdding(false)} />}
+  </>;
+}

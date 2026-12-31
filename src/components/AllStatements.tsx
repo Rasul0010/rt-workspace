@@ -61,7 +61,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [period, setPeriod] = useState('');
   const [slip, setSlip] = useState<File | null>(null); // the bank receipt chosen in «Оплатил»
   const slipInput = useRef<HTMLInputElement>(null);
-  const [more, setMore] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null); // «⋯» of an order
+  const [more, setMore] = useState<{ a: SupplierAccount; o: StatementOrder; sure?: boolean } | null>(null); // «⋯» of an order
   const [everyone, setEveryone] = useState(false); // «Оплатил всем» is pressed
   const [gone, setGone] = useState<string[]>([]), going = useRef<{ ids: string[]; until: number } | null>(null); // just paid: a tick, then the row goes
   const [slipsOf, setSlipsOf] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
@@ -149,8 +149,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <div className="mt-4 divide-y divide-black/[0.07] overflow-hidden rounded-[16px] bg-black/[0.03]">
           <button type="button" onClick={() => startPaid(a, [o])} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={item}>{m || o.clientPaid === 'yes' ? 'Оплатил' : 'Уже оплатил'}</button>
           <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} look={item} onPress={byHand ? () => { setMore(null); setSending({ a, o }); } : undefined} onAsked={sum => { mark(a, o, true, sum); setMore(null); }} />
-          {p && !p.done_at && <button type="button" onClick={() => { setMore(null); void payouts.takeBack([p.id]).catch(e => setWrong((e as Error).message)); }} className={item}>Отозвать у бухгалтера</button>}
-          {m && !p && <button type="button" onClick={() => { mark(a, o, false); setMore(null); }} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className={item}>Убрать «Запрошено»</button>}
+          {(m || p) && !p?.done_at && (more.sure ? <button type="button" onClick={() => { setMore(null); const off = () => { if (m) mark(a, o, false); }; if (p) void payouts.takeBack([p.id]).then(off, e => setWrong((e as Error).message)); else off(); }} className={item}><span className="text-red-600">Точно отменить?</span></button> : <button type="button" onClick={() => setMore({ ...more, sure: true })} aria-label={`Отменить запрос у заказа ${o.number}`} className={item}>Отменить запрос</button>)}
           {onOpenOrder && <button type="button" onClick={() => { setMore(null); onOpenOrder(o); }} className={item}>Открыть заказ</button>}
           <button type="button" onClick={() => { setMore(null); setOpen(a.key); }} className={item}>Все закупки и оплаты</button>
         </div>

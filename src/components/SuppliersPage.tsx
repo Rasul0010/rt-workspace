@@ -14,6 +14,7 @@ import PriceLists from './PriceLists';
 import AllStatements from './AllStatements';
 import { PlaceCard } from './DeliveryView';
 import { ReceiverCard } from './PayoutSheet';
+import { PayoutsView } from './PayoutCards';
 import SupplierFace from './SupplierFace';
 import Segments from './Segments';
 import SupplierStatement, { type OpenOrder } from './SupplierStatement';
@@ -43,7 +44,7 @@ const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium t
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<Supplier[] | null>(() => keptOf<Supplier[]>(`suppliers|${owner}`) ?? null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'list' | 'pay' | 'delivery' | 'statement'>('pay');
+  const [tab, setTab] = useState<'list' | 'pay' | 'payouts' | 'delivery' | 'statement'>('pay');
   const [counts, setCounts] = useState<{ pay: number; delivery: number }>({ pay: 0, delivery: 0 }); // what waits on the tabs
   const onCounts = useCallback((pay: number, delivery: number) => setCounts(c => ({ pay: pay < 0 ? c.pay : pay, delivery: delivery < 0 ? c.delivery : delivery })), []);
   const [names, setNames] = useState<string[]>(() => keptOf<string[]>(`suppliers|${owner}|names`) ?? []);
@@ -98,9 +99,9 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
     <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900">Поставщики</h1>
-        <Segments label="Раздел" className="w-full sm:ml-auto sm:w-[460px]" value={tab} onChange={id => { setTab(id); setFilter(false); }} options={([['pay', 'Оплата'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => ({ id, name, more: (id === 'pay' || id === 'delivery') && counts[id] > 0 && <span className={`ml-1 tabular-nums transition-colors ${tab === id ? 'text-accent-600' : 'text-zinc-400'}`}>{counts[id]}</span> }))} />
+        <Segments label="Раздел" className="w-full max-sm:[&_button]:px-0 max-sm:[&_button]:text-[13px] max-sm:[&_button]:tracking-tight sm:ml-auto sm:w-[560px]" value={tab} onChange={id => { setTab(id); setFilter(false); }} options={([['pay', 'Оплата'], ['payouts', 'Выплаты'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => ({ id, name, more: (id === 'pay' || id === 'delivery') && counts[id] > 0 && <span className={`ml-1 tabular-nums transition-colors ${tab === id ? 'text-accent-600' : 'text-zinc-400'}`}>{counts[id]}</span> }))} />
       </div>
-      {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} onCounts={onCounts} /> : <>
+      {tab === 'payouts' ? <PayoutsView owner={owner} suppliers={list} onOpenOrder={onOpenOrder} /> : tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} onCounts={onCounts} /> : <>
       <div className="relative mt-5 flex gap-2" data-filter>
         <div className="relative min-w-0 flex-1">
         <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
