@@ -89,11 +89,12 @@ export function useBrought(owner: string, on: boolean, at = '') {
   }, [owner, on, at]);
   const of = useCallback((order: string, refs: string[]) => first(done, refs.map(r => `${order}|${r}`)), [done]);
   /** null: not brought after all. */
-  const mark = useCallback(async (order: string, refs: string[], b: Brought | null) => {
+  const mark = useCallback(async (order: string, refs: string[], b: Brought | null, /** the order is over: what the page shows before it goes */ seen?: () => Promise<void>) => {
     const { error } = b ? await supabase.from('order_deliveries').upsert([{ owner, proforma_id: order, supplier: refs[0], day: b.day, address: b.address, ...(checks ? { missing: b.missing } : {}), at: new Date().toISOString() }], { onConflict: 'owner,proforma_id,supplier' })
       : await supabase.from('order_deliveries').delete().eq('owner', owner).eq('proforma_id', order).in('supplier', refs);
     if (error) throw new Error(FAILED);
-    setDone(l => { const n = { ...l }; for (const r of refs) delete n[`${order}|${r}`]; if (b) n[`${order}|${refs[0]}`] = b; return n; });
+    const put = () => setDone(l => { const n = { ...l }; for (const r of refs) delete n[`${order}|${r}`]; if (b) n[`${order}|${refs[0]}`] = b; return n; });
+    if (seen) void seen().then(put); else put(); // the window closes at once, the row a moment later
   }, [owner, checks]);
   return { ready, checks, of, mark };
 }

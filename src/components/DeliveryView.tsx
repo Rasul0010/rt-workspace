@@ -1,3 +1,4 @@
+import Bones from './Bones';
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPin, MessageCircle, MoreHorizontal } from 'lucide-react';
@@ -5,15 +6,17 @@ import { plural } from '../lib/watchdog';
 import { GROUP, GROUP_TITLE, HERO } from '../lib/sheet';
 import { type Supplier } from '../lib/suppliers';
 import { whoIs } from '../lib/supplierSums';
-import { showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
+import { showDate, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import CheckGoods from './CheckGoods';
 import { deliveryText, refsOf, stillShort, type Short, type useBrought, useOrderPlaces, usePlaces, type Place } from '../lib/supplierDelivery';
 import { WA_HOW, inClaude, keepWaHow, openWa, waHow, waNumbers, waTo, type WaHow } from '../lib/whatsapp';
 import { tellStuck } from './AskPayment';
+import Tick from './Tick';
+import { TICK, leaveRows, rowId, rowsOf, wait } from '../lib/leave';
 import type { OpenOrder } from './SupplierStatement';
 
 const CARD = 'overflow-hidden rounded-[20px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)]';
-const LIGHT = 'h-9 shrink-0 rounded-full bg-accent-50 px-3.5 text-[14px] font-medium text-accent-700 transition active:scale-[0.96] hover:bg-accent-100 disabled:opacity-40';
+const LIGHT = 'h-9 shrink-0 rounded-full bg-accent-50 px-3.5 text-[14px] font-medium text-accent-700 transition hover:bg-accent-100 disabled:opacity-40';
 const today = () => new Date().toLocaleDateString('sv-SE');
 const OFF = 'Доставка ещё не включена в базе', BROKEN = 'Не получилось загрузить. Проверьте интернет и обновите страницу';
 
@@ -43,9 +46,9 @@ function EditPlace({ name, now, like, order, onCommon, onSave, onClose }: { name
       <label className="mt-3 block"><span className="px-1 text-[14px] font-medium text-zinc-900">Инструкция</span><textarea value={v.how} onChange={e => setV({ ...v, how: e.target.value })} maxLength={5000} rows={7} placeholder="Время работы, кому звонить, как подписать коробки, какие нужны документы" className={area} /></label>
       <p className="mt-2 px-1 text-[13px] text-zinc-500">Поставщик получит этот текст так, как вы его напишете</p>
       {error && <p role="alert" className="mt-2 px-1 text-[14px] text-red-600">{error}</p>}
-      <button type="button" disabled={busy || !dirty} onClick={() => void save()} className="mt-4 h-12 w-full rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98] disabled:opacity-40">{busy ? 'Сохраняю…' : 'Сохранить'}</button>
-      <button type="button" disabled={busy} onClick={onClose} className="mt-1 h-10 w-full text-[16px] text-accent-600 active:opacity-50">Отмена</button>
-      {onCommon && <button type="button" disabled={busy} onClick={() => void save(onCommon)} className="h-9 w-full text-[14px] text-zinc-500 active:opacity-50">Убрать, доставлять по общему адресу</button>}
+      <button type="button" disabled={busy || !dirty} onClick={() => void save()} className="mt-4 h-12 w-full rounded-full bg-accent-600 text-[17px] font-medium text-white transition disabled:opacity-40">{busy ? 'Сохраняю…' : 'Сохранить'}</button>
+      <button type="button" disabled={busy} onClick={onClose} className="mt-1 h-10 w-full text-[16px] text-accent-600">Отмена</button>
+      {onCommon && <button type="button" disabled={busy} onClick={() => void save(onCommon)} className="h-9 w-full text-[14px] text-zinc-500">Убрать, доставлять по общему адресу</button>}
     </Window>
   );
 }
@@ -55,7 +58,7 @@ function SendPlace({ supplier, name, order, place, onClose }: { supplier?: Suppl
   const [how] = useState(waHow);
   const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i);
   const [number, setNumber] = useState(to.length < 2 ? to[0]?.n ?? '' : null); // null: several, not chosen yet
-  const text = deliveryText(order, place), line = 'block w-full rounded-[14px] bg-black/[0.04] px-4 py-2.5 text-left transition hover:bg-black/[0.07] active:bg-black/[0.1]';
+  const text = deliveryText(order, place), line = 'block w-full rounded-[14px] bg-black/[0.04] px-4 py-2.5 text-left transition hover:bg-black/[0.07]';
   const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); onClose(); if (!how) keepWaHow(h); openWa(n, text, h, () => tellStuck(text)); };
   const two = (a: string, b: string) => <><span className="block break-words text-[16px] font-medium text-zinc-900">{a}</span>{b && <span className="block text-[13px] tabular-nums text-zinc-500">{b}</span>}</>;
   return (
@@ -66,8 +69,8 @@ function SendPlace({ supplier, name, order, place, onClose }: { supplier?: Suppl
       <div className="mt-4 space-y-2">
         {number === null ? <><p className="px-1 text-[13px] text-zinc-500">Кому написать</p>{to.map(({ n, who }) => how ? <a key={n} {...waTo(n, text, how)} onClick={press(n, how)} className={line}>{two(who || `+${n}`, who && `+${n}`)}</a> : <button key={n} type="button" onClick={() => setNumber(n)} className={line}>{two(who || `+${n}`, who && `+${n}`)}</button>)}</>
           : !how ? <><p className="px-1 text-[13px] text-zinc-500">Через какой WhatsApp писать? Спросим один раз</p>{WA_HOW.map(h => <a key={h.id} {...waTo(number, text, h.id)} onClick={press(number, h.id)} className={line}>{two(h.label, h.about)}</a>)}</>
-          : <a {...waTo(number, text, how)} onClick={press(number, how)} className="flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98]">Открыть WhatsApp</a>}
-        <button type="button" onClick={onClose} className="h-10 w-full text-[16px] text-accent-600 active:opacity-50">Отмена</button>
+          : <a {...waTo(number, text, how)} onClick={press(number, how)} className="flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition">Открыть WhatsApp</a>}
+        <button type="button" onClick={onClose} className="h-10 w-full text-[16px] text-accent-600">Отмена</button>
       </div>
       {inClaude() && <p className="mt-1 text-center text-[13px] text-zinc-500">В Claude текст можно будет скопировать</p>}
     </Window>
@@ -91,19 +94,20 @@ export default function DeliveryView({ owner, list, suppliers, fits, brought, on
   const places = usePlaces(owner), single = useOrderPlaces(owner);
   const [editOne, setEditOne] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const [more, setMore] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null); // «⋯» of an order
+  const [gone, setGone] = useState<string[]>([]); // just delivered: a tick, then the row goes
   const [edit, setEdit] = useState(''), [send, setSend] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const [check, setCheck] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
   const note = (text: string) => <p className="py-16 text-center text-[15px] text-zinc-500">{text}</p>;
   if (places.ready === 'off' || brought.ready === 'off') return note(OFF);
   if (places.ready === 'error' || brought.ready === 'error' || single.ready === 'error') return note(BROKEN);
-  if (places.ready === 'wait' || brought.ready === 'wait' || single.ready === 'wait') return note('Загружаю…');
+  if (places.ready === 'wait' || brought.ready === 'wait' || single.ready === 'wait') return <Bones hero />;
   const who = (a: SupplierAccount) => whoIs(suppliers, a.company), refs = (a: SupplierAccount) => refsOf(who(a), a.key), nameOf = (a: SupplierAccount) => a.nick.trim() || a.company;
   const shortOf = (a: SupplierAccount, o: StatementOrder) => stillShort(brought.of(o.id, refs(a)), o.lines), isDone = (a: SupplierAccount, o: StatementOrder) => !!brought.of(o.id, refs(a)) && !shortOf(a, o).length;
   // the order's own address, otherwise the common one of the supplier
   const placeOf = (a: SupplierAccount, o: StatementOrder) => single.of(o.id, refs(a)) ?? places.of(refs(a));
   const used = (now?: Place) => { const seen = new Set(['|', `${now?.address ?? ''}|${now?.how ?? ''}`]); return [...Object.values(single.own).reverse(), ...Object.values(places.places)].flatMap(place => { const t = `${place.address}|${place.how}`; if (!place.address || seen.has(t)) return []; seen.add(t); return [{ name: place.address, place }]; }); };
-  const write = (a: SupplierAccount, o: StatementOrder, missing: Short[] | null) => brought.mark(o.id, refs(a), missing && { day: today(), address: placeOf(a, o)?.address ?? '', missing });
+  const write = (a: SupplierAccount, o: StatementOrder, missing: Short[] | null) => brought.mark(o.id, refs(a), missing && { day: today(), address: placeOf(a, o)?.address ?? '', missing }, missing && !missing.length ? async () => { const id = rowId(a.key, o.id); setGone(l => [...l, id]); await wait(TICK); await leaveRows([id]); setGone(l => l.filter(x => x !== id)); } : undefined);
   const rows = list.map(a => ({ a, orders: a.orders.filter(o => !o.over).sort((x, y) => x.date.localeCompare(y.date)) }));
   const part = (done: boolean) => rows.map(r => ({ a: r.a, orders: r.orders.filter(o => isDone(r.a, o) === done) })).filter(r => r.orders.length);
   // what did not come whole first, then the oldest
@@ -122,37 +126,37 @@ export default function DeliveryView({ owner, list, suppliers, fits, brought, on
   const row = (a: SupplierAccount, o: StatementOrder, name: ReactNode, over: boolean) => {
     const b = brought.of(o.id, refs(a)), off = busy === `${a.key}|${o.id}`, short = over ? [] : shortOf(a, o), to = placeOf(a, o), number = `Заказ ${o.number || 'без номера'}`, days = over ? 0 : daysOf(o);
     const about = <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="block max-w-full break-words py-0.5 text-left text-[14px] leading-snug text-zinc-500 enabled:hover:text-accent-700">
-      <span className={name ? '' : 'font-medium text-zinc-700'}>{o.client || number}</span>{` · ${[o.client && number, showDay(o.date), plural(o.lines.length, 'позиция', 'позиции', 'позиций')].filter(Boolean).join(' · ')}`}{days >= 3 && <span className={days >= 7 ? 'text-amber-700' : ''}>{` · ждём ${plural(days, 'день', 'дня', 'дней')}`}</span>}
-      {short.length > 0 && b && <span className="block text-[13px] text-amber-700">{`Привезли ${o.lines.length - short.length} из ${o.lines.length}, ${showDay(b.day)}. Не хватает: `}{short.slice(0, 3).map(s => `${s.article || 'Товар'} ${s.left} шт${s.bad > 0 ? `, из них брак ${s.bad}` : ''}`).join('; ')}{short.length > 3 && ` и ещё ${short.length - 3}`}</span>}
+      <span className={name ? '' : 'font-medium text-zinc-700'}>{o.client || number}</span>{o.client && ` · ${number}`}{days > 0 && <span className={days >= 7 ? 'text-amber-700' : ''}>{` · ждём ${plural(days, 'день', 'дня', 'дней')}`}</span>}
+      {short.length > 0 && b && <span className="block text-[13px] text-amber-700">{`Привезли ${o.lines.length - short.length} из ${o.lines.length}, ${showDate(b.day)}. Не хватает: `}{short.slice(0, 3).map(s => `${s.article || 'Товар'} ${s.left} шт${s.bad > 0 ? `, из них брак ${s.bad}` : ''}`).join('; ')}{short.length > 3 && ` и ещё ${short.length - 3}`}</span>}
     </button>;
-    const where = over ? <p className="break-words text-[14px] leading-snug text-zinc-500">{b && ['Доставлено ' + showDay(b.day), b.address].filter(Boolean).join(' · ')}</p>
-      : <button type="button" aria-haspopup="dialog" onClick={() => editPlace(a, o)} aria-label={`Адрес заказа ${label(a, o)}`} className="flex max-w-full items-start gap-1 py-0.5 text-left text-[14px] leading-snug text-accent-600 active:opacity-50"><MapPin size={15} className="mt-[2px] shrink-0" /><span className="line-clamp-2 min-w-0 break-words">{to?.address || (to?.how ? 'Есть инструкция, добавить адрес' : 'Указать адрес')}</span></button>;
-    const act = <div className={`flex shrink-0 items-center gap-1 ${fits ? '' : '-mr-1.5'}`}>
-      {!over && (to?.address || to?.how) && <button type="button" aria-haspopup="dialog" onClick={() => setSend({ a, o })} title="Отправить адрес" aria-label={`Отправить адрес ${label(a, o)}`} className={`flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium text-accent-700 transition hover:bg-black/[0.04] active:scale-[0.96] ${fits ? 'px-3' : 'w-9'}`}><MessageCircle size={18} />{fits && 'Отправить адрес'}</button>}
+    const where = over ? <p className="break-words text-[14px] leading-snug text-zinc-500">{b && ['Доставлено ' + showDate(b.day), b.address].filter(Boolean).join(' · ')}</p>
+      : <button type="button" aria-haspopup="dialog" onClick={() => editPlace(a, o)} aria-label={`Адрес заказа ${label(a, o)}`} className="flex max-w-full items-start gap-1 py-0.5 text-left text-[14px] leading-snug text-accent-600"><MapPin size={15} className="mt-[2px] shrink-0" /><span className="line-clamp-2 min-w-0 break-words">{to?.address || (to?.how ? 'Есть инструкция, добавить адрес' : 'Указать адрес')}</span></button>;
+    const act = gone.includes(rowId(a.key, o.id)) ? <div className="flex shrink-0 items-center gap-1"><Tick wide /><span className={fits ? 'w-9' : 'w-[30px]'} /></div> : <div className={`flex shrink-0 items-center gap-1 ${fits ? '' : '-mr-1.5'}`}>
+      {!over && (to?.address || to?.how) && <button type="button" aria-haspopup="dialog" onClick={() => setSend({ a, o })} title="Отправить адрес" aria-label={`Отправить адрес ${label(a, o)}`} className={`flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[14px] font-medium text-accent-700 transition hover:bg-black/[0.04] ${fits ? 'px-3' : 'w-9'}`}><MessageCircle size={18} />{fits && 'Отправить адрес'}</button>}
       {!over && <button type="button" disabled={off} onClick={() => bring(a, o)} aria-label={`Доставил ${label(a, o)}`} className={LIGHT}>Доставил</button>}
-      <button type="button" aria-haspopup="dialog" disabled={off} onClick={() => setMore({ a, o })} aria-label={`Ещё: ${label(a, o)}`} title="Ещё" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-black/[0.05] hover:text-zinc-700 active:scale-95"><MoreHorizontal size={19} /></button>
+      <button type="button" aria-haspopup="dialog" disabled={off} onClick={() => setMore({ a, o })} aria-label={`Ещё: ${label(a, o)}`} title="Ещё" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-black/[0.05] hover:text-zinc-700"><MoreHorizontal size={19} /></button>
     </div>;
-    return fits ? <div key={o.id} className="flex items-center gap-4 px-5 py-2.5"><div className="min-w-0 flex-1">{name}{about}{where}</div>{act}</div>
-      : <div key={o.id} className="px-4 py-2.5">{name}{about}<div className="flex items-center justify-between gap-2"><div className="min-w-0 flex-1">{where}</div>{act}</div></div>;
+    return fits ? <div key={o.id} data-rows={rowId(a.key, o.id)} className="flex items-center gap-4 px-5 py-2.5"><div className="min-w-0 flex-1">{name}{about}{where}</div>{act}</div>
+      : <div key={o.id} data-rows={rowId(a.key, o.id)} className="px-4 py-2.5">{name}{about}<div className="flex items-center justify-between gap-2"><div className="min-w-0 flex-1">{where}</div>{act}</div></div>;
   };
   const group = (title: string, hint: string, l: typeof rows, over: boolean) => l.length > 0 && (
-    <section aria-label={title}>
+    <section aria-label={title} data-rows={rowsOf(l.flatMap(r => r.orders.map(o => rowId(r.a.key, o.id))))}>
       <h2 className="mb-2 flex items-baseline justify-between gap-3 px-1 text-[20px] font-bold tracking-tight text-zinc-900">{title}<span className="text-right text-[14px] font-normal tracking-normal text-zinc-500">{hint}</span></h2>
       <div className={`divide-y divide-black/[0.07] ${CARD}`}>{l.map(({ a, orders: of }) => {
         const name = <p className="break-words text-[16px] font-semibold leading-snug tracking-tight text-zinc-900">{nameOf(a)}</p>;
-        return of.length === 1 ? <div key={a.key}>{row(a, of[0], name, over)}</div>
-          : <div key={a.key} className="pb-1"><div className={`pb-1.5 pt-2.5 ${fits ? 'px-5' : 'px-4'}`}>{name}<p className="text-[14px] text-zinc-500">{orders(of.length)}</p></div><div className={`divide-y divide-black/[0.05] border-l-2 border-black/[0.06] ${fits ? 'ml-5' : 'ml-4'}`}>{of.map(o => row(a, o, null, over))}</div></div>;
+        return of.length === 1 ? <div key={a.key} data-rows={rowId(a.key, of[0].id)}>{row(a, of[0], name, over)}</div>
+          : <div key={a.key} data-rows={rowsOf(of.map(o => rowId(a.key, o.id)))} className="pb-1"><div className={`pb-1.5 pt-2.5 ${fits ? 'px-5' : 'px-4'}`}>{name}<p className="text-[14px] text-zinc-500">{orders(of.length)}</p></div><div className={`divide-y divide-black/[0.05] border-l-2 border-black/[0.06] ${fits ? 'ml-5' : 'ml-4'}`}>{of.map(o => row(a, o, null, over))}</div></div>;
       })}</div>
     </section>
   );
   const all = waiting.flatMap(r => r.orders.map(o => ({ a: r.a, o }))), long = all.filter(x => daysOf(x.o) >= 7).length, part2 = all.filter(x => shortOf(x.a, x.o).length > 0).length;
   /** Everything else that can be done with an order. */
   const moreOf = more && (() => {
-    const { a, o } = more, over = isDone(a, o), to = placeOf(a, o), item = 'flex min-h-[48px] w-full items-center px-4 text-left text-[16px] text-zinc-900 transition-colors hover:bg-black/[0.03] active:bg-black/[0.05]', then = (f: () => void) => () => { setMore(null); f(); };
+    const { a, o } = more, over = isDone(a, o), to = placeOf(a, o), item = 'flex min-h-[48px] w-full items-center px-4 text-left text-[16px] text-zinc-900 transition-colors hover:bg-black/[0.03]', then = (f: () => void) => () => { setMore(null); f(); };
     return (
       <Window label="Действия с доставкой" onClose={() => setMore(null)}>
         <p className="break-words text-center text-[17px] font-semibold tracking-tight text-zinc-900">{nameOf(a)}</p>
-        <p className="mt-0.5 break-words text-center text-[14px] text-zinc-500">{[o.client, `Заказ ${o.number || 'без номера'}`, showDay(o.date)].filter(Boolean).join(' · ')}</p>
+        <p className="mt-0.5 break-words text-center text-[14px] text-zinc-500">{[o.client, `Заказ ${o.number || 'без номера'}`, showDate(o.date), plural(o.lines.length, 'позиция', 'позиции', 'позиций')].filter(Boolean).join(' · ')}</p>
         <div className="mt-4 divide-y divide-black/[0.07] overflow-hidden rounded-[16px] bg-black/[0.03]">
           {over ? <button type="button" onClick={then(() => void mark(a, o, false))} aria-label={`Вернуть в ожидание ${label(a, o)}`} className={item}>Ещё не доставил, вернуть</button> : <>
             {(to?.address || to?.how) && <button type="button" onClick={then(() => setSend({ a, o }))} className={item}>Отправить адрес</button>}
@@ -160,7 +164,7 @@ export default function DeliveryView({ owner, list, suppliers, fits, brought, on
             <button type="button" onClick={then(() => setEdit(a.key))} aria-label={`Адрес доставки ${nameOf(a)}`} className={item}>Общий адрес поставщика</button></>}
           {onOpenOrder && <button type="button" onClick={then(() => onOpenOrder(o))} className={item}>Открыть заказ</button>}
         </div>
-        <button type="button" onClick={() => setMore(null)} className="mt-2 h-10 w-full text-[16px] text-accent-600 active:opacity-50">Закрыть</button>
+        <button type="button" onClick={() => setMore(null)} className="mt-2 h-10 w-full text-[16px] text-accent-600">Закрыть</button>
       </Window>
     );
   })();
@@ -195,7 +199,7 @@ export function PlaceCard({ owner, supplier, suppliers }: { owner: string; suppl
     <section>
       <h3 className={GROUP_TITLE}>Куда доставляет товар</h3>
       <div className={GROUP}>{p?.address && text('Адрес', p.address)}{p?.how && text('Инструкция', p.how)}
-        <button type="button" onClick={() => setOpen(true)} className="min-h-[46px] w-full px-4 text-left text-[15px] text-accent-600 active:bg-black/[0.04]">{p?.address || p?.how ? 'Изменить адрес и инструкцию' : 'Добавить адрес и инструкцию'}</button></div>
+        <button type="button" onClick={() => setOpen(true)} className="min-h-[46px] w-full px-4 text-left text-[15px] text-accent-600">{p?.address || p?.how ? 'Изменить адрес и инструкцию' : 'Добавить адрес и инструкцию'}</button></div>
       {open && <EditPlace name={supplier.company} now={p} like={likeOthers(places.places, suppliers, refs)} onSave={v => places.save(refs, v)} onClose={() => setOpen(false)} />}
     </section>
   );

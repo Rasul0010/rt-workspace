@@ -1,3 +1,4 @@
+import Bones from './Bones';
 import { useEffect, useMemo, useState } from 'react';
 import { takeFocus } from '../lib/focus';
 import { Search, X, Plus, ChevronRight, Archive, Trash2, ShoppingBag, LayoutGrid, Banknote, Globe, Building2, CircleDashed, Wallet, Truck, Layers, Check } from 'lucide-react';
@@ -308,7 +309,7 @@ export default function OrdersPage({ owner, onOpen, onCreate, onOpenList }: {
       {/* List: one table, mostly grey; colour only as a small muted dot on each status */}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 pb-6 pt-1">
         {loading ? (
-          <div className="flex h-40 items-center justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-700" /></div>
+          <Bones className="" rows={8} />
         ) : shown.length === 0 ? (
           <p className="py-16 text-center text-sm text-zinc-400">Ничего не найдено</p>
         ) : (

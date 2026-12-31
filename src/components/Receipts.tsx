@@ -20,8 +20,8 @@ export default function Receipts({ about, list, onAdd, onRemove, onClose }: { ab
             {sure === r.id ? <button type="button" disabled={busy} onClick={() => void run(() => onRemove(r))} className="h-7 shrink-0 rounded-full bg-red-50 px-2.5 text-[12px] font-medium text-red-600">Удалить</button> : <button type="button" onClick={() => setSure(r.id)} title="Удалить файл" aria-label={`Удалить файл ${r.name}`} className="shrink-0 rounded-full p-1.5 text-zinc-400"><X size={15} /></button>}
           </div>)}
           <input ref={picker} type="file" accept={RECEIPT_TYPES} className="hidden" aria-label="Файл чека" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(() => onAdd(f)); }} />
-          <button type="button" disabled={busy} onClick={() => picker.current?.click()} className={`h-12 w-full rounded-full text-[17px] font-medium transition active:scale-[0.98] disabled:opacity-40 ${list.length ? 'bg-accent-50 text-accent-700' : 'bg-accent-600 text-white'}`}>{busy ? 'Подождите…' : list.length ? 'Добавить ещё' : 'Добавить фото или PDF'}</button>
-          <button type="button" disabled={busy} onClick={onClose} className="h-10 w-full text-[16px] text-accent-600 active:opacity-50">Закрыть</button>
+          <button type="button" disabled={busy} onClick={() => picker.current?.click()} className={`h-12 w-full rounded-full text-[17px] font-medium transition disabled:opacity-40 ${list.length ? 'bg-accent-50 text-accent-700' : 'bg-accent-600 text-white'}`}>{busy ? 'Подождите…' : list.length ? 'Добавить ещё' : 'Добавить фото или PDF'}</button>
+          <button type="button" disabled={busy} onClick={onClose} className="h-10 w-full text-[16px] text-accent-600">Закрыть</button>
         </div>
         {error && <p role="alert" className="text-center text-[14px] text-red-600">{error}</p>}
       </div>

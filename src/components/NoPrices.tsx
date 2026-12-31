@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { readSum } from './AskPayment';
-import { showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
+import { showDate, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 
 /** The user wants it from the new year on: goods of older orders are left as they are. */
 const SINCE = '2027-01-01', FEW = 5;
@@ -32,12 +32,12 @@ export default function NoPrices({ owner, list, onSaved, onOpenOrder }: { owner:
       <div className="divide-y divide-black/[0.07]">
         {seen.map(({ a, o, l }) => { const name = l.article || l.description || 'Товар'; return (
           <form key={l.id} onSubmit={e => { e.preventDefault(); void save(l.id); }} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-            <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="min-w-[180px] flex-1 text-left"><span className="block break-words text-[15px] font-semibold text-zinc-900">{[name, l.brand].filter(Boolean).join(' · ')}</span><span className="block break-words text-[13px] text-zinc-500">{[a.nick.trim() || a.company, o.client || o.number, showDay(o.date), `${l.quantity} шт`].filter(Boolean).join(' · ')}</span></button>
+            <button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="min-w-[180px] flex-1 text-left"><span className="block break-words text-[15px] font-semibold text-zinc-900">{[name, l.brand].filter(Boolean).join(' · ')}</span><span className="block break-words text-[13px] text-zinc-500">{[a.nick.trim() || a.company, o.client || o.number, showDate(o.date), `${l.quantity} шт`].filter(Boolean).join(' · ')}</span></button>
             <div className="ml-auto flex shrink-0 items-center gap-2"><label className="flex h-9 items-center gap-1.5 rounded-[10px] bg-black/[0.05] px-3 focus-within:ring-2 focus-within:ring-accent-600"><input value={typed[l.id] ?? ''} onChange={e => setTyped(t => ({ ...t, [l.id]: e.target.value }))} inputMode="decimal" autoComplete="off" placeholder="0.00" aria-label={`Цена закупки ${name}`} className="w-[76px] bg-transparent text-right text-[16px] tabular-nums text-zinc-900 !shadow-none !outline-none !ring-0" /><span className="text-[13px] text-zinc-500">AED</span></label>
-              <button type="submit" disabled={!!busy || !readSum(typed[l.id] ?? '')} aria-label={`Сохранить цену ${name}`} className="h-9 rounded-full bg-accent-600 px-3.5 text-[14px] font-medium text-white transition active:scale-[0.96] disabled:opacity-40">{busy === l.id ? 'Сохраняю…' : 'Сохранить'}</button></div>
+              <button type="submit" disabled={!!busy || !readSum(typed[l.id] ?? '')} aria-label={`Сохранить цену ${name}`} className="h-9 rounded-full bg-accent-600 px-3.5 text-[14px] font-medium text-white transition disabled:opacity-40">{busy === l.id ? 'Сохраняю…' : 'Сохранить'}</button></div>
           </form>
         ); })}
-        {seen.length < goods.length && <button type="button" onClick={() => setWhole(true)} className="min-h-[46px] w-full px-4 text-left text-[15px] text-accent-600 active:bg-black/[0.04]">Показать ещё {goods.length - FEW}</button>}
+        {seen.length < goods.length && <button type="button" onClick={() => setWhole(true)} className="min-h-[46px] w-full px-4 text-left text-[15px] text-accent-600">Показать ещё {goods.length - FEW}</button>}
       </div>
     </section>
   );

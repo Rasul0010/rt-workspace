@@ -609,7 +609,7 @@ export default function DogTalk(props: Props) {
             <div key={li} data-last={li === lastRow ? '' : undefined}>
               {l.role === 'user' ? <p className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-[20px] bg-accent-600 px-3.5 py-2 text-[15px] leading-[1.35] text-white">{ownTask(l.text)}{[...(l.files ?? []).slice(0, (l.files?.length ?? 0) > 5 ? 3 : 5), ...((l.files?.length ?? 0) > 5 ? [`и ещё ${l.files!.length - 3}`] : [])].map((f, i) => <span key={i} className="flex items-center gap-1 text-[13px] text-white/80"><Paperclip size={11} className="shrink-0" />{f}</span>)}</p> : <Answer text={l.text} onRead={readLine} />}
               {l.letter && <DogLetter owner={owner} client={l.letter.client} letter={l.letter} />}
-              {toDo(l).length > 2 && <button type="button" disabled={busy} onClick={() => { drop(); onHush(); void doCards(li, toDo(l), false); }} className="mt-2 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98] hover:bg-accent-700 disabled:opacity-50">Сделать всё: {toDo(l).length}</button>}
+              {toDo(l).length > 2 && <button type="button" disabled={busy} onClick={() => { drop(); onHush(); void doCards(li, toDo(l), false); }} className="mt-2 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition hover:bg-accent-700 disabled:opacity-50">Сделать всё: {toDo(l).length}</button>}
               {l.cards?.map((c, ci) => {
                 const d = describe(c), goods = linesOf(c);
                 return (
@@ -620,9 +620,9 @@ export default function DogTalk(props: Props) {
                       <span className="mt-0.5 block break-words text-[13px] leading-snug text-zinc-500">{toEn(d.text)}</span>
                       {c.note && <span className={`mt-0.5 block text-[13px] ${c.state === 'error' ? 'text-red-500' : 'text-emerald-600'}`}>{toEn(c.note)}</span>}
                     </span>
-                    {c.state === 'done' && c.place && <button onClick={() => { onGo(c.place!, true); onOpenPlace(li, ci); }} className="h-8 shrink-0 rounded-full bg-white px-3.5 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-zinc-50">Показать</button>}
-                    {c.state === 'done' && c.undo && <button onClick={() => { drop(); void putBack(c.undo!, false); }} className="h-8 shrink-0 rounded-full bg-white px-3.5 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-zinc-50">Отменить</button>}
-                    {c.state !== 'done' && <button onClick={() => { drop(); void act(li, ci); }} disabled={c.state === 'busy'} className="h-8 shrink-0 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700 disabled:opacity-50">{c.state === 'busy' ? '…' : toEn(d.button)}</button>}
+                    {c.state === 'done' && c.place && <button onClick={() => { onGo(c.place!, true); onOpenPlace(li, ci); }} className="h-8 shrink-0 rounded-full bg-white px-3.5 text-[14px] font-medium text-accent-600 transition hover:bg-zinc-50">Показать</button>}
+                    {c.state === 'done' && c.undo && <button onClick={() => { drop(); void putBack(c.undo!, false); }} className="h-8 shrink-0 rounded-full bg-white px-3.5 text-[14px] font-medium text-accent-600 transition hover:bg-zinc-50">Отменить</button>}
+                    {c.state !== 'done' && <button onClick={() => { drop(); void act(li, ci); }} disabled={c.state === 'busy'} className="h-8 shrink-0 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition hover:bg-accent-700 disabled:opacity-50">{c.state === 'busy' ? '…' : toEn(d.button)}</button>}
                     </div>
                     {goods.length > 0 && <Table rows={goods.map(r => r.map(toEn))} />}
                   </div>
@@ -634,12 +634,12 @@ export default function DogTalk(props: Props) {
           <div ref={end} />
         </div>
       )}
-      {!item && !busy && !order && review.n > 0 && props.others > 0 && !review.rest && <div className="shrink-0 px-4 pt-2"><button type="button" onClick={() => { drop(); onHush(); now.current.onReview(true); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-accent-100">Остальное: {props.others}</button></div>}
+      {!item && !busy && !order && review.n > 0 && props.others > 0 && !review.rest && <div className="shrink-0 px-4 pt-2"><button type="button" onClick={() => { drop(); onHush(); now.current.onReview(true); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition hover:bg-accent-100">Остальное: {props.others}</button></div>}
       {item && !busy && (
         <div className="flex shrink-0 flex-wrap gap-1.5 px-4 pt-2">
-          {item.letter && <button type="button" onClick={() => { drop(); onHush(); showLetter(item.client, item.letter!, false); }} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700">Написать клиенту</button>}
-          <button type="button" onClick={() => { drop(); onHush(); next(false); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-accent-100">Дальше</button>
-          <button type="button" onClick={() => { drop(); onHush(); readRest(false); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-accent-100">Всё сразу</button>
+          {item.letter && <button type="button" onClick={() => { drop(); onHush(); showLetter(item.client, item.letter!, false); }} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition hover:bg-accent-700">Написать клиенту</button>}
+          <button type="button" onClick={() => { drop(); onHush(); next(false); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition hover:bg-accent-100">Дальше</button>
+          <button type="button" onClick={() => { drop(); onHush(); readRest(false); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition hover:bg-accent-100">Всё сразу</button>
         </div>
       )}
       {(files.length > 0 || reading) && (
@@ -652,13 +652,13 @@ export default function DogTalk(props: Props) {
       {note && <p className="px-4 pt-2 text-[12px] text-red-500">{toEn(note)}</p>}
       <form onSubmit={e => { e.preventDefault(); void send(text); }} className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-2.5">
         <input ref={picker} type="file" multiple accept={FILE_TYPES} className="hidden" aria-label="Файлы для Джорджика" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; void attach(l); }} />
-        <button type="button" onClick={() => picker.current?.click()} disabled={busy || reading} title="Фото или файл" aria-label="Фото или файл" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-zinc-600 transition active:scale-95 hover:bg-black/[0.08] disabled:opacity-50"><Plus size={19} /></button>
+        <button type="button" onClick={() => picker.current?.click()} disabled={busy || reading} title="Фото или файл" aria-label="Фото или файл" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-zinc-600 transition hover:bg-black/[0.08] disabled:opacity-50"><Plus size={19} /></button>
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-black/[0.12] bg-white pr-1 transition-colors focus-within:border-black/[0.22]">
         <input value={props.held ?? text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); else openMic?.(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label={(props.hint && toEn(props.hint)) ?? 'Задание для Джорджика'}
           placeholder={listening || props.held !== null ? 'Слушаю…' : (props.hint && toEn(props.hint)) ?? 'Спросите Джорджика'} className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
         {canHear && (listening || props.talking || !text.trim()) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
-          className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition active:scale-95 disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
-        {(filled || !canHear) && !listening && <button type="submit" disabled={busy || reading || !filled} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}
+          className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
+        {(filled || !canHear) && !listening && <button type="submit" disabled={busy || reading || !filled} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}
         </div>
       </form>
     </div>

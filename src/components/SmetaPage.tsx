@@ -1,3 +1,4 @@
+import Bones from './Bones';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -289,7 +290,7 @@ export default function SmetaPage({ onConfirmed, owner, onReturn }: Props) {
                   </button>
                   <button
                     onClick={openCreate}
-                    className="flex items-center gap-2 rounded-xl bg-accent-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition-all hover:bg-accent-700 active:scale-95"
+                    className="flex items-center gap-2 rounded-xl bg-accent-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition-all hover:bg-accent-700"
                   >
                     <Plus size={16} strokeWidth={2.5} />
                     Создать
@@ -393,9 +394,7 @@ export default function SmetaPage({ onConfirmed, owner, onReturn }: Props) {
               </div>
             )
           ) : loading ? (
-            <div className="flex h-48 items-center justify-center">
-              <div className="h-7 w-7 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-900" />
-            </div>
+            <Bones className="" rows={8} />
           ) : proformas.length === 0 ? (
             <EmptyState
               icon={FileText}
@@ -563,7 +562,7 @@ export default function SmetaPage({ onConfirmed, owner, onReturn }: Props) {
               </button>
               <button
                 onClick={() => void clearAllTrash()}
-                className="flex-1 rounded-xl bg-red-500 py-2.5 text-sm font-semibold text-white transition-all hover:bg-red-600 active:scale-95"
+                className="flex-1 rounded-xl bg-red-500 py-2.5 text-sm font-semibold text-white transition-all hover:bg-red-600"
               >
                 Удалить всё
               </button>
@@ -589,7 +588,7 @@ export default function SmetaPage({ onConfirmed, owner, onReturn }: Props) {
               </button>
               <button
                 onClick={() => void trashProforma(deletingId)}
-                className="flex-1 rounded-xl bg-red-500 py-2.5 text-sm font-semibold text-white transition-all hover:bg-red-600 active:scale-95"
+                className="flex-1 rounded-xl bg-red-500 py-2.5 text-sm font-semibold text-white transition-all hover:bg-red-600"
               >
                 В корзину
               </button>

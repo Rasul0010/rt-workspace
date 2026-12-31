@@ -1,3 +1,4 @@
+import Bones from './Bones';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tr } from '../lib/lang';
 import { takeFocus } from '../lib/focus';
@@ -702,9 +703,7 @@ export default function RequestsPage({ owner, onOpenProforma, onCreateSmeta }: P
       {/* Board */}
       <main className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden px-6 pb-6 pt-1">
         {loading ? (
-          <div className="flex h-full items-center justify-center">
-            <div className="h-7 w-7 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-700" />
-          </div>
+          <Bones className="" columns />
         ) : (
           <div
             className={`grid h-full gap-4 ${isGsn ? 'min-w-[320px] grid-cols-1 max-w-3xl mx-auto' : 'min-w-[1040px] grid-cols-4'}`}

@@ -59,7 +59,7 @@ export function AskNotes() {
   return createPortal(
     <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => tell(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
-      <button type="button" onClick={() => void navigator.clipboard.writeText(now.text).then(() => { tell({ ...now, copied: true }); now.onCopy(); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition active:scale-[0.98]">{now.copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
+      <button type="button" onClick={() => void navigator.clipboard.writeText(now.text).then(() => { tell({ ...now, copied: true }); now.onCopy(); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition">{now.copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
     </div>, document.body);
 }
 
@@ -80,7 +80,7 @@ export default function AskPayment({ supplier, sum, order, asked = false, quiet 
   const to = (supplier?.sellers ?? []).flatMap(s => waNumbers(s.phone).map(n => ({ n, who: s.name.trim() }))).filter((x, i, l) => l.findIndex(y => y.n === x.n) === i);
   const asking = readSum(typed), changed = Math.abs(asking - sum) > 0.004;
   const text = paymentText(asking, order), title = `Отправить в WhatsApp, как получить оплату за ${order}`;
-  const look = own ?? 'flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[14px] font-medium transition active:scale-[0.96] ' + (small ? 'w-9 ' : 'px-3.5 ') + (asked || quiet ? 'bg-black/[0.05] text-zinc-600 hover:bg-black/[0.08]' : small ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-accent-600 text-white hover:bg-accent-700');
+  const look = own ?? 'flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[14px] font-medium transition ' + (small ? 'w-9 ' : 'px-3.5 ') + (asked || quiet ? 'bg-black/[0.05] text-zinc-600 hover:bg-black/[0.08]' : small ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-accent-600 text-white hover:bg-accent-700');
   const inside = <><MessageCircle size={17} />{!small && <span>{asked ? own ? 'Запросить ещё раз' : 'Ещё раз' : 'Запросить'}</span>}</>;
   const press = (n: string, h: WaHow) => (e: MouseEvent) => { e.preventDefault(); if (!asking) return; setOpen(false); tell(null);
     // Both in the press itself: Safari opens a program only then, never after a wait.
@@ -89,8 +89,8 @@ export default function AskPayment({ supplier, sum, order, asked = false, quiet 
     if (!how) keepWaHow(h);
     if (!inClaude()) onAsked?.(asking); // there nothing can open; copied by hand counts below
   };
-  const line = 'block w-full rounded-[14px] px-4 py-2.5 text-left transition ' + (asking ? 'bg-black/[0.04] hover:bg-black/[0.07] active:bg-black/[0.1]' : 'pointer-events-none bg-black/[0.03] opacity-40');
-  const main = 'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98] ' + (asking ? '' : 'pointer-events-none opacity-40');
+  const line = 'block w-full rounded-[14px] px-4 py-2.5 text-left transition ' + (asking ? 'bg-black/[0.04] hover:bg-black/[0.07]' : 'pointer-events-none bg-black/[0.03] opacity-40');
+  const main = 'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition ' + (asking ? '' : 'pointer-events-none opacity-40');
   const two = (a: string, b: string) => <><span className="block break-words text-[16px] font-medium text-zinc-900">{a}</span>{b && <span className="block text-[13px] tabular-nums text-zinc-500">{b}</span>}</>;
   const sheet = open && createPortal(
     <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-[14vh]" onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget) setOpen(false); }}>
@@ -101,7 +101,7 @@ export default function AskPayment({ supplier, sum, order, asked = false, quiet 
           <input value={typed} onChange={e => setTyped(e.target.value)} onFocus={e => e.target.select()} onBlur={() => { if (asking) setTyped(amount(asking)); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go.current?.click(); } }} autoFocus={!onPhone()} inputMode="decimal" autoComplete="off" aria-label="Сумма запроса" className="min-w-0 flex-1 bg-transparent text-[28px] font-bold tabular-nums tracking-tight text-zinc-900 !shadow-none !outline-none !ring-0" />
           <span className="shrink-0 text-[16px] font-medium text-zinc-500">AED</span>
         </label>
-        <div className="mt-2 flex min-h-[24px] items-center justify-between gap-3 px-1 text-[14px] text-zinc-500"><span>Осталось оплатить: {amount(sum)}</span>{changed && <button type="button" onClick={() => setTyped(amount(sum))} className="shrink-0 text-accent-600 active:opacity-50">Вернуть сумму</button>}</div>
+        <div className="mt-2 flex min-h-[24px] items-center justify-between gap-3 px-1 text-[14px] text-zinc-500"><span>Осталось оплатить: {amount(sum)}</span>{changed && <button type="button" onClick={() => setTyped(amount(sum))} className="shrink-0 text-accent-600">Вернуть сумму</button>}</div>
         <div className="mt-3 space-y-2">
           {!how ? <>
             <p className="px-1 text-[13px] text-zinc-500">Через какой WhatsApp писать? Спросим один раз</p>
@@ -110,7 +110,7 @@ export default function AskPayment({ supplier, sum, order, asked = false, quiet 
             <p className="px-1 text-[13px] text-zinc-500">Кому написать</p>
             {to.map(({ n, who }) => <a key={n} {...waTo(n, text, how)} onClick={press(n, how)} className={line}>{two(who || `+${n}`, who && `+${n}`)}</a>)}
           </>}
-          <button type="button" onClick={() => setOpen(false)} className="h-10 w-full text-[16px] text-accent-600 active:opacity-50">Отмена</button>
+          <button type="button" onClick={() => setOpen(false)} className="h-10 w-full text-[16px] text-accent-600">Отмена</button>
         </div>
       </div>
     </div>, document.body);

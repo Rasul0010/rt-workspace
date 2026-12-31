@@ -129,21 +129,24 @@ button, input, select, textarea {
 }
 
 /* ── Motion, Apple-style ─────────────────────────────────────────────────
-   Calm, quick, springy. Uses the separate scale / translate properties so
+   Calm and quick, without bounces. Uses the separate scale / translate properties so
    it never fights the transforms the components already use. */
 :root {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 html { -webkit-tap-highlight-color: transparent; }
 
-/* Buttons and links: smooth colour change, a soft «press» on click */
-button, a, [role="button"], summary, label:has(> input[type="checkbox"]) {
-  transition-property: color, background-color, border-color, box-shadow, opacity, scale, translate;
+/* The one press of the whole site: a button gets a little darker and 2% smaller, a button of text alone pales, a row of a list only darkens.
+   :not(._) makes the rule stronger than the `transition` class, which knows nothing about `scale`. */
+button:not(._), a:not(._), [role="button"]:not(._), summary, label:has(> input[type="checkbox"]) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, filter, scale, translate, transform;
   transition-duration: 0.2s;
   transition-timing-function: var(--ease-out);
 }
-button:not(:disabled):active, a:active, [role="button"]:active { scale: 0.97; transition-duration: 0.08s; }
+:is(button, a, [role="button"]):not(:disabled):active { scale: 0.98; filter: brightness(0.93); transition-duration: 0.06s; }
+:is(button, a, [role="button"]):not(:disabled):is([class*="bg-accent-"], [class*="bg-zinc-900"], [class*="bg-black "]):not([class*="bg-accent-50"]):active { filter: brightness(0.75); }
+:is(button, a, [role="button"]):not(:disabled):not([class*="bg-"]):active { filter: none; opacity: 0.6; }
+:is(button, a):not(:disabled):not(._):is(.w-full, .flex-1).text-left:active { scale: none; filter: none; opacity: 1; background-image: linear-gradient(rgb(0 0 0 / 0.045) 0 0); }
 button:disabled { cursor: default; }
 
 /* Fields: a soft halo when typing */
@@ -160,7 +163,18 @@ tr { transition: background-color 0.15s var(--ease-out); }
   -webkit-backdrop-filter: blur(6px) saturate(1.2);
   backdrop-filter: blur(6px) saturate(1.2);
 }
-.fixed.inset-0:is([class*="bg-black/"], [class*="bg-zinc-900/"]) > * { animation: rt-pop 0.34s var(--ease-spring); }
+.fixed.inset-0[class*="bg-slate-900/"] { animation: rt-fade 0.22s var(--ease-out); }
+.fixed.inset-0:is([class*="bg-black/"], [class*="bg-zinc-900/"], [class*="bg-slate-900/"]) > * { animation: rt-pop 0.26s var(--ease-out); }
+/* Closing: lib/windows.ts keeps the closed window for a moment */
+.fixed.inset-0.rt-out { animation: rt-gone 0.18s ease-in both; pointer-events: none; }
+.fixed.inset-0.rt-out > * { animation: rt-drop 0.18s ease-in both; }
+/* On a phone the windows come from below, as on the iPhone; --kb is the keyboard */
+@media (max-width: 639px) {
+  .fixed.inset-0:has(> [aria-modal="true"]) { padding: 40px 8px calc(8px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+  .fixed.inset-0 > [aria-modal="true"] { max-width: none; margin-top: auto; }
+  .fixed.inset-0:is([class*="bg-black/"], [class*="bg-zinc-900/"], [class*="bg-slate-900/"]):is(.items-end, :has(> [aria-modal="true"])) > * { animation: rt-sheet 0.34s var(--ease-out); }
+  .fixed.inset-0.rt-out:is(.items-end, :has(> [aria-modal="true"])) > * { animation: rt-sheet-out 0.2s ease-in both; }
+}
 
 /* Menus and popovers open with a short scale-in */
 .absolute:is(.shadow-lg, .shadow-xl, .shadow-2xl) { animation: rt-menu 0.18s var(--ease-out); transform-origin: top; }
@@ -173,7 +187,18 @@ main > * > * { animation: rt-page 0.32s var(--ease-out); }
 [draggable="true"]:active { cursor: grabbing; }
 
 @keyframes rt-fade { from { opacity: 0; } }
-@keyframes rt-pop { from { opacity: 0; scale: 0.96; translate: 0 8px; } }
+@keyframes rt-pop { from { opacity: 0; scale: 0.98; translate: 0 6px; } }
+@keyframes rt-gone { to { opacity: 0; } }
+@keyframes rt-drop { to { scale: 0.98; } }
+@keyframes rt-sheet { from { translate: 0 100%; } }
+@keyframes rt-sheet-out { to { translate: 0 100%; } }
+/* The content of a tab, the tick after «Оплатил» and «Доставил», the grey outlines while it loads */
+.rt-in { animation: rt-fade 0.22s var(--ease-out); }
+.rt-tick { animation: rt-tick 0.24s var(--ease-out); }
+@keyframes rt-tick { from { opacity: 0; scale: 0.6; } }
+.rt-bones { animation: rt-fade 0.3s 0.15s both; }
+.rt-bones > * { animation: rt-breathe 1.6s ease-in-out infinite alternate; }
+@keyframes rt-breathe { to { opacity: 0.45; } }
 @keyframes rt-menu { from { opacity: 0; scale: 0.97; translate: 0 -4px; } }
 @keyframes rt-page { from { opacity: 0; translate: 0 6px; } }
 

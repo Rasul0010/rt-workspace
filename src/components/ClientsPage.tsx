@@ -1,3 +1,4 @@
+import Bones from './Bones';
 import { useState, useEffect, useMemo } from 'react';
 import { takeFocus } from '../lib/focus';
 import { createPortal } from 'react-dom';
@@ -1006,7 +1007,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
       {/* Table */}
       <div className="flex-1 overflow-y-auto px-4 pb-8 pt-1 sm:px-8">
         {loading ? (
-          <div className="flex items-center justify-center h-40"><div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-zinc-900" /></div>
+          <Bones className="" rows={8} />
         ) : clients.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center justify-center py-20 text-center">
             <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-300 shadow-sm"><Users size={23} /></div>
@@ -1070,7 +1071,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
         </button>
         <span className="text-sm font-bold text-slate-900">{selected ? 'Редактировать клиента' : 'Новый клиент'}</span>
         <button onClick={save} disabled={saving}
-          className="text-xs font-bold bg-accent-600 text-white px-4 py-2 rounded-lg hover:bg-accent-700 active:opacity-75 transition-all disabled:opacity-50">
+          className="text-xs font-bold bg-accent-600 text-white px-4 py-2 rounded-lg hover:bg-accent-700 transition-all disabled:opacity-50">
           {saving ? 'Сохранение...' : 'Сохранить'}
         </button>
       </div>
@@ -1228,7 +1229,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
                 placeholder="Описание транзакции" className={inputCls} />
             </div>
             <button onClick={saveTx}
-              className="w-full py-2.5 rounded-xl bg-accent-600 text-white text-xs font-bold hover:bg-accent-700 active:opacity-75 transition-all flex items-center justify-center gap-2">
+              className="w-full py-2.5 rounded-xl bg-accent-600 text-white text-xs font-bold hover:bg-accent-700 transition-all flex items-center justify-center gap-2">
               <Check size={13} />Сохранить
             </button>
           </div>
@@ -1280,7 +1281,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
             <div className="text-[10px] text-zinc-400">Список артикулов</div>
           </div>
           <button onClick={() => exportArticleList(selected)}
-            className="flex items-center gap-1 text-[11px] font-bold text-zinc-700 bg-zinc-100 border border-zinc-200 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 active:opacity-75 transition-all">
+            className="flex items-center gap-1 text-[11px] font-bold text-zinc-700 bg-zinc-100 border border-zinc-200 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 transition-all">
             <FileSpreadsheet size={11} />Excel
           </button>
         </div>
@@ -1653,7 +1654,7 @@ export default function ClientsPage({ owner }: { owner: string }) {
         <span className="text-sm font-bold text-slate-900 tracking-wide">{selected.code}</span>
         <div className="flex items-center gap-1.5">
           <button onClick={() => openEdit(selected)}
-            className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-200 active:opacity-75 transition-all">
+            className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-200 transition-all">
             <Pencil size={12} />Изменить
           </button>
           <button onClick={() => setDeleteConfirm(selected.id)} title="Удалить клиента" className="p-1.5 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-500 transition-colors">

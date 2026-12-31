@@ -1517,7 +1517,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
           {/* Not while editing: save the changes first, then confirm */}
           {!isNew && !confirmed && locked && (
             <button onClick={confirmProforma} disabled={confirming || !itemsReady}
-              className="flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-500 border border-emerald-500 px-3 py-1.5 rounded-lg hover:bg-emerald-600 active:opacity-75 transition-all disabled:opacity-50">
+              className="flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-500 border border-emerald-500 px-3 py-1.5 rounded-lg hover:bg-emerald-600 transition-all disabled:opacity-50">
               <CheckCircle2 size={13} />{confirming ? 'Подтверждение...' : 'Подтвердить'}
             </button>
           )}
@@ -1528,7 +1528,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
           )}
           {locked ? (
             <button onClick={() => setLocked(false)}
-              className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 bg-gray-100 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-200 active:opacity-75 transition-all">
+              className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 bg-gray-100 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-200 transition-all">
               <Pencil size={12} />Изменить
             </button>
           ) : (
@@ -1537,7 +1537,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
                 <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">Не сохранено</span>
               )}
               <button onClick={save} disabled={saving}
-                className="flex items-center gap-1.5 text-xs font-semibold text-white bg-accent-600 px-4 py-1.5 rounded-lg hover:bg-accent-700 active:opacity-75 transition-all disabled:opacity-50">
+                className="flex items-center gap-1.5 text-xs font-semibold text-white bg-accent-600 px-4 py-1.5 rounded-lg hover:bg-accent-700 transition-all disabled:opacity-50">
                 {saving ? 'Сохранение...' : isNew ? 'Создать' : 'Сохранить'}
               </button>
             </>
@@ -1713,7 +1713,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
                   <span className="text-[11px] text-gray-400">укажите код клиента</span>
                 )}
                 <button onClick={() => setShowSearch(true)}
-                  className="flex items-center gap-1.5 text-xs font-medium bg-accent-600 text-white px-3 py-1.5 rounded-xl hover:bg-accent-700 transition-all active:opacity-75">
+                  className="flex items-center gap-1.5 text-xs font-medium bg-accent-600 text-white px-3 py-1.5 rounded-xl hover:bg-accent-700 transition-all">
                   <Plus size={13} />Добавить
                 </button>
               </div>
@@ -2229,7 +2229,7 @@ export default function ProformaForm({ proforma, onBack, onSaved, onConfirmed, o
                 setDuplicateWarn(null);
                 addProduct(product, true);
               }}
-                className="flex-1 py-2.5 rounded-xl bg-accent-600 text-sm font-semibold text-white hover:bg-accent-700 active:scale-95 transition-all">
+                className="flex-1 py-2.5 rounded-xl bg-accent-600 text-sm font-semibold text-white hover:bg-accent-700 transition-all">
                 Всё равно добавить
               </button>
             </div>

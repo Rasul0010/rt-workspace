@@ -1,3 +1,4 @@
+import Bones from './Bones';
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Contact, Package, FileText, Settings, Users, ArrowLeft, Monitor, Smartphone, LogOut, Lock, X, Calculator, RefreshCw, Eye, Wallet, ClipboardList, ScrollText, UsersRound, Boxes, PieChart } from 'lucide-react';
 import { getAccountantPassword, getDeliveryPassword } from './LoginPage';
@@ -586,8 +587,6 @@ function PasswordModal({ value, error, inputRef, onChange, onSubmit, onClose, ti
 
 function PageLoading() {
   return (
-    <div className="flex flex-1 items-center justify-center py-24">
-      <div className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-500" />
-    </div>
+    <div className="mx-auto w-full max-w-[1100px] flex-1 px-4 py-6 sm:px-6"><Bones className="" rows={7} /></div>
   );
 }

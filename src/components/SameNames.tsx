@@ -43,10 +43,10 @@ export default function SameNames({ owner, list, suppliers, onChanged }: { owner
               {s.to.length > 1 ? <select value={at} onChange={e => setChosen(c => ({ ...c, [idOf(s)]: Number(e.target.value) }))} aria-label={`С кем объединить ${s.from}`} className="h-9 min-w-0 flex-1 rounded-[10px] bg-black/[0.05] px-2 text-[14px] text-zinc-900 outline-none"><option value={-1} disabled>Выберите компанию</option>{s.to.map((t, i) => <option key={t.company} value={i}>{t.company}</option>)}</select>
                 : <span className="min-w-0 flex-1"><span className="block break-words text-[15px] text-zinc-900">{to.company}</span>{!to.id && <span className="block text-[13px] text-zinc-500">Добавится в «Компании»</span>}</span>}
             </div>
-            <div className="ml-auto flex shrink-0 gap-1.5"><button type="button" disabled={busy} onClick={() => no(s)} aria-label={`${s.from}: это разные поставщики`} className="h-9 rounded-full px-3.5 text-[14px] font-medium text-zinc-500 transition active:scale-[0.96] hover:bg-black/[0.04]">Нет</button><button type="button" disabled={busy || !to} onClick={() => join(s, to)} aria-label={`Объединить ${s.from}`} className="h-9 rounded-full bg-accent-600 px-3.5 text-[14px] font-medium text-white transition active:scale-[0.96] hover:bg-accent-700 disabled:opacity-40">Объединить</button></div>
+            <div className="ml-auto flex shrink-0 gap-1.5"><button type="button" disabled={busy} onClick={() => no(s)} aria-label={`${s.from}: это разные поставщики`} className="h-9 rounded-full px-3.5 text-[14px] font-medium text-zinc-500 transition hover:bg-black/[0.04]">Нет</button><button type="button" disabled={busy || !to} onClick={() => join(s, to)} aria-label={`Объединить ${s.from}`} className="h-9 rounded-full bg-accent-600 px-3.5 text-[14px] font-medium text-white transition hover:bg-accent-700 disabled:opacity-40">Объединить</button></div>
           </div>
         ); })}
-        {seen.length < found.length && <button type="button" onClick={() => setWhole(true)} className="min-h-[46px] w-full px-4 text-left text-[15px] text-accent-600 active:bg-black/[0.04]">Показать ещё {found.length - FEW}</button>}
+        {seen.length < found.length && <button type="button" onClick={() => setWhole(true)} className="min-h-[46px] w-full px-4 text-left text-[15px] text-accent-600">Показать ещё {found.length - FEW}</button>}
       </div>
     </section>
   );

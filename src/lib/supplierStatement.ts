@@ -9,6 +9,13 @@ export interface StatementGood { key: string; article: string; brand: string; qu
 
 export const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const showDay = (d: string) => (d ? d.split('-').reverse().join('.') : '');
+/** «2 января» on the screen; the year only when the day is more than half a year away. The files keep showDay. */
+export const showDate = (d: string) => {
+  const at = new Date(`${d.slice(0, 10)}T12:00:00`);
+  if (isNaN(at.getTime())) return showDay(d);
+  const day = at.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  return Math.abs(at.getTime() - Date.now()) < 183 * 864e5 ? day : `${day} ${at.getFullYear()}`;
+};
 const cents = (n: number) => Math.round(n * 100) / 100;
 export function totalsOf(list: StatementOrder[]) {
   const sum = (f: (o: StatementOrder) => number) => cents(list.reduce((s, o) => s + f(o), 0));

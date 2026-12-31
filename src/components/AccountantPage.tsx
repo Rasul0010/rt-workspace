@@ -2005,7 +2005,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
             </button>
             {fabOpen && (
               <button onClick={() => startAdd()}
-                className="w-12 h-12 bg-accent-600 text-white rounded-2xl shadow-lg flex items-center justify-center hover:bg-accent-700 active:scale-95 transition-all">
+                className="w-12 h-12 bg-accent-600 text-white rounded-2xl shadow-lg flex items-center justify-center hover:bg-accent-700 transition-all">
                 <Plus size={20} />
               </button>
             )}

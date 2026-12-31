@@ -33,7 +33,7 @@ export default function OrderBoard({ id, owner, tick, onAsk }: { id: string; own
       {board.advice.length > 0 && <>
         <h3 className="pb-1.5 pt-4 text-[13px] font-semibold text-zinc-900">Рекомендации</h3>
         <div className="space-y-1.5">{board.advice.map(a => (
-          <div key={a.text} className="flex items-center gap-2.5 rounded-xl bg-accent-50 px-3 py-2 text-[13px] text-zinc-800"><Lightbulb size={15} className="shrink-0 text-accent-600" /><span className="min-w-0 flex-1">{a.text}</span>{a.ask && <button type="button" onClick={() => onAsk(a.ask!)} className="h-8 shrink-0 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700">Сделать</button>}</div>
+          <div key={a.text} className="flex items-center gap-2.5 rounded-xl bg-accent-50 px-3 py-2 text-[13px] text-zinc-800"><Lightbulb size={15} className="shrink-0 text-accent-600" /><span className="min-w-0 flex-1">{a.text}</span>{a.ask && <button type="button" onClick={() => onAsk(a.ask!)} className="h-8 shrink-0 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition hover:bg-accent-700">Сделать</button>}</div>
         ))}</div>
       </>}
       <h3 className="pb-1.5 pt-4 text-[13px] font-semibold text-zinc-900">Цены поставщиков, {c} за штуку</h3>

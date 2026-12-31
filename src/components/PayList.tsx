@@ -35,8 +35,8 @@ export default function PayAll({ list, currency, busy, wrong, onAll, onClose }: 
               {less.length > 0 && <p className="mt-2 text-[14px] text-amber-700">{`Запрошено меньше суммы заказа: ${less.map(p => p.name).join(', ')}. Эти заказы будут отмечены оплаченными полностью`}</p>}
               {blank > 0 && <p className="mt-2 text-[14px] text-amber-700">Без цены закупки: {blank}. Тоже будет отмечено как оплаченное</p>}
               {wrong && <p role="alert" className="mt-2 text-[14px] text-red-600">{wrong}</p>}
-              <div className="mt-4 flex gap-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy || !chosen.length} onClick={() => void onAll(chosen.map(p => ({ key: p.key, orders: p.orders.map(o => o.id) })), h.id).then(ok => { if (ok) onClose(); })} className="h-12 min-w-0 flex-1 rounded-full bg-accent-600 px-2 text-[16px] font-medium text-white transition active:scale-[0.98] disabled:opacity-40">{h.label}</button>)}</div>
-              <button type="button" disabled={busy} onClick={onClose} className="mt-1 h-10 w-full text-[16px] text-accent-600 active:opacity-50">{busy ? 'Сохраняю…' : 'Отмена'}</button>
+              <div className="mt-4 flex gap-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy || !chosen.length} onClick={() => void onAll(chosen.map(p => ({ key: p.key, orders: p.orders.map(o => o.id) })), h.id).then(ok => { if (ok) onClose(); })} className="h-12 min-w-0 flex-1 rounded-full bg-accent-600 px-2 text-[16px] font-medium text-white transition disabled:opacity-40">{h.label}</button>)}</div>
+              <button type="button" disabled={busy} onClick={onClose} className="mt-1 h-10 w-full text-[16px] text-accent-600">{busy ? 'Сохраняю…' : 'Отмена'}</button>
             </>
           </>
         </div>

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { applyLook } from './lib/theme';
+import './lib/windows';
 
 applyLook();
 import { applySiteFont, getSiteFont } from './lib/siteFont';

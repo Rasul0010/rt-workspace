@@ -1,3 +1,4 @@
+import Bones from './Bones';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { takeFocus } from '../lib/focus';
 import { createPortal } from 'react-dom';
@@ -630,8 +631,8 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
       {/* Table */}
       <div className="flex-1 overflow-y-auto px-4 pb-8 pt-1 sm:px-8">
         {listLoading ? (
-          <div className="flex flex-col items-center justify-center gap-3 h-40">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-zinc-900" />
+          <div>
+            <Bones className="mb-3" rows={8} />
             {dupMode && <p className="text-xs text-slate-400">Ищу одинаковые артикулы во всём каталоге…</p>}
           </div>
         ) : visible.length === 0 ? (
@@ -698,9 +699,9 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
                       <span className="text-right text-xs font-semibold tabular-nums text-slate-700">
                         {price > 0 ? `${priceCell(price, 'en-US')} ${cur}` : p.price_aed > 0 ? `${priceCell(p.price_aed, 'en-US')} AED` : p.price_usd > 0 ? `${priceCell(p.price_usd, 'en-US')} USD` : p.price_tjs > 0 ? `${priceCell(p.price_tjs, 'en-US')} TJS` : <span className="text-amber-600">без цены</span>}
                       </span>
-                      <button onClick={e => duplicateProduct(p, e)} aria-label="Дублировать" className="p-1.5 rounded-lg text-slate-400 active:bg-slate-200"><Copy size={14} /></button>
+                      <button onClick={e => duplicateProduct(p, e)} aria-label="Дублировать" className="p-1.5 rounded-lg text-slate-400"><Copy size={14} /></button>
                       {!hideDelete && (
-                        <button onClick={e => { e.stopPropagation(); askDelete(p); }} aria-label="Удалить" className="p-1.5 rounded-lg text-slate-400 active:bg-rose-100 active:text-rose-500"><Trash2 size={14} /></button>
+                        <button onClick={e => { e.stopPropagation(); askDelete(p); }} aria-label="Удалить" className="p-1.5 rounded-lg text-slate-400"><Trash2 size={14} /></button>
                       )}
                     </div>
                     <span className="col-span-2 md:col-span-1 text-xs text-slate-500 truncate" title={p.description}>
@@ -1090,10 +1091,10 @@ export default function ProductsPage({ owner, hideDelete }: { owner: string; hid
                 <button onClick={closeForm} className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">Отмена</button>
                 {selected && !hideDelete && !formChanged && !saving ? (
                   <button onClick={() => askDelete(selected)}
-                    className="px-5 py-2.5 rounded-xl bg-rose-500 text-white text-sm font-bold hover:bg-rose-600 active:opacity-75 transition-all">Удалить</button>
+                    className="px-5 py-2.5 rounded-xl bg-rose-500 text-white text-sm font-bold hover:bg-rose-600 transition-all">Удалить</button>
                 ) : (
                   <button onClick={saveProduct} disabled={saving}
-                    className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 active:opacity-75 transition-all disabled:opacity-60">
+                    className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 transition-all disabled:opacity-60">
                     {saving ? 'Сохранение...' : selected ? 'Сохранить' : 'Создать товар'}
                   </button>
                 )}

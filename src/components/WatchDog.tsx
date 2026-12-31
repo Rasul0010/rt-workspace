@@ -40,8 +40,8 @@ import { afterName, afterStop, canHear, hearHold, onlyListen, onlyStop, waitForN
 type SiteCheck = { label: string; ok: boolean | null; text: string };
 interface Report { at: Date; findings: Finding[]; day: DayReport; week: Week; site: SiteCheck[]; daily: DailyAdvice | null; dailyDay: string; /** given once a week, on Saturday */ ideas: string[]; /** the report he gives by himself */ story: Story; /** results of the week; id: only on Saturday evening and Sunday */ weekly: { id: string; story: Story }; /** ready messages to clients by the id of a remark */ letters: Record<string, Letter>; /** results of a month: from its last evening until the 7th */ month: { id: string; story: Story } | null }
 
-const ROUND = 'flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.05] text-zinc-600 transition active:scale-95 hover:bg-black/[0.09]';
-const PILL_2 = 'h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-accent-100';
+const ROUND = 'flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.05] text-zinc-600 transition hover:bg-black/[0.09]';
+const PILL_2 = 'h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition hover:bg-accent-100';
 const ITEM = 'flex h-10 w-full items-center justify-between gap-3 px-4 text-left text-[15px] text-zinc-900 hover:bg-black/[0.05] disabled:opacity-40';
 const GROUP = 'mx-3 divide-y divide-black/[0.06] overflow-hidden rounded-2xl bg-[#f5f5f7]';
 const POS_KEY = 'rt_dog_pos';
@@ -668,7 +668,7 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
       {open && (
         <div ref={box} data-wide={wide && !folded ? '1' : undefined} role="dialog" aria-label="Джорджик" className={`fixed z-[150] flex flex-col overflow-hidden dog-window rounded-[24px] bg-white shadow-[0_0_0_0.5px_rgb(0_0_0_/_0.12),0_24px_64px_rgb(0_0_0_/_0.18)] ${wide && !folded ? 'inset-1.5 sm:inset-3' : 'bottom-3 left-2 right-2 max-h-[85vh] sm:left-auto sm:right-5'} ${wide && !folded ? '' : folded ? 'sm:w-[340px]' : order || chatty ? 'h-[85vh] sm:h-[75vh] sm:w-[560px]' : 'sm:w-[400px]'}`}>
           <div {...dragBox} title="Перетащите, чтобы переместить" style={{ touchAction: 'none' }} className={`relative flex shrink-0 cursor-move select-none items-center gap-2 pl-3 pr-3 ${folded ? 'py-1.5' : 'pb-2 pt-3'}`}>
-            {!folded && inside && <button type="button" onClick={() => { if (onDesk) { leaveDesk(); return; } hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); setHistory(false); setStory1(s => ({ ...s, n: 0 })); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); }} title="Назад" aria-label="Общий разговор" className="-ml-1 flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-accent-600 transition active:opacity-50"><ChevronLeft size={26} /></button>}
+            {!folded && inside && <button type="button" onClick={() => { if (onDesk) { leaveDesk(); return; } hush(); setCalled(c => ({ ...c, n: 0 })); setOrder(null); setChats(false); setOffers(false); setHistory(false); setStory1(s => ({ ...s, n: 0 })); setTalk(t => ({ n: t.n + 1, on: false, talk: null })); }} title="Назад" aria-label="Общий разговор" className="-ml-1 flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-accent-600 transition"><ChevronLeft size={26} /></button>}
             {(folded || !(chats || offers || history)) && <button type="button" onPointerDown={e => { if (!e.button) { e.currentTarget.setPointerCapture(e.pointerId); pressDown(); } }} onPointerUp={pressUp} onPointerCancel={pressUp} onContextMenu={e => e.preventDefault()} onClick={() => { const skip = press.current.held; press.current.held = false; if (!skip) setPet(n => n + 1); }} title={canHear ? 'Удерживайте и говорите' : 'Джорджик'} aria-label="Погладить собачку" style={{ touchAction: 'none', WebkitTouchCallout: 'none' }} className={`select-none ${onDesk && !folded ? 'lg:hidden' : ''} ${folded ? 'h-11 w-11' : 'h-[60px] w-[60px]'} shrink-0 outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-accent-500`}>
               <DogFace mood={mood} state={doing} pet={pet} className="h-full w-full" />
             </button>}
@@ -679,7 +679,7 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
               <p className="truncate text-[13px] leading-5 text-zinc-500">
                 {talking ? 'Говорю' : held !== null || talkBusy === 'listen' ? 'Слушаю' : talkBusy ? 'Думаю' : folded || chats || offers || history || chatty ? '' : order ? (order.archived ? 'В архиве' : '') : failed ? 'Проверьте интернет' : busy ? 'Проверяю…' : report ? `Проверено в ${report.at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
               </p>
-              {order && !folded && !wide && <button type="button" onClick={() => { setPane('board'); setWide(true); }} aria-label="Расчёты на весь экран" className="block text-[13px] font-medium leading-5 text-accent-600 active:opacity-50">Открыть расчёты</button>}
+              {order && !folded && !wide && <button type="button" onClick={() => { setPane('board'); setWide(true); }} aria-label="Расчёты на весь экран" className="block text-[13px] font-medium leading-5 text-accent-600">Открыть расчёты</button>}
             </div>
             <div className="flex shrink-0 gap-1.5">
             {folded && talking && <button onClick={() => hush()} className={PILL_2}>Стоп</button>}
@@ -708,7 +708,7 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
             <div className="mx-auto grid w-full max-w-[924px] shrink-0 grid-cols-5 gap-1.5 px-3 pb-2 pt-1">
               {([['Отчёт', 'Показать отчёт', FileText, () => setBrief(b => !b)], ['Чаты', 'Чаты заказов', MessageCircle, () => showChats()], ['Память', 'Память', Brain, () => showChats(true)], ['Клиентам', 'Предложения для клиентов', FileSpreadsheet, showOffers], ['Идеи', 'Идеи', Lightbulb, () => callHim('Дай идеи, как упростить работу', false, true)]] as const).map(([name, label, Icon, go], i) => {
                 const on = !i && !brief && !!report && !failed;
-                return <button key={name} type="button" onClick={go} disabled={!i && (!report || failed)} title={label} aria-label={label} aria-pressed={i ? undefined : on} className={`flex h-[58px] flex-col items-center justify-center gap-1 rounded-2xl transition active:scale-[0.96] disabled:opacity-40 ${on ? 'bg-accent-600 text-white' : 'bg-[#f5f5f7] text-accent-600 hover:bg-[#ececee]'}`}><Icon size={19} strokeWidth={1.9} /><span className="text-[11px] font-medium leading-none">{name}</span></button>;
+                return <button key={name} type="button" onClick={go} disabled={!i && (!report || failed)} title={label} aria-label={label} aria-pressed={i ? undefined : on} className={`flex h-[58px] flex-col items-center justify-center gap-1 rounded-2xl transition disabled:opacity-40 ${on ? 'bg-accent-600 text-white' : 'bg-[#f5f5f7] text-accent-600 hover:bg-[#ececee]'}`}><Icon size={19} strokeWidth={1.9} /><span className="text-[11px] font-medium leading-none">{name}</span></button>;
               })}
             </div>
           )}
@@ -734,8 +734,8 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
                 <div className="mx-3 mt-3 rounded-xl bg-accent-50 px-3 py-2.5 text-[13px] text-zinc-800">
                   <p>Больше не сообщать: «{toEn(kindName(askKind))}»?</p>
                   <div className="mt-2 flex gap-1.5">
-                    <button type="button" onClick={() => learn({ ...learned, muted: [...learned.muted, askKind] })} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700">Не сообщать</button>
-                    <button type="button" onClick={() => learn({ ...learned, no: { ...learned.no, [askKind]: learned.n[askKind] } })} className="h-9 rounded-full bg-white px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-zinc-50">Оставить</button>
+                    <button type="button" onClick={() => learn({ ...learned, muted: [...learned.muted, askKind] })} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition hover:bg-accent-700">Не сообщать</button>
+                    <button type="button" onClick={() => learn({ ...learned, no: { ...learned.no, [askKind]: learned.n[askKind] } })} className="h-9 rounded-full bg-white px-4 text-[14px] font-medium text-accent-600 transition hover:bg-zinc-50">Оставить</button>
                   </div>
                 </div>
               )}
@@ -783,7 +783,7 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
           )}
           {chats ? <DogChats key={String(memory)} memory={memory} voice={{ talking, onHush: hush, onBusy: setTalkBusy, onSay: (t, done) => { if (voice) say(aloud(t, true), false, done); else done?.(); } }} owner={owner} onPick={o => { orderChat(o); onGo({ section: 'order', focus: o.id, confirmed: o.confirmed }); }} /> : offers ? <DogOffers owner={owner} /> : history ? <DogHistory owner={owner} onPick={showTalk} /> : (
           <>
-          {onDesk && <div role="tablist" aria-label="Чаты отчёта" className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 pt-1 lg:hidden">{[-1, 0, 1, 2, 3].map(i => <button key={i} type="button" role="tab" aria-selected={corner === i} onClick={() => setCorner(i)} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${corner === i ? 'bg-accent-600 text-white' : reading === `desk:${i}` ? 'bg-accent-50 text-accent-600' : 'bg-[#f5f5f7] text-zinc-700'}`}>{i < 0 ? 'Джорджик' : toEn(DESK[i].name)}{i >= 0 && deskCount(onDesk.talks[i]) && <span className="ml-1.5 opacity-60">{deskCount(onDesk.talks[i])}</span>}</button>)}</div>}
+          {onDesk && <div role="tablist" aria-label="Чаты отчёта" className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 pt-1 lg:hidden">{[-1, 0, 1, 2, 3].map(i => <button key={i} type="button" role="tab" aria-selected={corner === i} onClick={() => setCorner(i)} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition ${corner === i ? 'bg-accent-600 text-white' : reading === `desk:${i}` ? 'bg-accent-50 text-accent-600' : 'bg-[#f5f5f7] text-zinc-700'}`}>{i < 0 ? 'Джорджик' : toEn(DESK[i].name)}{i >= 0 && deskCount(onDesk.talks[i]) && <span className="ml-1.5 opacity-60">{deskCount(onDesk.talks[i])}</span>}</button>)}</div>}
           <div className={onDesk ? 'flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-3 lg:px-3 lg:pb-3' : wide ? 'flex min-h-0 flex-1' : 'contents'}>
           {wide && order && <div className={`min-w-0 flex-1 overflow-auto lg:block ${pane === 'board' ? '' : 'hidden'}`}><OrderBoard key={order.id} id={order.id} owner={owner} tick={`${talkBusy}|${called.n}`} onAsk={t => { setPane('chat'); hush(); callHim(t, false, true); }} /></div>}
           <div className={onDesk ? `min-h-0 flex-1 flex-col lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex ${corner < 0 ? 'flex' : 'hidden'}` : !wide ? 'contents' : order ? `min-h-0 w-full flex-col border-zinc-100 lg:flex lg:w-[420px] lg:shrink-0 lg:border-l ${pane === 'chat' ? 'flex' : 'hidden'}` : 'mx-auto flex min-h-0 w-full max-w-[900px] flex-col'}>

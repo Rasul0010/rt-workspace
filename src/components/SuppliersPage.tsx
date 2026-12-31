@@ -1,6 +1,7 @@
+import Bones from './Bones';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BadgeCheck, Check, SlidersHorizontal, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
+import { BadgeCheck, Check, ChevronRight, SlidersHorizontal, MinusCircle, PlusCircle, Mail, Phone, Plus, Search, X } from 'lucide-react';
 import { CARS, PARTS, partsOf, allCars, carWords, carsOf, flipCar, hasCars, setAllCars } from '../lib/carMakes';
 import { plural } from '../lib/watchdog';
 import { sitesOf, typedSites, withSites, withoutSites } from '../lib/sites';
@@ -12,6 +13,7 @@ import PriceLists from './PriceLists';
 import AllStatements from './AllStatements';
 import { PlaceCard } from './DeliveryView';
 import SupplierFace from './SupplierFace';
+import Segments from './Segments';
 import SupplierStatement, { type OpenOrder } from './SupplierStatement';
 import { KINDS, PLACES, TRUSTED, addBrands, addSupplier, deleteSupplier, isCalled, isTrusted, loadSuppliers, namesInOrders, newFor, othersOf, sameName, saveSupplier, withoutOther, type Seller, type Supplier, type SupplierEdit } from '../lib/suppliers';
 
@@ -33,7 +35,7 @@ const NO_PLACE = 'no-place';
 const kindsOf = (s: Supplier) => KINDS.filter(k => s.kinds.includes(k.id)).map(k => k.label).join(', ');
 /** Under the place in the list. */
 const tagsOf = (s: Supplier) => [...partsOf(s.kinds), kindsOf(s)].filter(Boolean).join(', ');
-const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900 hover:bg-[#e9e9ee]'}`;
+const pill = (on: boolean) => `h-9 rounded-full px-3.5 text-[14px] font-medium transition ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900 hover:bg-[#e9e9ee]'}`;
 
 /** Section «Поставщики»: first the company is saved, then its card takes sellers, contacts, place, brands and service. */
 export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; onOpenOrder?: OpenOrder }) {
@@ -93,7 +95,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
     <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900">Поставщики</h1>
-        <div role="group" aria-label="Раздел" className="flex w-full rounded-[12px] bg-black/[0.06] p-[3px] sm:ml-auto sm:w-[460px]">{([['pay', 'Оплата'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={tab === id} aria-label={name} onClick={() => { setTab(id); setFilter(false); }} className={`h-8 flex-auto rounded-[8px] px-1 text-[14px] font-medium transition ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500'}`}>{name}{(id === 'pay' || id === 'delivery') && counts[id] > 0 && <span className={`ml-1 tabular-nums ${tab === id ? 'text-accent-600' : 'text-zinc-400'}`}>{counts[id]}</span>}</button>)}</div>
+        <Segments label="Раздел" className="w-full sm:ml-auto sm:w-[460px]" value={tab} onChange={id => { setTab(id); setFilter(false); }} options={([['pay', 'Оплата'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => ({ id, name, more: (id === 'pay' || id === 'delivery') && counts[id] > 0 && <span className={`ml-1 tabular-nums transition-colors ${tab === id ? 'text-accent-600' : 'text-zinc-400'}`}>{counts[id]}</span> }))} />
       </div>
       {tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} onCounts={onCounts} /> : <>
       <div className="relative mt-5 flex gap-2" data-filter>
@@ -102,36 +104,37 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
         <input value={q} onChange={e => setQ(e.target.value)} placeholder={list?.length ? `Поиск: ${plural(list.length, 'компания', 'компании', 'компаний')}` : 'Поиск'} aria-label="Найти поставщика" className="h-10 w-full rounded-xl bg-black/[0.06] pl-10 pr-9 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-500" />
         {q && <button type="button" onClick={() => setQ('')} title="Очистить поиск" aria-label="Очистить поиск" className="absolute right-2.5 top-1/2 flex h-[18px] w-[18px] -translate-y-1/2 items-center justify-center rounded-full bg-zinc-400 text-white"><X size={11} strokeWidth={3} /></button>}
         </div>
-        <button type="button" onClick={() => setFilter(x => !x)} aria-expanded={filter} aria-label="Фильтр" className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-[15px] font-medium transition active:scale-[0.97] ${filter || chosen.length ? 'bg-accent-600 text-white' : 'bg-black/[0.06] text-zinc-900 hover:bg-black/[0.09]'}`}><SlidersHorizontal size={17} /><span className="hidden sm:inline">Фильтр</span>{chosen.length > 0 && <span>{chosen.length}</span>}</button>
-        <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-accent-600 px-3 text-[15px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700 sm:pr-4"><Plus size={19} /><span aria-hidden className="hidden sm:inline">Добавить</span></button>
+        <button type="button" onClick={() => setFilter(x => !x)} aria-expanded={filter} aria-label="Фильтр" className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-[15px] font-medium transition ${filter || chosen.length ? 'bg-accent-600 text-white' : 'bg-black/[0.06] text-zinc-900 hover:bg-black/[0.09]'}`}><SlidersHorizontal size={17} /><span className="hidden sm:inline">Фильтр</span>{chosen.length > 0 && <span>{chosen.length}</span>}</button>
+        <button type="button" onClick={() => setAdding(true)} title="Новый поставщик" aria-label="Новый поставщик" className="flex h-10 shrink-0 items-center gap-1 rounded-xl bg-accent-600 px-3 text-[15px] font-medium text-white transition hover:bg-accent-700 sm:pr-4"><Plus size={19} /><span aria-hidden className="hidden sm:inline">Добавить</span></button>
         {filter && (
           <div role="dialog" aria-label="Фильтр поставщиков" className="dog-menu absolute right-0 top-12 z-30 max-h-[70vh] w-full overflow-y-auto rounded-[20px] bg-white p-4 shadow-[0_0_0_0.5px_rgb(0_0_0_/_0.12),0_16px_48px_rgb(0_0_0_/_0.18)] sm:w-[380px]">
-            <div className="flex h-7 items-center justify-between"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Фильтр</p>{chosen.length > 0 && <button type="button" onClick={reset} className="text-[15px] text-accent-600 active:opacity-50">Сбросить</button>}</div>
+            <div className="flex h-7 items-center justify-between"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">Фильтр</p>{chosen.length > 0 && <button type="button" onClick={reset} className="text-[15px] text-accent-600">Сбросить</button>}</div>
             {groups.map(([title, l]) => <div key={title} className="mt-3.5"><p className="mb-1.5 text-[13px] text-zinc-500">{title}</p><div className="flex flex-wrap gap-2">{l.map(o => <button key={o.id} type="button" aria-pressed={only.includes(o.id)} onClick={() => toggle(o.id)} className={pill(only.includes(o.id))}>{o.label}</button>)}</div></div>)}
             <div className="mt-4 divide-y divide-black/[0.07] border-t border-black/[0.07]">
               <label className="flex items-center gap-3 text-[15px] text-zinc-900">Автомобили<select value={carOnly} onChange={e => setCarOnly(e.target.value)} aria-label="Автомобили" className={select}><option value="">Все</option>{CARS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
               {brands.length > 0 && <label className="flex items-center gap-3 text-[15px] text-zinc-900">Бренд<select value={brands.some(b => sameName(b.name, brandOnly)) ? brandOnly : ''} onChange={e => setBrandOnly(e.target.value)} aria-label="Бренд" className={select}><option value="">Все</option>{brands.map(b => <option key={b.name} value={b.name}>{b.name} ({b.n})</option>)}</select></label>}
             </div>
-            <button type="button" onClick={() => setFilter(false)} className="mt-3 h-11 w-full rounded-full bg-accent-600 text-[16px] font-medium text-white transition active:scale-[0.98]">Показать: {shown.length}</button>
+            <button type="button" onClick={() => setFilter(false)} className="mt-3 h-11 w-full rounded-full bg-accent-600 text-[16px] font-medium text-white transition">Показать: {shown.length}</button>
           </div>
         )}
       </div>
-      {chosen.length > 0 && <div data-filter className="mt-3 flex flex-wrap gap-2">{chosen.map(c => <button key={c.label} type="button" onClick={c.off} aria-label={`Убрать фильтр ${c.label}`} className="flex h-8 items-center gap-1.5 rounded-full bg-accent-50 pl-3 pr-2.5 text-[13px] font-medium text-accent-600 transition active:scale-[0.97]">{c.label}<X size={13} /></button>)}</div>}
+      {chosen.length > 0 && <div data-filter className="mt-3 flex flex-wrap gap-2">{chosen.map(c => <button key={c.label} type="button" onClick={c.off} aria-label={`Убрать фильтр ${c.label}`} className="flex h-8 items-center gap-1.5 rounded-full bg-accent-50 pl-3 pr-2.5 text-[13px] font-medium text-accent-600 transition">{c.label}<X size={13} /></button>)}</div>}
 
       {error ? <p className="py-16 text-center text-sm text-zinc-500">{error}</p> : !list ? (
-        <div className="flex h-40 items-center justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-700" /></div>
+        <Bones rows={8} />
       ) : !shown.length ? <div className="py-20 text-center"><p className="text-[20px] font-semibold tracking-tight text-zinc-900">{list.length ? 'Ничего не найдено' : 'Нет поставщиков'}</p><p className="mt-1 text-[15px] text-zinc-500">{list.length ? 'Проверьте слово или уберите фильтры.' : 'Нажмите «+», чтобы добавить первого.'}</p></div> : (
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-5 divide-y divide-black/[0.07] overflow-hidden rounded-[20px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)]">
           {shown.map(x => { const s0 = x.sellers[0], about = tagsOf(x); return (
-            <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="flex min-w-0 flex-col rounded-[20px] bg-white p-4 text-left shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)] transition hover:shadow-[0_1px_2px_rgb(0_0_0_/_0.05),0_12px_32px_rgb(0_0_0_/_0.09)] active:scale-[0.985]">
-              <span className="flex w-full min-w-0 items-center gap-3">
-                <SupplierFace name={x.company} />
-                <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words text-[16px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}<New of={x} /></span>{x.nick && <span className="block truncate text-[13px] text-zinc-500">{x.nick}</span>}</span>
+            <button key={x.id} type="button" onClick={() => { setFresh(false); setOpen(x); }} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-black/[0.02] sm:px-5">
+              <SupplierFace name={x.company} />
+              <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-6">
+                <span className="block min-w-0 sm:flex-1"><span className="line-clamp-2 break-words text-[16px] font-semibold leading-snug tracking-tight text-zinc-900">{x.company}{isTrusted(x) && <Mark />}<New of={x} /></span>{x.nick && <span className="block truncate text-[14px] text-zinc-500">{x.nick}</span>}</span>
+                <span className="block min-w-0 text-[14px] leading-snug sm:w-[42%] sm:shrink-0">
+                  <span className={`block truncate ${s0 ? 'text-zinc-700' : 'text-zinc-400'}`}>{s0 ? <>{[s0.name, s0.phone || s0.email].filter(Boolean).join(' · ')}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</> : 'Контакта нет'}</span>
+                  <span className={`block truncate ${x.places.length || about ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', '), about].filter(Boolean).join(' · ') || 'Место не указано'}</span>
+                </span>
               </span>
-              <span className="mt-3 block w-full border-t border-black/[0.07] pt-3 text-[14px] leading-snug">
-                <span className={`block truncate ${s0 ? 'text-zinc-900' : 'text-zinc-400'}`}>{s0 ? <>{[s0.name, s0.phone || s0.email].filter(Boolean).join(' · ')}{x.sellers.length > 1 && <span className="text-zinc-400"> +{x.sellers.length - 1}</span>}</> : 'Контакта нет'}</span>
-                <span className={`mt-0.5 block truncate ${x.places.length || about ? 'text-zinc-500' : 'text-zinc-400'}`}>{[x.places.join(', '), about].filter(Boolean).join(' · ') || 'Место не указано'}</span>
-              </span>
+              <ChevronRight size={17} className="shrink-0 text-zinc-300" />
             </button>
           ); })}
         </div>
@@ -151,7 +154,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
 
 function Quick({ name, owner, onSaved }: { name: string; owner: string; onSaved: (s: Supplier) => void }) {
   const [state, setState] = useState<'' | 'busy' | 'error'>('');
-  return <button type="button" disabled={state === 'busy'} onClick={() => { setState('busy'); addSupplier(owner, name).then(onSaved, () => setState('error')); }} className="flex h-9 items-center gap-1.5 rounded-full bg-white pl-3 pr-4 text-[14px] font-medium text-zinc-900 transition active:scale-[0.97] hover:bg-white/70 disabled:opacity-50"><Plus size={15} className="text-accent-600" />{name}{state === 'error' && <span className="text-red-500">не сохранился</span>}</button>;
+  return <button type="button" disabled={state === 'busy'} onClick={() => { setState('busy'); addSupplier(owner, name).then(onSaved, () => setState('error')); }} className="flex h-9 items-center gap-1.5 rounded-full bg-white pl-3 pr-4 text-[14px] font-medium text-zinc-900 transition hover:bg-white/70 disabled:opacity-50"><Plus size={15} className="text-accent-600" />{name}{state === 'error' && <span className="text-red-500">не сохранился</span>}</button>;
 }
 
 const FILL = 'fixed inset-0 z-[150] flex items-end justify-center bg-black/25 sm:items-center sm:p-6';
@@ -166,7 +169,7 @@ function Sheet({ title, left, right, onClose, children }: { title: string; left?
       </div>
     </div>, document.body);
 }
-const TEXT_BUTTON = 'text-[16px] text-accent-600 transition active:opacity-50 disabled:text-zinc-400';
+const TEXT_BUTTON = 'text-[16px] text-accent-600 transition disabled:text-zinc-400';
 const Group = ({ title, children }: { title?: string; children: ReactNode }) => <section>{title && <h3 className={GROUP_TITLE}>{title}</h3>}<div className={GROUP}>{children}</div></section>;
 /** The name of the field on the left, the field itself without a frame. */
 const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="flex min-h-[46px] items-center gap-3 px-4"><span className="w-[92px] shrink-0 text-[15px] text-zinc-900">{label}</span>{children}</label>;
@@ -221,18 +224,18 @@ function Card({ owner, all, onOpenOrder, supplier, fresh, onClose, onChanged, on
   };
   const close = () => { if (!loading) onClose(); };
   const phone = supplier.sellers.find(s => s.phone)?.phone, mail = supplier.sellers.find(s => /@/.test(s.email))?.email;
-  const action = (name: string, Icon: typeof Phone, href?: string) => { const c = 'flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl bg-white text-[12px] font-medium'; return href ? <a href={href} className={`${c} text-accent-600 transition active:scale-[0.97]`}><Icon size={20} />{name}</a> : <span aria-disabled className={`${c} text-zinc-300`}><Icon size={20} />{name}</span>; };
+  const action = (name: string, Icon: typeof Phone, href?: string) => { const c = 'flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl bg-white text-[12px] font-medium'; return href ? <a href={href} className={`${c} text-accent-600 transition`}><Icon size={20} />{name}</a> : <span aria-disabled className={`${c} text-zinc-300`}><Icon size={20} />{name}</span>; };
   const row = (name: string, value: ReactNode) => <div className="px-4 py-2.5"><p className="text-[13px] text-zinc-500">{name}</p><div className="whitespace-pre-line break-words text-[16px] leading-snug text-zinc-900">{value}</div></div>;
   const kinds = kindsOf(supplier), note = withoutSites(supplier.note), others = othersOf(supplier).join(', '), about = !!(kinds || supplier.service || note || others), sites = sitesOf(supplier);
   return (
     <Sheet title={supplier.company} onClose={close}
       left={<button type="button" onClick={() => setEditing(true)} disabled={loading} className={TEXT_BUTTON}>Изменить</button>}
-      right={<button type="button" onClick={close} disabled={loading} title="Закрыть" aria-label="Закрыть" className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.06] text-zinc-600 transition active:scale-95 hover:bg-black/[0.1] disabled:opacity-40"><X size={16} /></button>}>
+      right={<button type="button" onClick={close} disabled={loading} title="Закрыть" aria-label="Закрыть" className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/[0.06] text-zinc-600 transition hover:bg-black/[0.1] disabled:opacity-40"><X size={16} /></button>}>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
         <div>
           <div className="flex flex-col items-center text-center"><SupplierFace name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}<New of={supplier} /></h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
           <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}{action('Написать', Mail, mail && `mailto:${mail.trim()}`)}
-            <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition active:scale-[0.97] ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
+            <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
         <SupplierStatement owner={owner} supplier={supplier} onOpenOrder={onOpenOrder} />
         <PlaceCard owner={owner} supplier={supplier} suppliers={all} />
@@ -243,10 +246,10 @@ function Card({ owner, all, onOpenOrder, supplier, fresh, onClose, onChanged, on
             {s.email && <a href={`mailto:${s.email.trim()}`} className="block break-all text-[15px] leading-6 text-accent-600">{s.email}</a>}
           </div>
         ))}</Group>}
-        {sites.length > 0 && <Group title="Сайт">{sites.map(x => <a key={x} href={`https://${x}`} target="_blank" rel="noopener noreferrer" className="block break-all px-4 py-3 text-[16px] leading-snug text-accent-600 active:bg-black/[0.04]">{x}</a>)}</Group>}
-        <Group title="Где находится"><div role="group" aria-label="Где находится" className="flex gap-2 p-3">{PLACES.map(p => { const on = supplier.places.includes(p); return <button key={p} type="button" aria-pressed={on} disabled={marking} onClick={() => void change({ places: on ? supplier.places.filter(x => x !== p) : [...supplier.places, p] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p}</button>; })}</div>{supplier.address && row('Адрес', supplier.address)}</Group>
-        <Group title="Запчасти"><div role="group" aria-label="Запчасти" className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={supplier.kinds.includes(p.id)} disabled={marking} onClick={() => void change({ kinds: supplier.kinds.includes(p.id) ? supplier.kinds.filter(k => k !== p.id) : [...supplier.kinds, p.id] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${supplier.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
-        {supplier.brands.length > 0 && <Group title="Бренды"><div className="flex flex-wrap gap-1.5 p-3.5">{(allBrands ? supplier.brands : supplier.brands.slice(0, 12)).map(b => <span key={b} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{b}</span>)}{!allBrands && supplier.brands.length > 12 && <button type="button" onClick={() => setAllBrands(true)} className="rounded-full px-2 py-1 text-[14px] font-medium text-accent-600 active:opacity-50">Ещё {supplier.brands.length - 12}</button>}</div></Group>}
+        {sites.length > 0 && <Group title="Сайт">{sites.map(x => <a key={x} href={`https://${x}`} target="_blank" rel="noopener noreferrer" className="block break-all px-4 py-3 text-[16px] leading-snug text-accent-600">{x}</a>)}</Group>}
+        <Group title="Где находится"><div role="group" aria-label="Где находится" className="flex gap-2 p-3">{PLACES.map(p => { const on = supplier.places.includes(p); return <button key={p} type="button" aria-pressed={on} disabled={marking} onClick={() => void change({ places: on ? supplier.places.filter(x => x !== p) : [...supplier.places, p] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p}</button>; })}</div>{supplier.address && row('Адрес', supplier.address)}</Group>
+        <Group title="Запчасти"><div role="group" aria-label="Запчасти" className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={supplier.kinds.includes(p.id)} disabled={marking} onClick={() => void change({ kinds: supplier.kinds.includes(p.id) ? supplier.kinds.filter(k => k !== p.id) : [...supplier.kinds, p.id] })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition ${supplier.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
+        {supplier.brands.length > 0 && <Group title="Бренды"><div className="flex flex-wrap gap-1.5 p-3.5">{(allBrands ? supplier.brands : supplier.brands.slice(0, 12)).map(b => <span key={b} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{b}</span>)}{!allBrands && supplier.brands.length > 12 && <button type="button" onClick={() => setAllBrands(true)} className="rounded-full px-2 py-1 text-[14px] font-medium text-accent-600">Ещё {supplier.brands.length - 12}</button>}</div></Group>}
         {carsOf(supplier.kinds).length > 0 && <Group title="Автомобили"><div className="flex flex-wrap gap-1.5 p-3.5">{(allCars(supplier.kinds) ? [{ id: 'all', label: 'Все марки', makes: '' }] : carsOf(supplier.kinds)).map(c => <span key={c.id} title={c.makes} className="rounded-full bg-[#f2f2f7] px-3 py-1 text-[14px] font-medium text-zinc-900">{c.label}</span>)}</div></Group>}
         {about && <Group>{others && row('Другие названия в заказах', others)}{kinds && row('Тип', kinds)}{supplier.service && row('Сервис', supplier.service)}{note && row('Заметка', note)}</Group>}
         <PriceLists owner={owner} supplier={supplier.id} onBusy={setLoading} onBrands={fromList} />
@@ -279,7 +282,7 @@ function Edit({ owner, supplier, onDone, onDeleted }: { owner: string; supplier:
     if (!sites) { setAsk(''); setError('Проверьте сайт. Например: company.com'); return; }
     void run(async () => onDone(await saveSupplier(owner, supplier.id, { ...v, kinds: withSites(v.kinds, sites), brands: withBrand(brand) })));
   };
-  const tick = (label: string, on: boolean, go: () => void) => <button key={label} type="button" aria-pressed={on} onClick={go} className="flex min-h-[46px] w-full items-center justify-between px-4 text-left text-[15px] text-zinc-900 active:bg-black/[0.04]">{label}{on && <Check size={19} strokeWidth={2.4} className="text-accent-600" />}</button>;
+  const tick = (label: string, on: boolean, go: () => void) => <button key={label} type="button" aria-pressed={on} onClick={go} className="flex min-h-[46px] w-full items-center justify-between px-4 text-left text-[15px] text-zinc-900">{label}{on && <Check size={19} strokeWidth={2.4} className="text-accent-600" />}</button>;
   return (
     <Sheet title={v.company || 'Поставщик'} onClose={close}
       left={<button type="button" onClick={close} disabled={busy} className={TEXT_BUTTON}>Отмена</button>}
@@ -297,32 +300,32 @@ function Edit({ owner, supplier, onDone, onDeleted }: { owner: string; supplier:
             {v.sellers.map((s, i) => (
               <div key={i} className={GROUP}>
                 <div className="flex items-center pr-2"><div className="min-w-0 flex-1"><Field label="Имя"><input value={s.name} onChange={e => seller(i, { name: e.target.value })} placeholder="Продавец" aria-label={`Имя продавца ${i + 1}`} className={BARE} /></Field></div>
-                  {(v.sellers.length > 1 || s.name || s.phone || s.email) && <button type="button" onClick={() => set({ sellers: v.sellers.length > 1 ? v.sellers.filter((_, j) => j !== i) : [EMPTY] })} title="Убрать продавца" aria-label={`Убрать продавца ${i + 1}`} className="shrink-0 rounded-full p-1.5 text-red-500 active:opacity-50"><MinusCircle size={20} /></button>}</div>
+                  {(v.sellers.length > 1 || s.name || s.phone || s.email) && <button type="button" onClick={() => set({ sellers: v.sellers.length > 1 ? v.sellers.filter((_, j) => j !== i) : [EMPTY] })} title="Убрать продавца" aria-label={`Убрать продавца ${i + 1}`} className="shrink-0 rounded-full p-1.5 text-red-500"><MinusCircle size={20} /></button>}</div>
                 <Field label="Телефон"><input type="tel" value={s.phone} onChange={e => seller(i, { phone: e.target.value })} placeholder="+971" aria-label={`Телефон ${i + 1}`} className={BARE} /></Field>
                 <Field label="Почта"><input type="email" value={s.email} onChange={e => seller(i, { email: e.target.value })} placeholder="name@company.com" aria-label={`Почта ${i + 1}`} className={BARE} /></Field>
               </div>
             ))}
-            <button type="button" onClick={() => set({ sellers: [...v.sellers, EMPTY] })} className={`${GROUP} flex min-h-[46px] w-full items-center gap-2.5 px-4 text-[15px] text-accent-600 active:bg-black/[0.04]`}><PlusCircle size={20} />Добавить продавца</button>
+            <button type="button" onClick={() => set({ sellers: [...v.sellers, EMPTY] })} className={`${GROUP} flex min-h-[46px] w-full items-center gap-2.5 px-4 text-[15px] text-accent-600`}><PlusCircle size={20} />Добавить продавца</button>
           </div>
         </section>
-        <Group title="Где находится"><div className="flex gap-2 p-3">{PLACES.map(p => <button key={p} type="button" aria-pressed={v.places.includes(p)} onClick={() => set({ places: flip(v.places, p) })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${v.places.includes(p) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p}</button>)}</div><Field label="Адрес"><input value={v.address} onChange={e => set({ address: e.target.value })} placeholder="Улица, склад" aria-label="Адрес" className={BARE} /></Field></Group>
-        <Group title="Запчасти"><div className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={v.kinds.includes(p.id)} onClick={() => set({ kinds: flip(v.kinds, p.id) })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition active:scale-[0.97] ${v.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
+        <Group title="Где находится"><div className="flex gap-2 p-3">{PLACES.map(p => <button key={p} type="button" aria-pressed={v.places.includes(p)} onClick={() => set({ places: flip(v.places, p) })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition ${v.places.includes(p) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p}</button>)}</div><Field label="Адрес"><input value={v.address} onChange={e => set({ address: e.target.value })} placeholder="Улица, склад" aria-label="Адрес" className={BARE} /></Field></Group>
+        <Group title="Запчасти"><div className="flex gap-2 p-3">{PARTS.map(p => <button key={p.id} type="button" aria-pressed={v.kinds.includes(p.id)} onClick={() => set({ kinds: flip(v.kinds, p.id) })} className={`min-h-[40px] flex-1 rounded-full px-3 text-[14px] font-medium transition ${v.kinds.includes(p.id) ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{p.label}</button>)}</div></Group>
         <Group title="Бренды">
           {v.brands.length > 0 && <div className="flex flex-wrap gap-1.5 p-3.5">{v.brands.map(b => <span key={b} className="flex h-8 items-center gap-1 rounded-full bg-[#f2f2f7] pl-3 pr-1.5 text-[14px] font-medium text-zinc-900">{b}<button type="button" onClick={() => set({ brands: v.brands.filter(x => x !== b) })} aria-label={`Убрать бренд ${b}`} className="rounded-full p-1 text-zinc-400 hover:text-zinc-700"><X size={13} /></button></span>)}</div>}
           <div className="flex px-4"><input value={brand} onChange={e => { const t = e.target.value; setAsk(''); if (/[,;]/.test(t)) { set({ brands: withBrand(t) }); setBrand(''); } else setBrand(t); }} onKeyDown={e => { if (e.key === 'Enter' && brand.trim()) { e.preventDefault(); set({ brands: withBrand(brand) }); setBrand(''); } }} placeholder="Добавить бренд" aria-label="Добавить бренд" className={BARE} /></div>
         </Group>
-        <Group title="С какими автомобилями работает"><div className="flex flex-wrap gap-2 p-3.5">{[{ id: 'all', label: 'Все марки', makes: '' }, ...CARS].map(c => { const on = c.id === 'all' ? allCars(v.kinds) : hasCars(v.kinds, c.id); return <button key={c.id} type="button" aria-pressed={on} title={c.makes} onClick={() => set({ kinds: c.id === 'all' ? setAllCars(v.kinds, !on) : flipCar(v.kinds, c.id) })} className={`h-9 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{c.label}</button>; })}</div></Group>
+        <Group title="С какими автомобилями работает"><div className="flex flex-wrap gap-2 p-3.5">{[{ id: 'all', label: 'Все марки', makes: '' }, ...CARS].map(c => { const on = c.id === 'all' ? allCars(v.kinds) : hasCars(v.kinds, c.id); return <button key={c.id} type="button" aria-pressed={on} title={c.makes} onClick={() => set({ kinds: c.id === 'all' ? setAllCars(v.kinds, !on) : flipCar(v.kinds, c.id) })} className={`h-9 rounded-full px-3.5 text-[14px] font-medium transition ${on ? 'bg-accent-600 text-white' : 'bg-[#f2f2f7] text-zinc-900'}`}>{c.label}</button>; })}</div></Group>
         <Group title="Тип">{KINDS.map(k => tick(k.label, v.kinds.includes(k.id), () => set({ kinds: flip(v.kinds, k.id) })))}</Group>
         <Group title="Сервис"><textarea value={v.service} onChange={e => set({ service: e.target.value })} rows={2} placeholder="Доставка, отсрочка, возврат" aria-label="Какой сервис дают" className={`${BARE} block w-full resize-none px-4`} /></Group>
         <Group title="Заметка"><textarea value={v.note} onChange={e => set({ note: e.target.value })} rows={3} aria-label="Заметка" className={`${BARE} block w-full resize-none px-4`} /></Group>
-        <Group><button type="button" onClick={() => setAsk('delete')} disabled={busy} className="min-h-[46px] w-full text-center text-[16px] text-red-600 active:bg-black/[0.04]">Удалить поставщика</button></Group>
+        <Group><button type="button" onClick={() => setAsk('delete')} disabled={busy} className="min-h-[46px] w-full text-center text-[16px] text-red-600">Удалить поставщика</button></Group>
       </form>
       {(error || ask) && <div className="shrink-0 border-t border-black/[0.08] bg-white px-4 py-3.5">
         {error && !ask && <p className="text-[14px] text-red-600">{error}</p>}
         {ask && <><p className="text-center text-[14px] text-zinc-600">{ask === 'delete' ? 'Поставщик, его прайс-листы и файлы будут удалены навсегда.' : 'Изменения не сохранены.'}</p>
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => setAsk('')} className="h-11 flex-1 rounded-full bg-black/[0.05] text-[16px] font-medium text-zinc-900 transition active:scale-[0.98]">Остаться</button>
-            <button type="button" disabled={busy} onClick={() => { if (ask === 'delete') void run(async () => { await removeAllFiles(owner, supplier.id); await deleteSupplier(owner, supplier.id); onDeleted(); }); else onDone(null); }} className="h-11 flex-1 rounded-full bg-red-600 text-[16px] font-medium text-white transition active:scale-[0.98] disabled:opacity-40">{ask === 'delete' ? 'Удалить' : 'Не сохранять'}</button>
+            <button type="button" onClick={() => setAsk('')} className="h-11 flex-1 rounded-full bg-black/[0.05] text-[16px] font-medium text-zinc-900 transition">Остаться</button>
+            <button type="button" disabled={busy} onClick={() => { if (ask === 'delete') void run(async () => { await removeAllFiles(owner, supplier.id); await deleteSupplier(owner, supplier.id); onDeleted(); }); else onDone(null); }} className="h-11 flex-1 rounded-full bg-red-600 text-[16px] font-medium text-white transition disabled:opacity-40">{ask === 'delete' ? 'Удалить' : 'Не сохранять'}</button>
           </div></>}
       </div>}
     </Sheet>

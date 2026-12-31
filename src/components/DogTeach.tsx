@@ -96,8 +96,8 @@ export default function DogTeach({ owner, voice, onSaved }: { owner: string; voi
       )}
       {rule?.rule && !busy && (
         <div className="flex shrink-0 gap-1.5 px-4 pt-2">
-          <button type="button" onClick={() => void save(false)} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition active:scale-[0.97] hover:bg-accent-700">Запомнить</button>
-          <button type="button" onClick={() => { drop(); now.current.onHush(); void send('Не так'); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition active:scale-[0.97] hover:bg-accent-100">Не так</button>
+          <button type="button" onClick={() => void save(false)} className="h-9 rounded-full bg-accent-600 px-4 text-[14px] font-medium text-white transition hover:bg-accent-700">Запомнить</button>
+          <button type="button" onClick={() => { drop(); now.current.onHush(); void send('Не так'); }} className="h-9 rounded-full bg-accent-50 px-4 text-[14px] font-medium text-accent-600 transition hover:bg-accent-100">Не так</button>
         </div>
       )}
       {note && <p className="shrink-0 px-4 pt-2 text-[12.5px] text-zinc-500">{toEn(note)}</p>}
@@ -106,8 +106,8 @@ export default function DogTeach({ owner, voice, onSaved }: { owner: string; voi
         <input value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); }} maxLength={1500} aria-label="Объяснить Джорджику" placeholder={listening ? 'Слушаю…' : 'Что запомнить?'}
           className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
         {canHear && (listening || voice.talking || !text.trim()) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : voice.talking ? 'Стоп, слушай' : 'Объяснить голосом'} aria-label={listening ? 'Закончить' : voice.talking ? 'Стоп, слушай' : 'Объяснить голосом'}
-          className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition active:scale-95 disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : voice.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
-        {(!!text.trim() || !canHear) && !listening && <button type="submit" disabled={busy || !text.trim()} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition active:scale-95 hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}
+          className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : voice.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
+        {(!!text.trim() || !canHear) && !listening && <button type="submit" disabled={busy || !text.trim()} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}
         </div>
       </form>
     </div>
