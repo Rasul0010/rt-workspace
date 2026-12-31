@@ -50,8 +50,8 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [open, setOpen] = useState('');
   const [whole, setWhole] = useState(false); // all the orders without a price are shown
   const [again, setAgain] = useState(0); // read the orders once more
-  const [paying, setPaying] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null); // «Оплатил» is pressed
-  const [done, setDone] = useState<{ text: string; undo: PaidUndo | null } | null>(null);
+  const [paying, setPaying] = useState<{ a: SupplierAccount; orders: StatementOrder[] } | null>(null); // «Оплатил» is pressed: one order, or all of the supplier in the list of the pay day
+  const [done, setDone] = useState<{ text: string; undo: PaidUndo[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState('');
   const [period, setPeriod] = useState('');
@@ -106,7 +106,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
     const m = wasAsked(a, o), more = [o.paid > 0 && `оплачено ${money(o.paid)}`, o.unknown > 0 && `без цены: ${o.unknown}`].filter(Boolean).join(' · ');
     return row(o, <>{more && <span className="block text-[13px] text-zinc-500">{more}</span>}{client(o)}</>, <>
       <div className="shrink-0 self-start text-right sm:self-auto"><p className="text-[17px] font-semibold tabular-nums tracking-tight text-zinc-900">{money(o.left)}</p>{m && <p className="text-[13px] tabular-nums text-accent-700">Запрошено {askedDay(m.at)}{Math.abs(m.sum - o.left) > 0.004 && `: ${money(m.sum)}`}</p>}</div>
-      <div className="flex w-full items-center justify-end gap-1.5 sm:w-[285px] sm:shrink-0">{m && <button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Убрать</button>}<AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} quiet={o.clientPaid !== 'yes'} onAsked={sum => mark(a, o, true, sum)} /><button type="button" aria-haspopup="dialog" onClick={() => { setWrong(''); setSlip(null); setPaying({ a, o }); }} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.96] ${m ? 'bg-accent-600 text-white hover:bg-accent-700' : 'bg-accent-50 text-accent-700 hover:bg-accent-100'}`}>Оплатил</button></div>
+      <div className="flex w-full items-center justify-end gap-1.5 sm:w-[285px] sm:shrink-0">{m && <button type="button" onClick={() => mark(a, o, false)} aria-label={`Убрать отметку «Запрошено» у заказа ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Убрать</button>}<AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} quiet={o.clientPaid !== 'yes'} onAsked={sum => mark(a, o, true, sum)} /><button type="button" aria-haspopup="dialog" onClick={() => { setWrong(''); setSlip(null); setPaying({ a, orders: [o] }); }} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={`h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.96] ${m ? 'bg-accent-600 text-white hover:bg-accent-700' : 'bg-accent-50 text-accent-700 hover:bg-accent-100'}`}>Оплатил</button></div>
     </>);
   };
   type Part = { a: SupplierAccount; orders: StatementOrder[] };
@@ -145,7 +145,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           </div>
           {owed.length > 0 && <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/25"><div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${sent / left * 100}%` }} /></div>}
         </div>
-        <PayList currency={cur} list={parts((o, asked) => asked || o.clientPaid === 'yes').map(({ a, orders: l }) => ({ key: a.key, name: nameOf(a), orders: l.map(o => { const m = wasAsked(a, o); return { id: o.id, client: o.client || `Заказ ${o.number || 'без номера'}`, sum: m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left, asked: !!m }; }) }))} />
+        <PayList currency={cur} asking={!!paying} onPaid={(key, ids) => { const a = owed.find(x => x.key === key), l = a ? waitingOf(a).filter(o => ids.includes(o.id)) : []; if (!a || !l.length) return; setWrong(''); setSlip(null); setPaying({ a, orders: l }); }} list={parts((o, asked) => asked || o.clientPaid === 'yes').map(({ a, orders: l }) => ({ key: a.key, name: nameOf(a), orders: l.map(o => { const m = wasAsked(a, o); return { id: o.id, client: o.client || `Заказ ${o.number || 'без номера'}`, sum: m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left, asked: !!m }; }) }))} />
         {group('Можно запрашивать', parts((o, asked) => !asked && o.clientPaid === 'yes'), due)}
         {group('Уже запрошено', parts((_, asked) => asked), due)}
         {group('Ждём оплату клиента', parts((o, asked) => !asked && o.clientPaid !== 'yes'), due)}
@@ -206,20 +206,26 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
     try { await f(); setList(await loadAccounts(owner, suppliers ?? [])); } catch (e) { setWrong((e as Error).message); setAgain(n => n + 1); } finally { setBusy(false); }
   }
   const paid = (h: PaidHow) => paying && void run(async () => {
-    const { a, o } = paying, undo = await paySupplier(owner, o.id, a.key, suppliers ?? [], h);
+    const { a, orders: l } = paying, undo: PaidUndo[] = [];
+    let failed: Error | null = null;
+    for (const o of l) try { undo.push(await paySupplier(owner, o.id, a.key, suppliers ?? [], h)); } catch (e) { failed = e as Error; break; }
+    if (failed && !undo.length) throw failed;
+    const ok = l.slice(0, undo.length);
     // The payment is written already: a receipt that failed must not look like a failed payment.
     let without = '';
-    if (slip) try { await receipts.add(o.id, refs(a), slip); } catch { without = 'Чек не загрузился. Добавьте его в SSOA, «История оплат»'; }
-    setPaying(null); setSlip(null); setDone({ text: `${nameOf(a)}: ${money(o.left)} ${cur}, ${howName(h)}`, undo }); setWrong(without);
+    if (slip) try { for (const o of ok) await receipts.add(o.id, refs(a), slip); } catch { without = 'Чек не загрузился. Добавьте его в SSOA, «История оплат»'; }
+    setPaying(null); setSlip(null); setDone({ text: `${nameOf(a)}: ${money(ok.reduce((s, o) => s + o.left, 0))} ${cur}, ${howName(h)}`, undo }); setWrong(failed ? `Отмечено заказов: ${ok.length} из ${l.length}. ${failed.message}` : without);
   });
-  const back = () => done?.undo && void run(async () => { await undoPaid(owner, done.undo!); setDone(null); });
+  const back = () => done && void run(async () => { for (let l = done.undo; l.length; l = l.slice(0, -1)) { await undoPaid(owner, l[l.length - 1]); setDone({ ...done, undo: l.slice(0, -1) }); } setDone(null); });
+  const sumOf = (l: StatementOrder[]) => l.reduce((s, o) => s + o.left, 0), listed = paying ? paying.orders.reduce((s, o) => { const m = wasAsked(paying.a, o); return s + (m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left); }, 0) : 0, blank = paying ? paying.orders.reduce((s, o) => s + o.unknown, 0) : 0;
   const askHow = paying && createPortal(
     <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-[18vh]" onClick={e => { if (e.target === e.currentTarget && !busy) setPaying(null); }}>
       <div role="dialog" aria-modal="true" aria-label="Как оплатили" className="w-full max-w-[340px] rounded-[26px] bg-white p-5 text-center shadow-[0_24px_64px_rgb(0_0_0_/_0.28)]">
         <p className="text-[17px] font-semibold tracking-tight text-zinc-900">Как оплатили?</p>
-        <p className="mt-0.5 break-words text-[14px] text-zinc-500">{[nameOf(paying.a), paying.o.client, paying.o.number && `Заказ ${paying.o.number}`].filter(Boolean).join(' · ')}</p>
-        <p className="mt-3 text-[30px] font-bold tabular-nums tracking-tight text-zinc-900">{money(paying.o.left)} <span className="text-[16px] font-medium text-zinc-500">{cur}</span></p>
-        {paying.o.unknown > 0 && <p className="mt-1 text-[14px] text-amber-700">Без цены закупки: {paying.o.unknown}. Тоже будет отмечено как оплаченное</p>}
+        <p className="mt-0.5 break-words text-[14px] text-zinc-500">{(paying.orders.length > 1 ? [nameOf(paying.a), orders(paying.orders.length), paying.orders.map(o => o.client || o.number).filter(Boolean).join(', ')] : [nameOf(paying.a), paying.orders[0].client, paying.orders[0].number && `Заказ ${paying.orders[0].number}`]).filter(Boolean).join(' · ')}</p>
+        <p className="mt-3 text-[30px] font-bold tabular-nums tracking-tight text-zinc-900">{money(sumOf(paying.orders))} <span className="text-[16px] font-medium text-zinc-500">{cur}</span></p>
+        {sumOf(paying.orders) - listed > 0.004 && <p className="mt-1 text-[14px] text-amber-700">{`Запрошено ${money(listed)}. Заказ будет отмечен оплаченным полностью`}</p>}
+        {blank > 0 && <p className="mt-1 text-[14px] text-amber-700">Без цены закупки: {blank}. Тоже будет отмечено как оплаченное</p>}
         {receipts.ready === 'ok' && <><input ref={slipInput} type="file" accept={RECEIPT_TYPES} className="hidden" aria-label="Файл чека" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const no = receiptWrong(f); setWrong(no); setSlip(no ? null : f); }} />
           <button type="button" disabled={busy} onClick={() => (slip ? setSlip(null) : slipInput.current?.click())} aria-label={slip ? 'Убрать чек' : 'Приложить чек'} className={`mt-3 inline-flex h-9 max-w-full items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium transition active:scale-[0.97] ${slip ? 'bg-accent-50 text-accent-700' : 'bg-black/[0.05] text-zinc-600'}`}>{slip ? <><Check size={16} className="shrink-0" /><span className="min-w-0 truncate">{slip.name}</span><X size={15} className="shrink-0" /></> : <><Paperclip size={16} className="shrink-0" />Чек из банка, необязательно</>}</button></>}
         <div className="mt-4 space-y-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy} onClick={() => paid(h.id)} className="h-12 w-full rounded-full bg-accent-600 text-[17px] font-medium text-white transition active:scale-[0.98] disabled:opacity-40">{h.label}</button>)}
@@ -228,9 +234,9 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
       </div>
     </div>, document.body);
   const told = done && !paying && createPortal(
-    <div role="status" className="fixed inset-x-4 bottom-24 z-[160] mx-auto max-w-[420px] rounded-[20px] bg-zinc-900 px-4 py-3 text-white shadow-[0_12px_40px_rgb(0_0_0_/_0.3)]">
+    <div role="status" className="fixed inset-x-4 bottom-24 z-[170] mx-auto max-w-[420px] rounded-[20px] bg-zinc-900 px-4 py-3 text-white shadow-[0_12px_40px_rgb(0_0_0_/_0.3)]">
       <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><p className="text-[15px] font-medium">Оплата отмечена</p><p className="break-words text-[13px] text-white/70">{done.text}</p></div>
-        <button type="button" disabled={busy} onClick={back} className="h-9 shrink-0 rounded-full bg-white/15 px-3.5 text-[14px] font-medium disabled:opacity-40">Отменить</button>
+        <button type="button" disabled={busy || !done.undo.length} onClick={back} className="h-9 shrink-0 rounded-full bg-white/15 px-3.5 text-[14px] font-medium disabled:opacity-40">Отменить</button>
         <button type="button" onClick={() => setDone(null)} aria-label="Закрыть сообщение об оплате" className="-mr-1 shrink-0 p-1 text-white/60"><X size={18} /></button></div>
       {wrong && <p role="alert" className="mt-1 text-[13px] text-red-300">{wrong}</p>}
     </div>, document.body);

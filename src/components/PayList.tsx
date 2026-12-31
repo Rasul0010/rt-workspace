@@ -16,10 +16,10 @@ function nextPayDay() {
   }
 }
 /** Whom to pay on the next pay day: the same list as in the notification of Tuesday and Friday. */
-export default function PayList({ list, currency }: { list: ToPay[]; currency: string }) {
+export default function PayList({ list, currency, asking, onPaid }: { list: ToPay[]; currency: string; /** «Как оплатили» is open over the list */ asking: boolean; onPaid: (key: string, orders: string[]) => void }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (takeFocus('pay') === 'list') setOpen(true); }, []); // the notification was pressed
-  useEffect(() => { if (!open) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [open]);
+  useEffect(() => { if (!open || asking) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [open, asking]);
   const at = nextPayDay(), sumOf = (p: ToPay) => p.orders.reduce((n, o) => n + o.sum, 0), total = list.reduce((n, p) => n + sumOf(p), 0), rows = [...list].sort((a, b) => sumOf(b) - sumOf(a));
   const day = [showDay(at.day), at.when].filter(Boolean).join(', '), about = list.length ? `${plural(list.length, 'поставщик', 'поставщика', 'поставщиков')} · ${money(total)} ${currency}` : 'Платить некому';
   return <>
@@ -29,14 +29,15 @@ export default function PayList({ list, currency }: { list: ToPay[]; currency: s
       <ChevronRight size={18} className="shrink-0 text-zinc-300" />
     </button>
     {open && createPortal(
-      <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 sm:pt-[8vh]" onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}>
+      <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pb-40 sm:pt-[8vh]" onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}>
         <div role="dialog" aria-modal="true" aria-label="Кому платить" className="w-full max-w-[480px] rounded-[26px] bg-white p-5 shadow-[0_24px_64px_rgb(0_0_0_/_0.28)]">
           <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[20px] font-bold tracking-tight text-zinc-900">Кому платить в {at.name}</p><p className="text-[14px] text-zinc-500">{day}</p></div><button type="button" onClick={() => setOpen(false)} aria-label="Закрыть список" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
           {!rows.length ? <p className="py-10 text-center text-[15px] text-zinc-500">Платить некому. Здесь будут те, у кого клиент уже оплатил или оплата уже запрошена</p> : <>
             <div className="mt-3 divide-y divide-black/[0.08]">{rows.map(p => (
               <div key={p.key} className="py-3">
                 <div className="flex items-baseline justify-between gap-3"><p className="min-w-0 break-words text-[16px] font-semibold tracking-tight text-zinc-900">{p.name}</p><p className="shrink-0 text-[16px] font-semibold tabular-nums text-zinc-900">{money(sumOf(p))}</p></div>
-                {p.orders.map(o => <div key={o.id} className="mt-0.5 flex justify-between gap-3 text-[14px] text-zinc-500"><span className="min-w-0 break-words">{o.client} · {o.asked ? 'запрошено' : 'ещё не запрошено'}</span>{p.orders.length > 1 && <span className="shrink-0 tabular-nums">{money(o.sum)}</span>}</div>)}
+                <div className="mt-1 flex items-end justify-between gap-3"><div className="min-w-0 flex-1">{p.orders.map(o => <p key={o.id} className="mt-0.5 break-words text-[14px] text-zinc-500">{o.client}{p.orders.length > 1 && <span className="tabular-nums"> · {money(o.sum)}</span>} · {o.asked ? 'запрошено' : 'ещё не запрошено'}</p>)}</div>
+                  <button type="button" aria-haspopup="dialog" onClick={() => onPaid(p.key, p.orders.map(o => o.id))} aria-label={`Оплатил из списка ${p.name}`} className="h-9 shrink-0 rounded-full bg-accent-600 px-3.5 text-[14px] font-medium text-white transition hover:bg-accent-700 active:scale-[0.96]">Оплатил</button></div>
               </div>
             ))}</div>
             <div className="flex items-baseline justify-between gap-3 border-t-2 border-zinc-900 pt-3"><p className="text-[16px] font-semibold text-zinc-900">Всего</p><p className="text-[22px] font-bold tabular-nums tracking-tight text-zinc-900">{money(total)} <span className="text-[14px] font-medium text-zinc-500">{currency}</span></p></div>

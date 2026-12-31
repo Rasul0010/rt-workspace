@@ -106,7 +106,9 @@ export default function DeliveryView({ owner, list, suppliers, wide, onOpenOrder
   const write = (a: SupplierAccount, o: StatementOrder, missing: Short[] | null) => brought.mark(o.id, refs(a), missing && { day: today(), address: placeOf(a, o)?.address ?? '', missing });
   const rows = list.map(a => ({ a, orders: a.orders.filter(o => !o.over).sort((x, y) => x.date.localeCompare(y.date)) }));
   const part = (done: boolean) => rows.map(r => ({ a: r.a, orders: r.orders.filter(o => isDone(r.a, o) === done) })).filter(r => r.orders.length);
-  const waiting = part(false), done = part(true), editing = list.find(a => a.key === edit);
+  // what did not come whole first, then the oldest
+  const rank = (a: SupplierAccount, o: StatementOrder) => `${shortOf(a, o).length ? 0 : 1}${o.date || '9'}`, byRank = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  const waiting = part(false).map(r => ({ a: r.a, orders: [...r.orders].sort((x, y) => byRank(rank(r.a, x), rank(r.a, y))) })).sort((x, y) => byRank(rank(x.a, x.orders[0]), rank(y.a, y.orders[0]))), done = part(true), editing = list.find(a => a.key === edit);
   async function mark(a: SupplierAccount, o: StatementOrder, on: boolean) {
     setBusy(`${a.key}|${o.id}`); setError('');
     try { await write(a, o, on ? [] : null); } catch (e) { setError((e as Error).message); }
@@ -121,17 +123,17 @@ export default function DeliveryView({ owner, list, suppliers, wide, onOpenOrder
             <p className="break-words text-[17px] font-semibold leading-snug tracking-tight text-zinc-900">{nameOf(a)}</p>
             {!over && <button type="button" onClick={() => setEdit(a.key)} aria-label={`Адрес доставки ${nameOf(a)}`} className="mt-0.5 flex max-w-full items-start gap-1 text-left text-[14px] text-accent-600 active:opacity-50"><MapPin size={15} className="mt-[3px] shrink-0" /><span className={`line-clamp-2 min-w-0 break-words ${p?.address ? 'text-zinc-500' : ''}`}>{p?.address || (p?.how ? 'Есть инструкция, добавить адрес' : 'Указать адрес')}</span></button>}
           </div>
-          <div className="min-w-0 divide-y divide-black/[0.05]">{orders.map(o => { const b = brought.of(o.id, refs(a)), off = busy === `${a.key}|${o.id}`, short = over ? [] : shortOf(a, o), own = single.of(o.id, refs(a)), to = own ?? p, number = `Заказ ${o.number || 'без номера'}`; return (
+          <div className="min-w-0 divide-y divide-black/[0.05]">{orders.map(o => { const b = brought.of(o.id, refs(a)), off = busy === `${a.key}|${o.id}`, short = over ? [] : shortOf(a, o), own = single.of(o.id, refs(a)), to = own ?? p, number = `Заказ ${o.number || 'без номера'}`, days = !over && o.date ? Math.round((Date.parse(today()) - Date.parse(o.date.slice(0, 10))) / 864e5) : 0; return (
             <div key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 sm:flex-nowrap sm:px-5">
               <div className="min-w-[150px] flex-1"><button type="button" disabled={!onOpenOrder} onClick={() => onOpenOrder?.(o)} aria-label={`Открыть заказ ${o.number}`} className="group block w-full text-left">
                 <span className="block break-words text-[15px] font-medium text-zinc-900 group-enabled:group-hover:text-accent-700">{o.client || number}</span>
-                <span className="block break-words text-[13px] text-zinc-500">{[o.client && number, showDay(o.date), plural(o.lines.length, 'позиция', 'позиции', 'позиций')].filter(Boolean).join(' · ')}</span>
+                <span className="block break-words text-[13px] text-zinc-500">{[o.client && number, showDay(o.date), plural(o.lines.length, 'позиция', 'позиции', 'позиций')].filter(Boolean).join(' · ')}{days >= 3 && <span className={days >= 7 ? 'font-medium text-amber-700' : ''}>{` · ждём ${plural(days, 'день', 'дня', 'дней')}`}</span>}</span>
                 {short.length > 0 && b && <span className="mt-1 block break-words text-[13px] text-amber-700">{`Привезли ${o.lines.length - short.length} из ${o.lines.length}, ${showDay(b.day)}. Не хватает: `}{short.slice(0, 3).map(s => `${s.article || 'Товар'} ${s.left} шт${s.bad > 0 ? `, из них брак ${s.bad}` : ''}`).join('; ')}{short.length > 3 && ` и ещё ${short.length - 3}`}</span>}
                 {over && b && <span className="block break-words text-[13px] text-accent-700">{['Доставлено ' + showDay(b.day), b.address].filter(Boolean).join(' · ')}</span>}
               </button>
               {!over && single.ready === 'ok' && <button type="button" aria-haspopup="dialog" onClick={() => setEditOne({ a, o })} aria-label={`Адрес заказа ${nameOf(a)}, заказ ${o.number}`} className="mt-1 flex max-w-full items-start gap-1 text-left text-[13px] text-accent-600 active:opacity-50"><MapPin size={14} className="mt-[2px] shrink-0" /><span className={`line-clamp-2 min-w-0 break-words ${own ? 'font-medium' : ''}`}>{own ? own.address || 'Своя инструкция' : p?.address ? 'Другой адрес' : 'Адрес заказа'}</span></button>}</div>
               <div className="ml-auto flex shrink-0 items-center gap-1.5">{over ? <button type="button" disabled={off} onClick={() => void mark(a, o, false)} aria-label={`Вернуть в ожидание ${nameOf(a)}, заказ ${o.number}`} className="h-9 px-2 text-[14px] text-zinc-500 active:opacity-50">Вернуть</button> : <>
-                {(to?.address || to?.how) && <button type="button" aria-haspopup="dialog" onClick={() => setSend({ a, o })} aria-label={`Отправить адрес ${nameOf(a)}, заказ ${o.number}`} className={`${LIGHT} flex items-center gap-1.5`}><MessageCircle size={17} />Адрес</button>}
+                {(to?.address || to?.how) && <button type="button" aria-haspopup="dialog" onClick={() => setSend({ a, o })} aria-label={`Отправить адрес ${nameOf(a)}, заказ ${o.number}`} className={`${LIGHT} flex items-center gap-1.5`}><MessageCircle size={17} />Отправить адрес</button>}
                 <button type="button" disabled={off} onClick={() => (brought.checks ? setCheck({ a, o }) : void mark(a, o, true))} aria-label={`Доставил ${nameOf(a)}, заказ ${o.number}`} className={MAIN}>Доставил</button></>}</div>
             </div>
           ); })}</div>
