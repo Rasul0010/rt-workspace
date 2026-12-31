@@ -87,10 +87,10 @@ export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutC
   const takes = take.filter(p => p.kind === 'in'), own = take.filter(p => p.kind === 'own');
   const whom = (l: Person[]) => { const n = new Set(l.map(p => p.phones[0]?.replace(/\D/g, '') || p.key)).size; return n === 1 ? '1 человек' : plural(n, 'человек', 'человека', 'человек'); };
   // On a phone every sum is a line of its own: what it is on the left, how much on the right. On a computer they stand side by side.
-  const row = (icon: ReactNode, name: string, value: string, who?: ReactNode, mark?: object) => <div className="flex items-center gap-3 py-3 sm:block sm:min-w-fit sm:flex-1 sm:py-0">
+  const row = (icon: ReactNode, name: string, value: string, who?: ReactNode, /** the cash he has: another colour */ cash = false) => <div className="flex items-center gap-3 py-3 sm:block sm:min-w-fit sm:flex-1 sm:py-0">
     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 sm:hidden">{icon}</span>
     <div className="min-w-0 flex-1"><p className="text-[15px] font-medium leading-tight sm:text-[13px] sm:font-normal sm:text-white/75">{name}</p><div className="text-[13px] tabular-nums text-white/75 sm:hidden">{who}</div></div>
-    <p {...mark} className="shrink-0 whitespace-nowrap text-right text-[21px] font-bold leading-tight tabular-nums tracking-tight sm:mt-0.5 sm:text-left sm:text-[22px]">{value} <span className="text-[12px] font-semibold text-white/60 sm:text-[13px]">AED</span></p>
+    <p data-balance={cash || undefined} className={`${cash ? 'text-[#f6d98b]' : ''} shrink-0 whitespace-nowrap text-right text-[21px] font-bold leading-tight tabular-nums tracking-tight sm:mt-0.5 sm:text-left sm:text-[22px]`}>{value} <span className="text-[12px] font-semibold text-white/60 sm:text-[13px]">AED</span></p>
     <div className="hidden text-[13px] tabular-nums text-white/75 sm:block">{who}</div>
   </div>;
   const count = (n: number) => n > 0 && <span data-count className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 align-middle text-[12px] font-semibold leading-none tabular-nums text-white">{n}</span>;
@@ -99,8 +99,7 @@ export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutC
       {row(<ArrowUp size={19} />, 'Нужно выдать', list ? money(sum) : '…', todo.length > 0 && <span data-people>{whom(todo)}</span>)}
       {takes.length > 0 && row(<ArrowDown size={19} />, 'Нужно получить', money(all(takes)), <span data-people-in>{whom(takes)}</span>)}
       {own.length > 0 && row(<UserRound size={18} />, act ? 'Лично вам' : 'Бухгалтеру лично', money(all(own)))}
-      {has !== null && row(<Wallet size={18} />, act ? 'В наличии' : 'В наличии у бухгалтера', money(has), undefined, { 'data-balance': true })}
-      {has !== null && takes.length > 0 && row(<Check size={19} />, 'Должно быть', money(has + all(takes)), 'В наличии + получить', { 'data-expected': true })}
+      {has !== null && row(<Wallet size={18} />, act ? 'В наличии' : 'В наличии у бухгалтера', money(has), undefined, true)}
     </div>
     {notes}
     <Segments label="Выплаты" className="mt-4 w-full sm:w-[400px]" value={tab} onChange={setTab} options={[{ id: 'todo', name: 'К выплате', more: count(todo.length) }, { id: 'take', name: 'Получить', more: count(take.length) }, { id: 'done', name: 'Выдано' }]} />
