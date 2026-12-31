@@ -8,6 +8,7 @@ import { money, showDate } from '../lib/supplierStatement';
 import { plural } from '../lib/watchdog';
 import { amount, readSum } from './AskPayment';
 import { Window } from './DeliveryView';
+import { IdPhotos } from './PayoutSheet';
 import Bones from './Bones';
 import Segments from './Segments';
 import { type OpenOrder } from './SupplierStatement';
@@ -19,13 +20,15 @@ export interface PayoutLine { name: string; order: string; onOpen?: () => void }
 export type PayoutCard = PayerRow & { line?: PayoutLine };
 interface Person { key: string; kind: PayoutKind; name: string; note: string; ids: string[]; sums: number[]; sum: number; phones: string[]; photos: string[]; proof: string[]; /** only for the owner: whose money it is */ lines: PayoutLine[]; at: string; done: string | null }
 const dayOf = (at: string) => showDate(new Date(Date.parse(at) + 4 * 36e5).toISOString().slice(0, 10));
-/** The same ID stands in one card with one sum, from whatever supplier it came. */
+/** The same ID stands in one card with one sum, from whatever supplier it came. What is given stays as it was given: one press, one card. */
 function people(l: PayoutCard[]): Person[] {
   const out: Person[] = [];
   for (const p of l) {
-    const day = p.done_at ? dayOf(p.done_at) : '', x = out.find(o => o.kind === p.kind && (o.done ? dayOf(o.done) : '') === day && o.photos.some(f => p.photos.includes(f)));
+    const x = out.find(o => o.kind === p.kind && (o.done ?? '') === (p.done_at ?? '') && o.photos.some(f => p.photos.includes(f)) && !!o.lines.length === !!p.line);
     if (!x) { out.push({ key: p.id, kind: p.kind, name: p.name, note: p.note, ids: [p.id], sums: [p.sum], sum: p.sum, phones: [p.phone], photos: [...p.photos], proof: [...p.proof], lines: p.line ? [p.line] : [], at: p.sent_at, done: p.done_at }); continue; }
     x.ids.push(p.id); x.sums.push(p.sum); if (p.line) x.lines.push(p.line); x.sum = Math.round((x.sum + p.sum) * 100) / 100;
+    if (p.name && !x.name.split(', ').includes(p.name)) x.name = [x.name, p.name].filter(Boolean).join(', ');
+    if (p.note && !x.note.split('\n').includes(p.note)) x.note = [x.note, p.note].filter(Boolean).join('\n');
     x.phones = [...new Set([...x.phones, p.phone])]; x.photos = [...new Set([...x.photos, ...p.photos])]; x.proof = [...new Set([...x.proof, ...p.proof])];
   }
   return out;
@@ -110,12 +113,12 @@ export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutC
 }
 
 /** Money without a supplier: to whom or from whom, the numbers, how much. */
-function NewPayout({ onAsk, onClose }: { onAsk: (v: { kind: PayoutKind; sum: number; name: string; phone: string; note: string }) => Promise<void>; onClose: () => void }) {
-  const [kind, setKind] = useState<PayoutKind>('out'), [typed, setTyped] = useState(''), [name, setName] = useState(''), [phone, setPhone] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+function NewPayout({ onAsk, onClose }: { onAsk: (v: { kind: PayoutKind; sum: number; name: string; phone: string; note: string; photos: string[] }) => Promise<void>; onClose: () => void }) {
+  const [kind, setKind] = useState<PayoutKind>('out'), [typed, setTyped] = useState(''), [name, setName] = useState(''), [phone, setPhone] = useState(''), [note, setNote] = useState(''), [photos, setPhotos] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const sum = readSum(typed), field = 'mt-2 w-full rounded-[14px] bg-black/[0.05] px-4 text-[16px] text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600';
-  const go = async () => { setBusy(true); setError(''); try { await onAsk({ kind, sum, name: kind === 'own' ? '' : name, phone: kind === 'own' ? '' : phone, note }); onClose(); } catch (e) { setError((e as Error).message); setBusy(false); } };
+  const go = async () => { setBusy(true); setError(''); try { await onAsk({ kind, sum, name: kind === 'own' ? '' : name, phone: kind === 'own' ? '' : phone, note, photos: kind === 'out' ? photos : [] }); onClose(); } catch (e) { setError((e as Error).message); setBusy(false); } };
   return (
-    <Window label="Новая выплата" locked={busy || !!(typed || name || phone || note)} onClose={onClose}>
+    <Window label="Новая выплата" locked={busy || !!(typed || name || phone || note || photos.length)} onClose={onClose}>
       <Segments label="Что сделать" value={kind} onChange={setKind} options={[{ id: 'out', name: 'Выдать' }, { id: 'in', name: 'Получить' }, { id: 'own', name: 'Лично ему' }]} />
       <label className="mt-4 flex h-16 items-center gap-2 rounded-[16px] bg-black/[0.05] px-4 focus-within:ring-2 focus-within:ring-accent-600">
         <input value={typed} onChange={e => setTyped(e.target.value)} onBlur={() => { if (sum) setTyped(amount(sum)); }} inputMode="decimal" autoComplete="off" placeholder="0" aria-label="Сумма" className="min-w-0 flex-1 bg-transparent text-[28px] font-bold tabular-nums tracking-tight text-zinc-900 !shadow-none !outline-none !ring-0 placeholder:text-zinc-300" />
@@ -123,6 +126,7 @@ function NewPayout({ onAsk, onClose }: { onAsk: (v: { kind: PayoutKind; sum: num
       </label>
       {kind !== 'own' && <><input value={name} onChange={e => setName(e.target.value)} maxLength={200} autoComplete="off" placeholder={kind === 'in' ? 'У кого взять' : 'Кому выдать'} aria-label="Имя" className={`${field} h-12`} />
       <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} maxLength={60} autoComplete="off" placeholder="Номер, можно два через запятую" aria-label="Номер" className={`${field} h-12`} /></>}
+      {kind === 'out' && <div className="mt-2"><IdPhotos photos={photos} onChange={setPhotos} onError={setError} onBusy={setBusy} /></div>}
       <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={1000} placeholder="Комментарий бухгалтеру" aria-label="Комментарий бухгалтеру" className={`${field} resize-none py-3 leading-snug`} />
       <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">{kind === 'own' ? 'Эти деньги для самого бухгалтера, они вычтутся из наличия. Он нажмёт «Получил»' : 'Бухгалтер увидит всё, что здесь написано'}</p>
       {error && <p role="alert" className="mt-2 px-1 text-[14px] text-red-600">{error}</p>}

@@ -9,29 +9,36 @@ import { Window } from './DeliveryView';
 
 const MAIN = 'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition disabled:opacity-40';
 
-/** The ID of the one who comes for the money, and his number. Kept at the supplier, so it is asked once. */
-function ReceiverFields({ value, known, onChange, onError, onBusy }: { value: Receiver; /** the ID kept with this number */ known: (phone: string) => string[]; onChange: (r: Receiver) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
-  const [links, setLinks] = useState<Record<string, string>>({}), [loading, setLoading] = useState(false), input = useRef<HTMLInputElement>(null), names = value.photos.join('|');
+/** Up to four photos of the ID, or a PDF. */
+export function IdPhotos({ photos: now, onChange, onError, onBusy }: { photos: string[]; onChange: (photos: string[]) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
+  const [links, setLinks] = useState<Record<string, string>>({}), [loading, setLoading] = useState(false), input = useRef<HTMLInputElement>(null), names = now.join('|');
   useEffect(() => { let on = true; if (names) void photoLinks(names.split('|')).then(l => { if (on) setLinks(l); }, () => undefined); return () => { on = false; }; }, [names]);
   const add = async (files: File[]) => {
     onError(''); setLoading(true); onBusy(true);
-    const photos = [...value.photos];
+    const photos = [...now];
     try { for (const f of files.slice(0, MOST_PHOTOS - photos.length)) photos.push(await addPhoto(f)); } catch (e) { onError((e as Error).message); }
     setLoading(false); onBusy(false);
-    if (photos.length > value.photos.length) onChange({ ...value, photos: [...new Set(photos)] });
+    if (photos.length > now.length) onChange([...new Set(photos)]);
   };
   return (
-    <div>
       <div className="flex flex-wrap gap-2">
-        {value.photos.map(p => (
+        {now.map(p => (
           <div key={p} className="relative h-[84px] w-[128px] overflow-hidden rounded-[14px] bg-black/[0.05]">
             <a href={links[p]} target="_blank" rel="noopener noreferrer" aria-label="Открыть ID" className="flex h-full w-full items-center justify-center text-zinc-500">{p.endsWith('.pdf') ? <FileText size={26} /> : links[p] && <img src={links[p]} alt="ID" className="h-full w-full object-cover" />}</a>
-            <button type="button" onClick={() => onChange({ ...value, photos: value.photos.filter(x => x !== p) })} aria-label="Убрать ID" className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white"><X size={14} /></button>
+            <button type="button" onClick={() => onChange(now.filter(x => x !== p))} aria-label="Убрать ID" className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white"><X size={14} /></button>
           </div>
         ))}
-        {value.photos.length < MOST_PHOTOS && <button type="button" disabled={loading} onClick={() => input.current?.click()} className={`flex h-[84px] items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-black/15 text-[14px] font-medium text-accent-600 transition hover:bg-black/[0.02] disabled:opacity-50 ${value.photos.length ? 'w-[84px]' : 'w-full'}`} aria-label="Добавить фото ID"><Plus size={18} />{loading ? !value.photos.length && 'Загружаю…' : !value.photos.length && 'Фото ID получателя'}</button>}
+        {now.length < MOST_PHOTOS && <button type="button" disabled={loading} onClick={() => input.current?.click()} className={`flex h-[84px] items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-black/15 text-[14px] font-medium text-accent-600 transition hover:bg-black/[0.02] disabled:opacity-50 ${now.length ? 'w-[84px]' : 'w-full'}`} aria-label="Добавить фото ID"><Plus size={18} />{loading ? !now.length && 'Загружаю…' : !now.length && 'Фото ID получателя'}</button>}
         <input ref={input} type="file" multiple accept={ID_TYPES} className="hidden" aria-label="Файл ID" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; if (l.length) void add(l); }} />
       </div>
+  );
+}
+
+/** The ID of the one who comes for the money, and his number. Kept at the supplier, so it is asked once. */
+function ReceiverFields({ value, known, onChange, onError, onBusy }: { value: Receiver; /** the ID kept with this number */ known: (phone: string) => string[]; onChange: (r: Receiver) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
+  return (
+    <div>
+      <IdPhotos photos={value.photos} onChange={photos => onChange({ ...value, photos })} onError={onError} onBusy={onBusy} />
       <input type="tel" inputMode="tel" autoComplete="off" value={value.phone} onChange={e => { const phone = e.target.value; onChange({ phone, photos: value.photos.length ? value.photos : known(phone) }); }} maxLength={60} placeholder="Номер получателя" aria-label="Номер получателя" className="mt-2 h-12 w-full rounded-[14px] bg-black/[0.05] px-4 text-[16px] text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600" />
     </div>
   );

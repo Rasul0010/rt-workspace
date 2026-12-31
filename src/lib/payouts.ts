@@ -99,8 +99,8 @@ export function usePayouts(owner: string, on: boolean) {
     tell('new', [data.id as string]); await load();
   };
   /** Without a supplier and an order: give to somebody, or take from somebody. */
-  const ask = async (v: { kind: PayoutKind; sum: number; name: string; phone: string; note: string }) => {
-    const { data, error } = await supabase.from('payouts').insert([{ owner, ...v, name: v.name.trim(), phone: v.phone.trim(), note: v.note.trim(), photos: [] }]).select('id').single();
+  const ask = async (v: { kind: PayoutKind; sum: number; name: string; phone: string; note: string; photos: string[] }) => {
+    const { data, error } = await supabase.from('payouts').insert([{ owner, ...v, name: v.name.trim(), phone: v.phone.trim(), note: v.note.trim() }]).select('id').single();
     if (error || !data) throw new Error('Бухгалтеру не отправлено. Проверьте интернет и попробуйте ещё раз');
     tell('new', [data.id as string]); await load();
   };
