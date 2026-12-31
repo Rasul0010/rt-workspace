@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 const RU = /[А-Яа-яЁё]/;
-const LIBS = /\/src\/lib\/(orderBoard|orderMath|mergeOrders|expenseLabels|supplierFiles|supplierStatement|suppliers|carMakes|priceImport|push|siteFont|theme|auth|whatsapp|viewYear|statsMore|openOrder)\.tsx?$/;
+const LIBS = /\/src\/lib\/(orderBoard|orderMath|paySupplier|supplierDelivery|mergeOrders|expenseLabels|supplierFiles|supplierStatement|suppliers|carMakes|priceImport|push|siteFont|theme|auth|whatsapp|viewYear|statsMore|openOrder)\.tsx?$/;
 const DOG = /\/(Dog\w+|WatchDog|dogPlays|VoiceCard)\.tsx$/;
 /** Kept in the base, compared with it, or read by Джорджик. */
 const KEEP = [/⟦/, /\[role=dialog\]/, /^Возьми самые низкие цены$/, /^Компьютер$/, /^ \(приложение\)$/];

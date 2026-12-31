@@ -19,6 +19,7 @@ import { useAsked } from '../lib/useOrderDues';
 import { paySupplier, undoPaid, type PaidUndo } from '../lib/paySupplier';
 import { loadAccounts, readBought, seenAccounts, money, showDate, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import { SUPPLIER_CURRENCY, whoIs, nextPayDay } from '../lib/supplierSums';
+import { tr } from '../lib/lang';
 import Segments from './Segments';
 import Tick from './Tick';
 import { TICK, leaveRows, rowId, rowsOf, wait } from '../lib/leave';
@@ -159,7 +160,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
       <div className="mt-5 space-y-7">
         <div className={`${HERO} ${fits ? 'flex items-end justify-between gap-6' : ''}`}>
           <div className="min-w-0">
-            <p className="text-[15px] text-white/75">{owed.length ? `Приготовить на ${at.name}, ${[showDate(at.day), at.when].filter(Boolean).join(', ')}` : 'Осталось оплатить'}</p>
+            <p className="text-[15px] text-white/75">{owed.length ? `Приготовить на ${tr(at.name)}, ${[showDate(at.day), tr(at.when)].filter(Boolean).join(', ')}` : 'Осталось оплатить'}</p>
             <p className="mt-0.5 break-words text-[36px] font-bold leading-tight tabular-nums tracking-tight sm:text-[44px]">{money(ready)} <span className="text-[18px] font-semibold text-white/60">{cur}</span></p>
             <p className="mt-1 text-[14px] text-white/75">{!owed.length ? 'Всё оплачено, поставщикам ничего не должны' : toPay.length ? plural(toPay.length, 'поставщик', 'поставщика', 'поставщиков') : 'Оплата пока ни у кого не запрошена'}</p>
             {left - ready > 0.004 && <p className="text-[14px] tabular-nums text-white/75">{`Весь долг поставщикам: ${money(left)}`}</p>}
@@ -167,7 +168,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           {toPay.length > 1 && <button type="button" aria-haspopup="dialog" onClick={() => { setWrong(''); setEveryone(true); }} className={`h-12 shrink-0 rounded-full bg-white px-6 text-[16px] font-semibold text-accent-700 transition hover:bg-white/90 ${fits ? '' : 'mt-4 w-full'}`}>Оплатил всем</button>}
         </div>
         {group('Можно запрашивать', 'клиент оплатил', parts((o, asked) => !asked && o.clientPaid === 'yes'), 'ask')}
-        {group(`Заплатить в ${at.name}`, 'оплата запрошена', toPay, 'pay')}
+        {group(`Заплатить в ${tr(at.name)}`, 'оплата запрошена', toPay, 'pay')}
         {group('Пока не платить', 'клиент ещё не оплатил', parts((o, asked) => !asked && o.clientPaid !== 'yes'), 'wait')}
         {group('Сумма неизвестна', '', unknown, 'blank', seen.length < blind.length && <button type="button" onClick={() => setWhole(true)} className={`min-h-[48px] w-full px-4 text-left text-[15px] text-accent-600 sm:px-5 ${PRESS}`}>Показать ещё {orders(blind.length - FEW)}</button>)}
         {everyone && <PayAll currency={cur} busy={busy} wrong={wrong} onClose={() => setEveryone(false)} onAll={(who, h) => run(() => settle(who.flatMap(w => { const p = toPay.find(x => x.a.key === w.key); return p ? [p] : []; }), h, null))} list={toPay.map(({ a, orders: l }) => ({ key: a.key, name: nameOf(a), orders: l.map(o => ({ id: o.id, client: o.client || `Заказ ${o.number || 'без номера'}`, sum: askedSum(a, o), left: o.left, blank: o.unknown })) }))} />}
