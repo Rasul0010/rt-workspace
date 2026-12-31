@@ -52,6 +52,26 @@ export function usePlaces(owner: string, on = true) {
   }, [owner]);
   return { ready, places, of, save };
 }
+/** An order may go to another place than the rest of the supplier's orders: its own address and instruction. */
+export function useOrderPlaces(owner: string) {
+  const [ready, setReady] = useState<Ready>('wait');
+  const [own, setOwn] = useState<Record<string, Place>>({});
+  useEffect(() => {
+    let here = true;
+    all<Place & { proforma_id: string; supplier: string }>('order_delivery_places', 'proforma_id, supplier, address, how', owner, 'updated_at').then(l => { if (here) { setOwn(Object.fromEntries(l.map(r => [`${r.proforma_id}|${r.supplier}`, { address: r.address, how: r.how }]))); setReady('ok'); } }, e => { if (here) setReady(missing(e) ? 'off' : 'error'); });
+    return () => { here = false; };
+  }, [owner]);
+  const of = useCallback((order: string, refs: string[]) => first(own, refs.map(r => `${order}|${r}`)), [own]);
+  /** null or nothing written: the common address of the supplier again. */
+  const save = useCallback(async (order: string, refs: string[], p: Place | null) => {
+    const row = { address: p?.address.trim() ?? '', how: p?.how.trim() ?? '' }, on = !!(row.address || row.how);
+    const { error } = on ? await supabase.from('order_delivery_places').upsert([{ owner, proforma_id: order, supplier: refs[0], ...row, updated_at: new Date().toISOString() }], { onConflict: 'owner,proforma_id,supplier' })
+      : await supabase.from('order_delivery_places').delete().eq('owner', owner).eq('proforma_id', order).in('supplier', refs);
+    if (error) throw new Error(FAILED);
+    setOwn(l => { const n = { ...l }; if (on) n[`${order}|${refs[0]}`] = row; else for (const r of refs) delete n[`${order}|${r}`]; return n; });
+  }, [owner]);
+  return { ready, own, of, save };
+}
 /** Which orders were brought. */
 export function useBrought(owner: string, on: boolean) {
   const [ready, setReady] = useState<Ready>('wait');
