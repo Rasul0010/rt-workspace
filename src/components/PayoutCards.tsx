@@ -126,7 +126,7 @@ function NewPayout({ first, onAsk, onClose }: { /** what was pressed */ first: P
       </label>
       {kind !== 'own' && <><input value={name} onChange={e => setName(e.target.value)} maxLength={200} autoComplete="off" placeholder={kind === 'in' ? 'У кого взять' : 'Кому выдать'} aria-label="Имя" className={`${field} h-12`} />
       <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} maxLength={60} autoComplete="off" placeholder="Номер, можно два через запятую" aria-label="Номер" className={`${field} h-12`} /></>}
-      {kind === 'out' && <div className="mt-2"><IdPhotos photos={photos} onChange={setPhotos} onError={setError} onBusy={setBusy} /></div>}
+      {kind === 'out' && <div className="mt-2"><IdPhotos photos={photos} whole onChange={setPhotos} onError={setError} onBusy={setBusy} /></div>}
       <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={1000} placeholder="Комментарий бухгалтеру" aria-label="Комментарий бухгалтеру" className={`${field} resize-none py-3 leading-snug`} />
       <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">{kind === 'own' ? 'Эти деньги для самого бухгалтера, они вычтутся из наличия. Он нажмёт «Получил»' : 'Бухгалтер увидит всё, что здесь написано'}</p>
       {error && <p role="alert" className="mt-2 px-1 text-[14px] text-red-600">{error}</p>}

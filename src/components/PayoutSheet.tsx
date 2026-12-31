@@ -9,8 +9,8 @@ import { Window } from './DeliveryView';
 
 const MAIN = 'flex h-12 w-full items-center justify-center rounded-full bg-accent-600 text-[17px] font-medium text-white transition disabled:opacity-40';
 
-/** Up to four photos of the ID, or a PDF. */
-export function IdPhotos({ photos: now, onChange, onError, onBusy }: { photos: string[]; onChange: (photos: string[]) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
+/** Up to four photos of the ID, or a PDF. They are chosen, or dragged here from the desktop. */
+export function IdPhotos({ photos: now, whole, onChange, onError, onBusy }: { photos: string[]; /** in a window of its own: may be dropped anywhere on the screen */ whole?: boolean; onChange: (photos: string[]) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
   const [links, setLinks] = useState<Record<string, string>>({}), [loading, setLoading] = useState(false), input = useRef<HTMLInputElement>(null), names = now.join('|');
   useEffect(() => { let on = true; if (names) void photoLinks(names.split('|')).then(l => { if (on) setLinks(l); }, () => undefined); return () => { on = false; }; }, [names]);
   const add = async (files: File[]) => {
@@ -20,25 +20,36 @@ export function IdPhotos({ photos: now, onChange, onError, onBusy }: { photos: s
     setLoading(false); onBusy(false);
     if (photos.length > now.length) onChange([...new Set(photos)]);
   };
+  const box = useRef<HTMLDivElement>(null), [over, setOver] = useState(false), drop = useRef<(files: File[]) => void>(() => undefined);
+  drop.current = files => { if (loading || !files.length) return; if (now.length >= MOST_PHOTOS) onError(`Можно до ${MOST_PHOTOS} фото`); else void add(files); };
+  useEffect(() => {
+    // Dropped past the place, a file must not open instead of the site: what is typed would be lost.
+    const mine = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files') && !e.defaultPrevented, here = (e: DragEvent) => !!whole || !!box.current?.contains(e.target as Node);
+    const move = (e: DragEvent) => { if (!mine(e)) { setOver(false); return; } e.preventDefault(); const ok = here(e); e.dataTransfer!.dropEffect = ok ? 'copy' : 'none'; setOver(ok); };
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setOver(false); };
+    const put = (e: DragEvent) => { setOver(false); if (!mine(e)) return; e.preventDefault(); if (here(e)) drop.current([...e.dataTransfer!.files]); };
+    window.addEventListener('dragover', move); window.addEventListener('dragleave', leave); window.addEventListener('drop', put);
+    return () => { window.removeEventListener('dragover', move); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', put); };
+  }, [whole]);
   return (
-      <div className="flex flex-wrap gap-2">
+      <div ref={box} className="flex flex-wrap gap-2">
         {now.map(p => (
           <div key={p} className="relative h-[84px] w-[128px] overflow-hidden rounded-[14px] bg-black/[0.05]">
             <a href={links[p]} target="_blank" rel="noopener noreferrer" aria-label="Открыть ID" className="flex h-full w-full items-center justify-center text-zinc-500">{p.endsWith('.pdf') ? <FileText size={26} /> : links[p] && <img src={links[p]} alt="ID" className="h-full w-full object-cover" />}</a>
             <button type="button" onClick={() => onChange(now.filter(x => x !== p))} aria-label="Убрать ID" className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white"><X size={14} /></button>
           </div>
         ))}
-        {now.length < MOST_PHOTOS && <button type="button" disabled={loading} onClick={() => input.current?.click()} className={`flex h-[84px] items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-black/15 text-[14px] font-medium text-accent-600 transition hover:bg-black/[0.02] disabled:opacity-50 ${now.length ? 'w-[84px]' : 'w-full'}`} aria-label="Добавить фото ID"><Plus size={18} />{loading ? !now.length && 'Загружаю…' : !now.length && 'Фото ID получателя'}</button>}
+        {now.length < MOST_PHOTOS && <button type="button" disabled={loading} onClick={() => input.current?.click()} className={`flex h-[84px] items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed text-[14px] font-medium text-accent-600 transition disabled:opacity-50 ${over ? 'border-accent-600 bg-accent-600/10' : 'border-black/15 hover:bg-black/[0.02]'} ${now.length ? 'w-[84px]' : 'w-full'}`} aria-label="Добавить фото ID"><Plus size={18} className="shrink-0" />{!now.length && (loading ? 'Загружаю…' : over ? 'Отпустите, чтобы добавить' : <span className="text-left leading-tight">Фото ID получателя<span className="hidden text-[12px] font-normal text-zinc-500 [@media(hover:hover)]:block">Нажмите или перетащите сюда</span></span>)}</button>}
         <input ref={input} type="file" multiple accept={ID_TYPES} className="hidden" aria-label="Файл ID" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; if (l.length) void add(l); }} />
       </div>
   );
 }
 
 /** The ID of the one who comes for the money, and his number. Kept at the supplier, so it is asked once. */
-function ReceiverFields({ value, known, onChange, onError, onBusy }: { value: Receiver; /** the ID kept with this number */ known: (phone: string) => string[]; onChange: (r: Receiver) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
+function ReceiverFields({ value, whole, known, onChange, onError, onBusy }: { value: Receiver; whole?: boolean; /** the ID kept with this number */ known: (phone: string) => string[]; onChange: (r: Receiver) => void; onError: (t: string) => void; onBusy: (b: boolean) => void }) {
   return (
     <div>
-      <IdPhotos photos={value.photos} onChange={photos => onChange({ ...value, photos })} onError={onError} onBusy={onBusy} />
+      <IdPhotos photos={value.photos} whole={whole} onChange={photos => onChange({ ...value, photos })} onError={onError} onBusy={onBusy} />
       <input type="tel" inputMode="tel" autoComplete="off" value={value.phone} onChange={e => { const phone = e.target.value; onChange({ phone, photos: value.photos.length ? value.photos : known(phone) }); }} maxLength={60} placeholder="Номер получателя" aria-label="Номер получателя" className="mt-2 h-12 w-full rounded-[14px] bg-black/[0.05] px-4 text-[16px] text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600" />
     </div>
   );
@@ -71,7 +82,7 @@ export default function PayoutSheet({ supplier, name, order, sum, now, known, se
       </label>
       {Math.abs(asking - sum) > 0.004 && <button type="button" onClick={() => setTyped(amount(sum))} className="mt-1.5 px-1 text-[14px] text-accent-600">{`Вернуть ${amount(sum)}`}</button>}
       <p className="mb-2 mt-4 px-1 text-[14px] font-medium text-zinc-900">Кто получит деньги</p>
-      <ReceiverFields value={r} known={known} onChange={setR} onError={setError} onBusy={setBusy} />
+      <ReceiverFields value={r} whole known={known} onChange={setR} onError={setError} onBusy={setBusy} />
       <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">Бухгалтер увидит только ID, номер и сумму</p>
       {can && (asking < owed - 0.004 || !owed) && <p className="mt-2 px-1 text-[13px] leading-snug text-zinc-500">{owed ? 'Это часть долга. После выдачи заказ сам не отметится оплаченным' : 'Не все цены указаны. После выдачи заказ сам не отметится оплаченным'}</p>}
       {error && <p role="alert" className="mt-2 px-1 text-[14px] text-red-600">{error}</p>}
