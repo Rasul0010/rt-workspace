@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Camera, Check, FileText, MessageCircle, Phone, Plus, UserRound, Users, Wallet, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Check, FileText, MessageCircle, Phone, UserRound, Users, Wallet, X } from 'lucide-react';
 import { eraseCancelled, ownCancelled, payerDone, payerUndo, payoutBalance, photoLinks, usePayouts, type Cancelled, type PayerRow, type PayoutKind } from '../lib/payouts';
 import { askedHere, askedKey, pullAsked, setAsked } from '../lib/paymentRequests';
 import { isCalled, type Supplier } from '../lib/suppliers';
@@ -113,8 +113,8 @@ export default function PayoutCards({ list, act, onOff, notes }: { list: PayoutC
 }
 
 /** Money without a supplier: to whom or from whom, the numbers, how much. */
-function NewPayout({ onAsk, onClose }: { onAsk: (v: { kind: PayoutKind; sum: number; name: string; phone: string; note: string; photos: string[] }) => Promise<void>; onClose: () => void }) {
-  const [kind, setKind] = useState<PayoutKind>('out'), [typed, setTyped] = useState(''), [name, setName] = useState(''), [phone, setPhone] = useState(''), [note, setNote] = useState(''), [photos, setPhotos] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
+function NewPayout({ first, onAsk, onClose }: { /** what was pressed */ first: PayoutKind; onAsk: (v: { kind: PayoutKind; sum: number; name: string; phone: string; note: string; photos: string[] }) => Promise<void>; onClose: () => void }) {
+  const [kind, setKind] = useState<PayoutKind>(first), [typed, setTyped] = useState(''), [name, setName] = useState(''), [phone, setPhone] = useState(''), [note, setNote] = useState(''), [photos, setPhotos] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const sum = readSum(typed), field = 'mt-2 w-full rounded-[14px] bg-black/[0.05] px-4 text-[16px] text-zinc-900 !shadow-none !outline-none placeholder:text-zinc-400 focus:ring-2 focus:ring-accent-600';
   const go = async () => { setBusy(true); setError(''); try { await onAsk({ kind, sum, name: kind === 'own' ? '' : name, phone: kind === 'own' ? '' : phone, note, photos: kind === 'out' ? photos : [] }); onClose(); } catch (e) { setError((e as Error).message); setBusy(false); } };
   return (
@@ -138,7 +138,7 @@ function NewPayout({ onAsk, onClose }: { onAsk: (v: { kind: PayoutKind; sum: num
 
 /** For the owner: the page of the bookkeeper, with the supplier and the order. */
 export function PayoutsView({ owner, suppliers, onOpenOrder }: { owner: string; suppliers: Supplier[] | null; onOpenOrder?: OpenOrder }) {
-  const { ready, list, ask, takeBack } = usePayouts(owner, true), [adding, setAdding] = useState(false), [error, setError] = useState('');
+  const { ready, list, ask, takeBack } = usePayouts(owner, true), [adding, setAdding] = useState<PayoutKind | null>(null), [error, setError] = useState('');
   const cards = useMemo(() => list.map((p): PayoutCard => {
     const { supplier, proforma_id: id } = p;
     if (!supplier || !id) return p;
@@ -162,9 +162,16 @@ export function PayoutsView({ owner, suppliers, onOpenOrder }: { owner: string; 
   return <>
     <CancelledList list={off.map(p => ({ ...p, who: nameOf(p.supplier) }))} onErase={erase} />
     <PayoutCards list={cards} onOff={cancel} notes={<>
-      <button type="button" aria-haspopup="dialog" onClick={() => setAdding(true)} className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[16px] font-medium text-accent-700 transition hover:bg-white/70 sm:w-auto sm:px-6"><Plus size={19} />Выдать, получить или дать лично</button>
+      <div role="group" aria-label="Новая выплата" className="mt-3 grid grid-cols-3 gap-2 sm:w-[520px]">
+        {([{ id: 'out', name: 'Выдать', about: 'Выдать деньги', Icon: ArrowUp }, { id: 'in', name: 'Получить', about: 'Получить деньги', Icon: ArrowDown }, { id: 'own', name: 'Лично ему', about: 'Дать лично бухгалтеру', Icon: UserRound }] as const).map(({ id, name, about, Icon }) => (
+          <button key={id} type="button" data-new={id} aria-haspopup="dialog" aria-label={about} title={about} onClick={() => setAdding(id)} className="flex flex-col items-center justify-center gap-2 rounded-[20px] bg-white px-2 py-3.5 text-[15px] font-medium text-zinc-900 transition hover:bg-white/70 active:scale-[0.97] sm:flex-row sm:gap-2.5 sm:py-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white sm:h-8 sm:w-8"><Icon size={18} /></span>
+            <span className="whitespace-nowrap">{name}</span>
+          </button>
+        ))}
+      </div>
       {error && <p role="alert" className="mt-3 text-[14px] text-red-600">{error}</p>}
     </>} />
-    {adding && <NewPayout onAsk={ask} onClose={() => setAdding(false)} />}
+    {adding && <NewPayout first={adding} onAsk={ask} onClose={() => setAdding(null)} />}
   </>;
 }
