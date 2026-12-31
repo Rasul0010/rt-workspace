@@ -4,6 +4,7 @@ import { supabase, type Proforma } from './supabase';
 import type { Target } from './watchdog';
 import { askLocal, clientCodes, forgetRows, openNow, tableNow } from './dogLocal';
 import { partAsked } from './dayStory';
+import { asksSuppliers, supplierHint, supplierNow } from './supplierReport';
 import { asksForDay, asksForReport, clearQuestion } from './dogBrain';
 import { readStream } from './dogStream';
 import { moveOf, needsCodes, opensOne, type Move } from './dogNav';
@@ -74,6 +75,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
       return { reply, actions: [], ...(wish.do === 'forget' ? { move: { do: 'chats' as const, memory: true } } : {}) };
     }
     if (about.order && wantsLists(text)) return fromLists(about.order, owner);
+    if (!web && asksSuppliers(text)) { const told = await supplierNow(text, owner, () => clientCodes(owner)); if (told) return { reply: told, actions: [] }; }
     if (!about.chat && !web && partAsked(text, history) >= 0) return askLocal(text, history, owner);
     const codes = needsCodes(text) ? await clientCodes(owner) : [];
     const move = moveOf(text, codes);
@@ -90,7 +92,7 @@ export async function askDog(text: string, talk: ChatLine[], owner: string, abou
     }
   }
   if (files.length > PART || (files.length > 1 && files.reduce((s, f) => s + sizeOf(f), 0) > PART_SIZE)) return askByParts(text, talk, owner, about, files, onText);
-  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text: inEnglish(about.said ?? text), history: history.slice(-12), order: about.order, chat: about.chat, focus: about.focus, files, stream: !!onText } });
+  const { data, error } = await supabase.functions.invoke('dog', { body: { action: 'ask', text: inEnglish(about.said ?? text), history: history.slice(-12), order: about.order, chat: about.chat, focus: about.focus, files, stream: !!onText, suppliers: files.length ? undefined : await supplierHint(text, history, owner) } });
   if (!error && data instanceof Response) {
     try { return paid(await readStream<DogReply>(data, onText ?? (() => undefined))); }
     catch { throw new Error(files.length ? 'Не смог разобрать файл. Попробуйте ещё раз или пришлите меньше страниц' : 'Не получилось ответить. Попробуйте ещё раз'); }

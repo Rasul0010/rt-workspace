@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Mic, Paperclip, Plus, Square, Volume2, X } from 'lucide-react';
 import { askDog, wakeDog, describe, doesItself, linesOf, perform, placeOf, targetOf, type ChatLine, type DogAction, type Place } from '../lib/dogActions';
 import { PART_SIZE } from '../lib/dogParts';
+import { asksSuppliers } from '../lib/supplierReport';
 import { FILE_TYPES, MAX_PARTS, MAX_TOTAL, readFile, sizeOf, type DogFile } from '../lib/dogFiles';
 import { firstSentence } from '../lib/dogStream';
 import { pressButton, scrollPage, type Move } from '../lib/dogNav';
@@ -9,7 +10,7 @@ import { openOrder, type OrderRef } from '../lib/openOrder';
 import { canEdit, EDITS, loadChats, PRESS_EDIT, saveCards, saveLine, type ChatRow } from '../lib/orderWork';
 import { BLANK } from '../lib/dogBlank';
 import { loadMemory, titled, type Memory } from '../lib/dogMemory';
-import { canHear, hearOnce, onlyListen, onlyStop, pastStop } from '../lib/dogEars';
+import { addsTo, canHear, hearOnce, onlyListen, onlyStop, onlyWrong, pastStop } from '../lib/dogEars';
 import type { Target } from '../lib/watchdog';
 import { blocks } from '../lib/dogText';
 import DogLetter from './DogLetter';
@@ -280,11 +281,14 @@ export default function DogTalk(props: Props) {
     if (!t || wait <= 0) show(); else drawn.current.timer = setTimeout(show, wait);
   };
   const readLine = useMemo(() => (t: string) => { dropNow.current(); now.current.onRead(t); }, []);
-  const cut = useRef<{ text: string; quiet?: boolean } | null>(null); // «стоп» while he still writes the answer
+  type Cut = { text: string; quiet?: boolean; typed?: boolean };
+  const cut = useRef<Cut | null>(null); // «стоп» while he still writes the answer
+  const think = useRef<((c: Cut) => void) | null>(null); // he thinks now: call it and he drops the answer at once
+  const unanswered = useRef(''); // the question he was stopped at: «нет, только HELIX» goes on with it
   useEffect(() => {
     if (!called.n || done.current.called === called.n) return; // React may run this twice on opening: «Слушаю.» is said once
     done.current.called = called.n;
-    if (working.current) { cut.current = { text: called.text, quiet: called.quiet }; return; }
+    if (working.current) { const c = { text: called.text, quiet: called.quiet }; if (think.current) think.current(c); else cut.current = c; return; }
     if (called.quiet) return;
     if (called.text) void send(called.text, !called.pressed);
     else if (called.stop) setTimeout(() => listen(true), 250);
@@ -328,7 +332,8 @@ export default function DogTalk(props: Props) {
     const kept = sent.filter(f => f.kind === 'table');
     if (kept.length) tables.current = { order: here, files: kept };
     let task = value.trim().slice(0, 2000) || (sent.length ? (sent.length > 1 ? 'Разбери эти файлы' : 'Разбери этот файл') : '');
-    if (!task || working.current) return;
+    if (working.current) { if (task && think.current) { setText(''); onHush(); think.current(onlyStop(task) ? { text: '', quiet: true } : { text: own, typed: !spoken }); } return; }
+    if (!task) return;
     if (onlyListen(task)) { onHush(); setText(''); setTimeout(() => listen(spoken), 250); return; }
     // «Стоп»: silent, and he waits until he is called; the cards stay, so «да» still works. Words after it are the next task.
     if (onlyStop(task)) { onHush(); setText(''); return; }
@@ -345,7 +350,11 @@ export default function DogTalk(props: Props) {
     setText(''); setNote(''); setFiles([]);
     onTalk(spoken);
     const reply = (t: string) => { setLines(l => [...l, { role: 'assistant', text: t }]); keep(all.current.length - 1); };
-    const desk = !order && !sent.length ? now.current.onDesk(task, props.desk ?? -1) : null;
+    // Stopped in the middle: a correction is understood together with what was asked before it.
+    const before = unanswered.current; unanswered.current = '';
+    const joined = !!before && addsTo(task), asked = joined ? `${before}. ${task}` : task;
+    if (!sent.length && !waiting.length && onlyWrong(task)) { unanswered.current = before; reply('Как правильно? Объясните, я поправлю.'); answer('Как правильно? Объясните, я поправлю.', spoken); return; }
+    const desk = !order && !sent.length && !joined && !asksSuppliers(task) ? now.current.onDesk(task, props.desk ?? -1) : null;
     if (desk) {
       endReview();
       working.current = true; setBusy(true);
@@ -356,7 +365,7 @@ export default function DogTalk(props: Props) {
       if (!told || !alive.current) return;
       reply(told.text);
       if (stop?.quiet) return;
-      if (stop) { if (stop.text) void send(stop.text, true); else setTimeout(() => listen(true), 250); return; }
+      if (stop) { if (stop.text) void sendNow.current(stop.text, true); else setTimeout(() => listen(true), 250); return; }
       told.say(spoken ? () => listen(true) : undefined);
       return;
     }
@@ -388,18 +397,30 @@ export default function DogTalk(props: Props) {
     // The first sentence is said as soon as it is written, the rest after it.
     let said = '', early = '', earlyDone = false, rest: string | null = null;
     cut.current = null;
+    let halted = false;
     const live = (t: string) => {
-      if (!alive.current) return;
+      if (!alive.current || halted) return;
       setPartial(t);
       if (early || cut.current || !(early = firstSentence(t))) return;
       onSay(early, () => { earlyDone = true; if (rest !== null && !cut.current) answer(rest, spoken); });
     };
     try {
       const about = itemNow.current, open = openOrder();
-      const r = await askDog(task, history, owner, { ...(value.trim() !== own ? { said: own.slice(0, 2000) } : {}), stopped: () => !alive.current || !!cut.current, files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
+      const work = askDog(asked, history, owner, { ...(value.trim() !== own && !joined ? { said: own.slice(0, 2000) } : {}), stopped: () => !alive.current || halted || !!cut.current, files: sent.length ? sent : tables.current.order === here && ABOUT_TABLE.test(task) ? tables.current.files : [], ...(order ? { order: order.id, client: order.client, chat: chatNow.current } : open ? { order: open.id } : {}), ...(about ? { focus: { client: about.client, text: [about.text, about.todo].filter(Boolean).join('. '), id: about.target?.id ?? '' } } : {}) }, live);
+      const r = await Promise.race([work, new Promise<null>(ok => { think.current = c => { cut.current = c; halted = true; ok(null); }; })]);
+      think.current = null;
       if (!alive.current) return;
+      if (!r) { // stopped or corrected before the answer
+        const c = cut.current as Cut | null; cut.current = null;
+        working.current = false; setBusy(false); setPartial('');
+        unanswered.current = asked.slice(-1500);
+        if (sent.length) setFiles(sent);
+        if (c?.quiet || !c) return;
+        setTimeout(() => { if (c.text) void sendNow.current(c.text, !c.typed); else listen(true); }, c.text ? 0 : 250);
+        return;
+      }
       if (r.move) { working.current = false; setBusy(false); move(r.move, spoken, reply); return; }
-      if (!cut.current && !r.letter && doesItself(task, r, sent.length)) {
+      if (!cut.current && !r.letter && doesItself(asked, r, sent.length)) {
         const base = r.reply.replace(/\s*[^.!?\n]*\?\s*$/, '').trim();
         setLines(l => [...l, { role: 'assistant', text: base || 'Записываю.', cards: r.actions.map(a => ({ ...a, state: 'new', note: '' })) }]);
         const li = all.current.length - 1, done: string[] = [];
@@ -423,6 +444,7 @@ export default function DogTalk(props: Props) {
       }
       }
     } catch (e) {
+      think.current = null;
       setLines(l => l.slice(0, -1));
       setText(own || task); setFiles(sent); // nothing typed, dictated or attached is lost
       setNote((e as Error).message);
@@ -656,9 +678,10 @@ export default function DogTalk(props: Props) {
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-black/[0.12] bg-white pr-1 transition-colors focus-within:border-black/[0.22]">
         <input value={props.held ?? text} onChange={e => setText(e.target.value)} onFocus={() => { if (mic.current) drop(); else openMic?.(); }} onPaste={e => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); void attach(l); } }} maxLength={2000} aria-label={(props.hint && toEn(props.hint)) ?? 'Задание для Джорджика'}
           placeholder={listening || props.held !== null ? 'Слушаю…' : (props.hint && toEn(props.hint)) ?? 'Спросите Джорджика'} className="h-9 min-w-0 flex-1 bg-transparent pl-4 pr-2 text-[16px] text-zinc-900 outline-none placeholder:text-zinc-400 sm:text-[15px]" />
-        {canHear && (listening || props.talking || !text.trim()) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else listen(); }} disabled={busy} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
+        {canHear && (listening || props.talking || !text.trim()) && <button type="button" onClick={() => { if (listening) mic.current?.stop(); else if (busy) { onHush(); think.current?.({ text: '' }); } else listen(); }} title={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'} aria-label={listening ? 'Закончить' : props.talking ? 'Стоп, слушай' : 'Сказать голосом'}
           className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50 ${listening ? 'animate-pulse bg-red-500 text-white' : 'px-1 text-zinc-500 hover:text-accent-600'}`}>{listening ? <Square size={11} fill="currentColor" /> : props.talking ? <span className="text-[11px] font-semibold">Стоп</span> : <Mic size={17} />}</button>}
-        {(filled || !canHear) && !listening && <button type="submit" disabled={busy || reading || !filled} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}
+        {busy && !filled && !listening && <button type="button" onClick={() => { onHush(); think.current?.({ text: '', quiet: true }); }} title="Остановить" aria-label="Остановить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition hover:bg-accent-700"><Square size={10} fill="currentColor" /></button>}
+        {(filled || (!canHear && !busy)) && !listening && <button type="submit" disabled={reading || !filled} title="Отправить" aria-label="Отправить" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-600 text-white transition hover:bg-accent-700 disabled:opacity-40"><ArrowUp size={17} strokeWidth={2.5} /></button>}
         </div>
       </form>
     </div>

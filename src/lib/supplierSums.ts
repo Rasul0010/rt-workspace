@@ -112,3 +112,11 @@ export function supplierDues(d: Pick<WatchData, 'orders' | 'items' | 'suppliers'
   }
   return { due: [...due.values()].sort((a, b) => a.since.localeCompare(b.since) || b.left - a.left), noPrice: [...noPrice.values()] };
 }
+/** The money is given out on Wednesday and Saturday. Today counts too; the day is the one in Dubai, as in the notification. */
+export function nextPayDay(now = new Date()) {
+  const today = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Dubai' });
+  for (let i = 0; ; i++) {
+    const d = new Date(Date.parse(`${today}T12:00:00Z`) + i * 864e5), w = d.getUTCDay();
+    if (w === 3 || w === 6) return { day: d.toISOString().slice(0, 10), name: w === 3 ? 'среду' : 'субботу', when: i === 0 ? 'сегодня' : i === 1 ? 'завтра' : '' };
+  }
+}

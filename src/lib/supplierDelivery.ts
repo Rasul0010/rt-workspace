@@ -75,6 +75,11 @@ export function useOrderPlaces(owner: string) {
 }
 /** Which orders were brought. */
 /** `at`: the tab. Read again when it changes. */
+/** For a report: every order with its supplier, as «order|supplier». */
+export async function readBrought(owner: string): Promise<Record<string, Brought>> {
+  const rows = await all<Brought & { proforma_id: string; supplier: string }>('order_deliveries', 'proforma_id, supplier, day, address, missing', owner, 'at');
+  return Object.fromEntries(rows.map(r => [`${r.proforma_id}|${r.supplier}`, { day: r.day, address: r.address, missing: Array.isArray(r.missing) ? r.missing : [] }]));
+}
 export function useBrought(owner: string, on: boolean, at = '') {
   const key = `brought|${owner}`;
   const [ready, setReady] = useState<Ready>(() => (keptOf(key) ? 'ok' : 'wait'));

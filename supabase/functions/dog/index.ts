@@ -154,7 +154,7 @@ Deno.serve(async req => {
       const files = filesOf(body.files);
       if (!files) return json({ error: 'bad files' }, 400);
       const f = body.focus, focus = f && typeof f === 'object' ? { client: String(f.client ?? '').slice(0, 60), text: String(f.text ?? '').slice(0, 500), id: String(f.id ?? '').slice(0, 60) } : null;
-      const about = { order: UUID.test(String(body.order ?? '')) ? String(body.order) : null, chat: Number.isInteger(body.chat) ? body.chat as number : null, focus, files };
+      const about = { order: UUID.test(String(body.order ?? '')) ? String(body.order) : null, chat: Number.isInteger(body.chat) ? body.chat as number : null, focus, files, suppliers: String(body.suppliers ?? '').slice(0, 6000) };
       const history = (Array.isArray(body.history) ? body.history : []).slice(-12).map((h: { role?: string; text?: string }) => ({ role: h.role === 'assistant' ? 'assistant' as const : 'user' as const, text: String(h.text ?? '').slice(0, 6000) }));
       const go = (onText?: (t: string) => void) => ask(new Anthropic({ apiKey: key, timeout: files.length ? 130_000 : 60_000, maxRetries: 1 }), db, OWNER, text, history, about, onText);
       const web = wantsWeb(text) && !files.length && body.teach !== true, goWeb = (onText?: (t: string) => void) => askWeb(new Anthropic({ apiKey: key, timeout: 120_000, maxRetries: 1 }), db, OWNER, text, history, about.order, onText);

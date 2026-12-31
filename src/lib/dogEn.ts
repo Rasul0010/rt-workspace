@@ -118,6 +118,7 @@ const ASKS: [RegExp, string | ((m: RegExpExecArray) => string | null)][] = [
   [/^(?:press|click|tap)(?: on)?(?: the)?(?: button)? (.+?)(?: button)?$/, m => `нажми ${exactRu(m[1])}`],
   [new RegExp(`^(?:${SHOW} )?(?:the |a )?new order(?: form)?$`), 'открой новый заказ'],
   [/^(?:where (?:do|should) (?:i|we) start|where to start|what (?:do|should) i do first|what first)$/, 'с чего начать'],
+  [/^(?:(?:give|show|tell|read)(?: me)? )?(?:the |a |my )?(?:suppliers?'? report|(?:report|summary) (?:on|about|for|of) (?:the |my |our |all )?suppliers|purchases? report)$/, 'дай отчёт по поставщикам'],
   [/^(?:(?:give|show|tell|read)(?: me)? )?(?:the |a |my )?(?:current |full )?report$/, 'дай отчёт'],
   [new RegExp(`^(?:(?:give|show|tell)(?: me)? )?(?:the |a )?(?:full |daily )?(?:report|results?) (?:for|of) (today|yesterday)$`), m => `полный отчёт за ${WHEN[m[1]]}`],
   [/^(?:(?:give|show|tell)(?: me)? )?(?:the |a )?(?:weekly (?:report|results?)|(?:report|results?) (?:for|of) (?:the|this) week)$/, 'отчёт за неделю'], [/^(?:(?:give|show|tell)(?: me)? )?(?:the )?(?:report|results?) (?:for|of) last week$/, 'отчёт за прошлую неделю'],

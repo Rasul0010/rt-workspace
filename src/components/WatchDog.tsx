@@ -31,7 +31,7 @@ import { dayReport, type DayReport } from '../lib/dayReport';
 import type { Talk } from '../lib/dogTalks';
 import { sayCodes } from '../lib/clientCodes';
 import { phrasesOf } from '../lib/dogText';
-import { afterName, afterStop, canHear, hearHold, onlyListen, onlyStop, waitForName } from '../lib/dogEars';
+import { addsTo, afterName, afterStop, canHear, hearHold, onlyListen, onlyStop, waitForName } from '../lib/dogEars';
 
 // Джорджик, the watch dog: sits at the bottom of the site, checks orders, requests, clients, products and
 // the site itself, and on click shows a short report by client code and tells it aloud.
@@ -248,7 +248,8 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
 
   useEffect(() => {
     // Speaking: «стоп» makes him silent, «слушай» makes him silent and he listens. A phone cannot listen and speak at once: there is the button.
-    const stops = open && talking;
+    const thinks = open && !talking && talkBusy === 'think' && !resting; // he may be corrected before he has answered
+    const stops = thinks || (open && talking);
     if (held !== null || !visible || tapEar || (talking && !open) || (stops ? !(byName || byVoice) || !canHear || !matchMedia('(pointer: fine)').matches : !byName || (open && !!talkBusy))) return;
     lone.current = true;
     ear.current = waitForName(text => {
@@ -263,7 +264,7 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
       // Safari may refuse the microphone until the first tap on the page: then he tries again after it.
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) { setTapEar(true); return; }
       setByName(false); setDeaf(true);
-    }, stops ? t => afterStop(t, saying.current) : resting ? t => { const m = WAKES.exec(t); return m && t.slice(m.index + m[0].length); } : t => { const r = afterName(t); if (r !== null) lone.current = false; return r; }, stops ? stopSpeaking : () => setHeard(true), !resting);
+    }, stops ? t => afterStop(t, thinks ? '' : saying.current) ?? (thinks && addsTo(t) ? t : null) : resting ? t => { const m = WAKES.exec(t); return m && t.slice(m.index + m[0].length); } : t => { const r = afterName(t); if (r !== null) lone.current = false; return r; }, stops ? stopSpeaking : () => setHeard(true), !resting);
     return () => { closeEar(); setHeard(false); };
   }, [byName, byVoice, open, visible, talking, talkBusy, tapEar, hush, closeEar, held !== null, resting, callHim]);
   useEffect(() => {
@@ -370,7 +371,7 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
       ...(report.daily?.advice ?? []).filter(a => a.when === 'today' && !busyWith.has(a.client)).map(a => ({ id: `advice:${report.dailyDay}:${a.client}:${a.text.slice(0, 40)}`, client: a.client || 'Совет', text: a.text.replace(/[.\s]+$/, ''), target: a.target })),
     ].filter(i => i.id.includes('\n') || !wasTold(i.id, true));
   };
-  /** The number at the dog: only what is not discussed yet, the same as he counts aloud. */
+  /** How many: only what is not discussed yet, the same as he counts aloud. */
   const count = news().length;
   const others = joined('note');
   const markAll = (ids: string[]) => {
@@ -661,7 +662,6 @@ export default function WatchDog({ owner, aside = false, onOpen, onGo, onShow, c
       >
         <span className="relative block h-full w-full">
           <DogFace mood={mood} state={doing} walk={stroll.dir} plays={!bubble && !deaf && !stroll.dir && !tucked} className="h-full w-full" />
-          {count > 0 && !busy && !resting && held === null && <span className={`absolute top-0 ${tucked && !onLeft ? '-left-1' : '-right-0.5'} flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white ring-2 ring-white ${alarm ? 'bg-red-500' : 'bg-amber-500'}`}>{count > 99 ? '99+' : count}</span>}
         </span>
       </button>}
 

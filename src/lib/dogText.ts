@@ -38,10 +38,12 @@ const days = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'день' 
 /** For the ear: short phrases, at most max rows under a heading, currencies in words. */
 export function phrasesOf(text: string, max = 5): string[] {
   const out: string[] = [];
-  let rows = 0, head = '';
+  let rows = 0, head = '', table = false;
   const parts = blocks(text).filter(b => b.kind === 'title').length;
   const skipped = () => { if (rows > max) out.push(`И ещё ${rows - max}, всё на экране.`); rows = 0; };
   for (const b of blocks(text)) {
+    const more = table && b.kind === 'text' && /^И ещё \d+\.$/.test(b.text); table = b.kind === 'table';
+    if (more) continue; // the number of all was said with the heading
     if (b.kind === 'title' && b.text === SOURCES) break; // addresses are only read with the eyes
     if (b.kind === 'row') { if (++rows <= max) out.push([[b.name, b.value].filter(Boolean).join(', '), b.sub, b.todo].filter(Boolean).join('. ') + '.'); continue; }
     if (b.kind === 'text' && rows > max && /^И ещё \d+\.$/.test(b.text)) { rows += Number(b.text.match(/\d+/)![0]); continue; }

@@ -6,14 +6,6 @@ import { money } from '../lib/supplierStatement';
 
 /** One supplier and his orders for which the payment is asked. */
 export interface ToPay { key: string; name: string; orders: { id: string; client: string; sum: number; /** all that is left of the order: the mark closes it whole */ left: number; /** goods without a price */ blank: number }[] }
-/** The money is given out on Wednesday and Saturday. Today counts too; the day is the one in Dubai, as in the notification. */
-export function nextPayDay() {
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Dubai' });
-  for (let i = 0; ; i++) {
-    const d = new Date(Date.parse(`${today}T12:00:00Z`) + i * 864e5), w = d.getUTCDay();
-    if (w === 3 || w === 6) return { day: d.toISOString().slice(0, 10), name: w === 3 ? 'среду' : 'субботу', when: i === 0 ? 'сегодня' : i === 1 ? 'завтра' : '' };
-  }
-}
 /** «Оплатил всем»: who got the money. Everyone is ticked, the one who has not come is taken off. */
 export default function PayAll({ list, currency, busy, wrong, onAll, onClose }: { list: ToPay[]; currency: string; busy: boolean; wrong: string; /** true: it is written */ onAll: (who: { key: string; orders: string[] }[], how: PaidHow) => Promise<boolean>; onClose: () => void }) {
   const [picked, setPicked] = useState(() => list.map(p => p.key));

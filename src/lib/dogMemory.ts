@@ -13,6 +13,7 @@ export type MemoryWish = { do: 'save'; text: string } | { do: 'what' } | { do: '
 
 const CALL = '(?:(?:джордж[а-я]*|слушай|вот|так|ну|а|и|пожалуйста)[\\s,]+)*';
 const SAVE = new RegExp(`^${CALL}(?:запомни(?:те|ть)?|запоминай(?:те)?)(?![а-яё])`, 'i');
+const ALWAYS = new RegExp(`^${CALL}(?:(?:впредь|на будущее|с этого дня|отныне|в следующий раз)[\\s,]+(?=\\S+\\s+\\S)|(?:больше )?никогда не (?:говори|пиши|называй|показывай|предлагай|делай|читай)|больше не (?:говори|пиши|называй|показывай|предлагай|читай)|всегда (?:говори|пиши|называй|показывай|считай|предлагай|читай|делай|отвечай))(?![а-яё])`, 'i');
 const TAIL = /[\s,.!-]+(?:вот\s+)?(?:это\s+)?запомни(?:те)?(?:\s+(?:это|вот это|пожалуйста))*[\s.!]*$/i;
 
 /** What to do with the memory, or null when the words are not about it. */
@@ -21,6 +22,7 @@ export function memoryWish(said: string, history: ChatLine[]): MemoryWish | null
   if (/^(?:[а-яё]+[\s,]+)?(?:покажи|открой)\s+(?:мне\s+)?(?:свою\s+)?память[\s.!]*$/i.test(t)) return { do: 'list' };
   if (new RegExp(`^${CALL}(?:что ты (?:помнишь|запомнил|запоминал)|что я (?:просил|говорил)(?: тебя)? запомнить)[\\s?.!]*$`, 'i').test(t)) return { do: 'list' };
   if (new RegExp(`^${CALL}(?:забудь|забыть)(?![а-яё])`, 'i').test(t)) return { do: 'forget' };
+  if (ALWAYS.test(t) && !/\?\s*$/.test(t)) { const x = t.replace(new RegExp(`^${CALL}`, 'i'), '').replace(/[\s,]+$/, ''); return { do: 'save', text: x[0].toUpperCase() + x.slice(1) }; }
   const start = SAVE.exec(t);
   if (!start && !TAIL.test(t)) return null;
   const text = (start ? t.slice(start[0].length) : t.replace(TAIL, '')).replace(/^(?:[\s,.:!-]+|(?:вот|это|пожалуйста|что|себе|мне|следующее)(?=[\s,.:!-]|$))+/i, '').replace(/[\s,]+$/, '');
