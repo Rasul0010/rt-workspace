@@ -1,3 +1,4 @@
+import Logo from './Logo';
 import { forget } from '../lib/keep';
 import Bones from './Bones';
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
@@ -391,7 +392,7 @@ function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshP
         <div className="flex h-14 items-center gap-4 px-5 lg:px-8">
           {/* Logo */}
           <div className="flex flex-shrink-0 items-center gap-2.5">
-            <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15 copy 2.jpeg`} alt="RT" className="h-8 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
+            <Logo light className="h-8 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
             {role === 'assistant' && (
               <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white">Ассистент</span>
             )}
@@ -492,7 +493,7 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
                 <ArrowLeft size={18} />
               </button>
             ) : (
-              <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15 copy 2.jpeg`} alt="RT" className="h-7 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
+              <Logo light className="h-7 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
             )}
             {/* Mini stats */}
             <div className="flex items-center gap-3">

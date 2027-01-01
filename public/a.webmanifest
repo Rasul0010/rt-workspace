@@ -1,0 +1,15 @@
+{
+  "id": "./a/",
+  "name": "A",
+  "short_name": "A",
+  "start_url": "./a/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f4f5",
+  "theme_color": "#0e3b2e",
+  "icons": [
+    { "src": "a-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "a-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "a-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,3 +1,4 @@
+import Logo from './Logo';
 import { useState } from 'react';
 import LangSwitch from './LangSwitch';
 import { Eye, EyeOff } from 'lucide-react';
@@ -44,7 +45,7 @@ export default function LoginPage({ onLogin, morning }: Props) {
     <div className="flex min-h-screen flex-col items-center justify-center bg-white px-5">
       <div className="w-full max-w-[340px]">
         <div className="mb-10 text-center">
-          <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15.jpeg`} alt="RT" className="mx-auto h-28 w-56 max-w-full object-contain mix-blend-multiply contrast-125" />
+          <Logo className="mx-auto h-28 w-56 max-w-full object-contain mix-blend-multiply contrast-125" />
           <p
             className="mt-2 select-none text-[17px] text-zinc-500"
             style={{

@@ -15,6 +15,8 @@ const onlyOurs = () => ({ name: 'only-ours', apply: 'build' as const, transformI
 export default defineConfig({
   base: process.env.BASE_PATH || '/',
   plugins: [russianAndEnglish(), react(), onlyOurs()],
+  // a/ is the same site as an app named «А», without the logo (src/components/Logo.tsx).
+  build: { rollupOptions: { input: { index: 'index.html', a: 'a/index.html' } } },
   optimizeDeps: {
     exclude: ['lucide-react'],
   },

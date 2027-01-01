@@ -1,3 +1,4 @@
+import Logo from './components/Logo';
 import { useState, useEffect } from 'react';
 import LoginPage from './components/LoginPage';
 import Dashboard from './components/Dashboard';
@@ -58,7 +59,7 @@ function DeviceSelector({ onSelect }: { onSelect: (m: DeviceMode) => void }) {
   return (
     <div className="min-h-screen bg-white flex flex-col items-center justify-center px-4">
       <div className="mb-12 text-center">
-        <img src={`${import.meta.env.BASE_URL}WhatsApp_Image_2026-10-25_at_21.22.15.jpeg`} alt="RT" className="mx-auto h-48 w-96 max-w-full object-contain mix-blend-multiply contrast-125" />
+        <Logo className="mx-auto h-48 w-96 max-w-full object-contain mix-blend-multiply contrast-125" />
         <p
           className="text-lg text-zinc-500 select-none mt-4"
           style={{ fontFamily: "'Amiri','Scheherazade New','Noto Naskh Arabic',serif", direction: 'rtl', lineHeight: 2 }}
