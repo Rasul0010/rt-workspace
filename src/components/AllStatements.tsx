@@ -14,6 +14,7 @@ import SendAll, { type ToSend } from './SendAll';
 import { failName } from '../lib/payouts';
 import PayoutSheet, { ProofWindow } from './PayoutSheet';
 import { usePayouts, useReceivers } from '../lib/payouts';
+import { usePayer } from '../lib/payerSwitch';
 import DeliveryView, { Window } from './DeliveryView';
 import Receipts from './Receipts';
 import { RECEIPT_TYPES, receiptWrong, refsOf, stillShort, useBrought, useReceipts } from '../lib/supplierDelivery';
@@ -68,7 +69,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [gone, setGone] = useState<string[]>([]), going = useRef<{ ids: string[]; until: number } | null>(null); // just paid: a tick, then the row goes
   const [slipsOf, setSlipsOf] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null);
   const receipts = useReceipts(owner, view !== 'delivery');
-  const receivers = useReceivers(owner, view === 'pay'), payouts = usePayouts(owner, view !== 'delivery'), byHand = receivers.ready === 'ok' && payouts.ready === 'ok'; // the bookkeeper gives the money out
+  const noPayer = usePayer() === 'off', receivers = useReceivers(owner, view === 'pay'), payouts = usePayouts(owner, view !== 'delivery'), byHand = !noPayer && receivers.ready === 'ok' && payouts.ready === 'ok'; // the bookkeeper gives the money out
   const settled = payouts.ready === 'ok' ? payouts.list.filter(p => p.settled).length : -1, wasSettled = useRef(-1);
   useEffect(() => { if (settled >= 0 && wasSettled.current >= 0 && settled !== wasSettled.current) setAgain(n => n + 1); wasSettled.current = settled; }, [settled]); // the bookkeeper paid: the debts are read again
   const [sending, setSending] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null), [sendAll, setSendAll] = useState(false), [proof, setProof] = useState<{ name: string; sum: string; photos: string[] } | null>(null);
@@ -104,7 +105,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const shown = open ? list.filter(a => a.key === open) : [];
   const wasAsked = (a: SupplierAccount, o: StatementOrder) => requests.of(o.id, a.key);
   const mark = (a: SupplierAccount, o: StatementOrder, on: boolean, sum = o.left) => requests.mark(o.id, a.key, on, sum);
-  const payoutOf = (a: SupplierAccount, o: StatementOrder) => (view === 'pay' ? payouts.of(o.id, refs(a)) : null);
+  const payoutOf = (a: SupplierAccount, o: StatementOrder) => (view === 'pay' && !noPayer ? payouts.of(o.id, refs(a)) : null);
   const nameOf = (a: SupplierAccount) => a.nick.trim() || a.company;
   const askedSum = (a: SupplierAccount, o: StatementOrder) => { const m = wasAsked(a, o); return m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left; };
   /** The goods are marked as paid by it only when the whole debt is sent. */
@@ -229,7 +230,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
                     <SupplierFace name={p.supplier} />
                     <span className="min-w-0 flex-1"><span className="block break-words text-[16px] font-semibold tracking-tight text-zinc-900">{p.supplier}</span><span className="block text-[13px] text-zinc-500">{[p.on && showDate(p.on), `заказ ${p.order.number || 'без номера'}`, p.order.client].filter(Boolean).join(' · ')}</span></span>
                     <span className="shrink-0 text-right"><span className="block text-[16px] font-semibold tabular-nums text-zinc-900">{money(p.sum)}</span><span className={`block text-[13px] ${p.how ? 'text-zinc-500' : 'text-zinc-400'}`}>{howName(p.how, p.archive)}</span></span>
-                  </button>{(() => { const g = payouts.of(p.order.id, refs(p.a)); return !!g?.done_at && g.proof.length > 0 && <button type="button" aria-haspopup="dialog" onClick={() => setProof({ name: p.supplier, sum: `${money(g.sum)} ${cur}`, photos: g.proof })} title="Фото выдачи" aria-label={`Фото выдачи: ${p.supplier}, заказ ${p.order.number}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-accent-600 transition hover:bg-black/[0.05]"><Camera size={18} /></button>; })()}{receipts.ready === 'ok' && (() => { const n = receipts.of(p.order.id, refs(p.a)).length; return <button type="button" aria-haspopup="dialog" onClick={() => setSlipsOf({ a: p.a, o: p.order })} title={n ? 'Чек из банка' : 'Добавить чек'} aria-label={n ? `Чек: ${p.supplier}, заказ ${p.order.number}` : `Добавить чек: ${p.supplier}, заказ ${p.order.number}`} className={`mr-2.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${n ? 'bg-accent-50 text-accent-700' : 'text-zinc-300 hover:text-zinc-500'}`}><Paperclip size={17} /></button>; })()}</div>
+                  </button>{(() => { const g = noPayer ? null : payouts.of(p.order.id, refs(p.a)); return !!g?.done_at && g.proof.length > 0 && <button type="button" aria-haspopup="dialog" onClick={() => setProof({ name: p.supplier, sum: `${money(g.sum)} ${cur}`, photos: g.proof })} title="Фото выдачи" aria-label={`Фото выдачи: ${p.supplier}, заказ ${p.order.number}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-accent-600 transition hover:bg-black/[0.05]"><Camera size={18} /></button>; })()}{receipts.ready === 'ok' && (() => { const n = receipts.of(p.order.id, refs(p.a)).length; return <button type="button" aria-haspopup="dialog" onClick={() => setSlipsOf({ a: p.a, o: p.order })} title={n ? 'Чек из банка' : 'Добавить чек'} aria-label={n ? `Чек: ${p.supplier}, заказ ${p.order.number}` : `Добавить чек: ${p.supplier}, заказ ${p.order.number}`} className={`mr-2.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${n ? 'bg-accent-50 text-accent-700' : 'text-zinc-300 hover:text-zinc-500'}`}><Paperclip size={17} /></button>; })()}</div>
                 ))}</div>
               </section>
             ); })}
@@ -250,7 +251,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
     for (const { a, o } of l) try { undo.push(await paySupplier(owner, o.id, a.key, suppliers ?? [], h)); } catch (e) { failed = e as Error; break; }
     if (failed && !undo.length) throw failed;
     const ok = l.slice(0, undo.length);
-    const open = ok.flatMap(({ a, o }) => { const p = payoutOf(a, o); return p && !p.done_at ? [p.id] : []; });
+    const open = ok.flatMap(({ a, o }) => { const p = payouts.of(o.id, refs(a)); /* also while his account is off: switched on again he must not pay twice */ return p && !p.done_at ? [p.id] : []; });
     let still = '';
     if (open.length) try { await (h === 'cash' ? payouts.close(open) : payouts.takeBack(open)); } catch { still = 'У бухгалтера эта выплата ещё стоит. Отзовите её, чтобы он не заплатил второй раз'; }
     // The payment is written already: a receipt that failed must not look like a failed payment.

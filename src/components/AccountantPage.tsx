@@ -6,6 +6,7 @@ import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
 import { syncBook, type BookPayout, type BookRow } from '../lib/cashBook';
 import { failName } from '../lib/payouts';
+import { usePayer } from '../lib/payerSwitch';
 import { downloadBlob } from '../lib/download';
 import { monthKey } from '../lib/profit';
 import { fetchProfitData, buildMonthlyTotals, buildCombinedMonthlyTotals, monthNetProfit, currenciesOf, onlyCurrency } from '../lib/monthlyProfit';
@@ -277,6 +278,7 @@ function LineState({ p }: { p?: BookPayout }) {
 
 export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: () => void; owner: string; /** «Поставщики → Выплаты» */ onPayouts?: () => void }) {
   // What waits in the account of the bookkeeper; null = not known.
+  const noPayer = usePayer() === 'off';
   const [waits, setWaits] = useState<BookPayout[] | null>(null), [linkLost, setLinkLost] = useState(false);
   const syncing = useRef(false);
   const [entries, setEntries] = useState<AccountantEntry[]>([]);
@@ -1364,7 +1366,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
           </div>
         )}
 
-        {selectedMonth && waits && <CashStrip cash={totals.sumTotal} waits={waits} onPayouts={onPayouts} />}
+        {selectedMonth && waits && !noPayer && <CashStrip cash={totals.sumTotal} waits={waits} onPayouts={onPayouts} />}
         {linkLost && <p role="status" className="shrink-0 px-5 sm:px-8 pt-3 text-[13px] text-amber-700">Не получилось связаться с «Выплатами». Таблица показана без последних выплат бухгалтера</p>}
 
         {/* Table */}
@@ -1660,7 +1662,8 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
                                 <span className="text-[10px] text-slate-400">{child.notes || <span className="text-slate-200">—</span>}</span>
                               </td>
                               <td className="px-2 py-2.5">
-                                {waits && isSupplierGroup(entry) && !child.paid_by && <LineState p={child.payout ? waits.find(p => p.id === child.payout) : undefined} />}
+                                {noPayer && editMode && child.payout && waits?.some(p => p.id === child.payout) && <span className="mb-1 block text-[10.5px] text-slate-500">Отметьте оплату в «Поставщики → Оплата»</span>}
+                                {waits && !noPayer && isSupplierGroup(entry) && !child.paid_by && <LineState p={child.payout ? waits.find(p => p.id === child.payout) : undefined} />}
                                 {editMode && isSupplierGroup(entry) && !(child.payout && waits?.some(p => p.id === child.payout)) && !child.paid_by && (
                                   <button onClick={() => markSupplierPaid(entry.id, ci)} title="Отметить оплату поставщику: строка уйдёт в «Оплачено поставщикам» с сегодняшней датой"
                                     className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold hover:bg-emerald-100 whitespace-nowrap">

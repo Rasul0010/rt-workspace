@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
+import { payerIsOff } from './payerSwitch';
 import type { Cover } from './paySupplier';
 import type { Ready } from './supplierDelivery';
 
@@ -75,7 +76,7 @@ export function useReceivers(owner: string, on = true) {
 }
 
 /** Tried three times: a short break of the internet must not eat the notification. The list shows it anyway. */
-const tell = (event: 'new' | 'done' | 'off' | 'failed', ids: string[], left = 2) => { const again = () => { if (left) setTimeout(() => tell(event, ids, left - 1), 4000); }; void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).then(({ error }) => { if (error) again(); }, again); };
+const tell = (event: 'new' | 'done' | 'off' | 'failed', ids: string[], left = 2) => { if (payerIsOff()) return; /* nobody is there */ const again = () => { if (left) setTimeout(() => tell(event, ids, left - 1), 4000); }; void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).then(({ error }) => { if (error) again(); }, again); };
 
 /** The table «Бухгалтер» must know about every payout at once, not only when it is opened (src/lib/cashBook.ts). true: something was written there. */
 let booking: Promise<boolean> | null = null;
