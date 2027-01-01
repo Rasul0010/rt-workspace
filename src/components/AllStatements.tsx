@@ -22,7 +22,7 @@ import SupplierFace from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
 import { useAsked } from '../lib/useOrderDues';
 import { coverOf, paySupplier, undoPaid, type PaidUndo } from '../lib/paySupplier';
-import { loadAccounts, readBought, seenAccounts, money, showDate, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
+import { loadAccounts, readBought, seenAccounts, money, showDate, showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import { SUPPLIER_CURRENCY, whoIs, nextPayDay } from '../lib/supplierSums';
 import { tr } from '../lib/lang';
 import Segments from './Segments';
@@ -41,7 +41,7 @@ const day = (d: Date) => d.toLocaleDateString('sv-SE');
 /** «Всё время», the usual periods, then every month there is something in. */
 function periods(days: string[]): { id: string; name: string; from: string; to: string }[] {
   const now = new Date(), y = now.getFullYear(), m = now.getMonth(), of = (id: string, name: string, a: Date, b: Date) => ({ id, name, from: day(a), to: day(b) });
-  const usual = [of('this', 'Этот месяц', new Date(y, m, 1), new Date(y, m + 1, 0)), of('last', 'Прошлый месяц', new Date(y, m - 1, 1), new Date(y, m, 0)), of('year', 'Этот год', new Date(y, 0, 1), new Date(y, 11, 31))];
+  const usual = [of('this', 'Этот месяц', new Date(y, m, 1), new Date(y, m + 1, 0)), of('last', 'Прошлый месяц', new Date(y, m - 1, 1), new Date(y, m, 0)), of('year', 'Этот год', new Date(y, 0, 1), new Date(y, 11, 31)), of('before', 'Прошлый год', new Date(y - 1, 0, 1), new Date(y - 1, 11, 31))];
   const old = [...new Set(days.filter(Boolean).map(d => d.slice(0, 7)))].sort().reverse().filter(k => !usual.slice(0, 2).some(u => u.from.startsWith(k))).map(k => { const [a, b] = k.split('-').map(Number); return of(k, month(`${k}-01`), new Date(a, b - 1, 1), new Date(a, b, 0)); });
   return [{ id: '', name: 'Всё время', from: '', to: '' }, ...usual, ...old];
 }
@@ -61,7 +61,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [done, setDone] = useState<{ text: string; undo: PaidUndo[]; /** taken from the bookkeeper with it */ open: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState('');
-  const [period, setPeriod] = useState('');
+  const [period, setPeriod] = useState('year'); // SSOA opens with the present year, the days follow the calendar
   const [slip, setSlip] = useState<File | null>(null); // the bank receipt chosen in «Оплатил»
   const slipInput = useRef<HTMLInputElement>(null);
   const [more, setMore] = useState<{ a: SupplierAccount; o: StatementOrder; sure?: boolean } | null>(null); // «⋯» of an order
@@ -195,7 +195,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
 
   const history = () => {
     // The purchases by the day of the order, the payments by their own day.
-    const bought = (when.from ? mine.map(a => { const l = a.orders.filter(o => inside(o.date)), s = (f: (o: StatementOrder) => number) => l.reduce((n, o) => n + f(o), 0); return { ...a, orders: l, total: s(o => o.total), paid: s(o => o.paid), left: s(o => o.left), noPrice: s(o => o.noPrice) }; }) : mine).filter(a => a.orders.length), sum = (f: (a: SupplierAccount) => number) => bought.reduce((s, a) => s + f(a), 0), left = sum(a => a.left);
+    const bought = (when.from ? mine.map(a => { const l = a.orders.filter(o => inside(o.date)), s = (f: (o: StatementOrder) => number) => l.reduce((n, o) => n + f(o), 0); return { ...a, orders: l, total: s(o => o.total), paid: s(o => o.paid), left: s(o => o.left), noPrice: s(o => o.noPrice) }; }) : mine).filter(a => a.orders.length), sum = (f: (a: SupplierAccount) => number) => bought.reduce((s, a) => s + f(a), 0), left = sum(a => a.left), owedBefore = mine.reduce((n, a) => n + a.orders.reduce((s, o) => s + (o.date < when.from ? o.left : 0), 0), 0);
     const seen = payments.filter(p => inside(p.on)).filter(p => !how || (how === 'none' ? !p.how && !p.archive : p.how === how)), months = [...new Set(seen.map(p => month(p.on)))], noPrice = sum(a => a.noPrice), total = sum(a => a.total), paid = sum(a => a.paid);
     const fact = (name: string, value: number, dot: string) => <div className={`flex items-center gap-2 text-[15px] ${fits ? '' : 'w-full'}`}><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: dot }} /><span className={`text-white/75 ${fits ? '' : 'flex-1'}`}>{name}</span><span className="font-semibold tabular-nums">{money(value)}</span></div>;
     return (
@@ -211,6 +211,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         </div>
         <div className="min-w-0">
           <Segments high label="Показать" value={tab} onChange={setTab} options={[{ id: 'all', name: 'По поставщикам' }, { id: 'paid', name: 'История оплат' }]} />
+          {period === 'year' && owedBefore > 0.004 && <p className="mt-3 px-1 text-[14px] text-zinc-900">{`Не оплачено до ${showDay(when.from)}: ${money(owedBefore)} ${cur}`} <button type="button" onClick={() => setPeriod('')} className="ml-1 font-medium text-accent-600">Показать всё время</button></p>}
           {when.from && <p className="mt-3 px-1 text-[13px] text-zinc-500">{tab === 'all' ? 'По дате заказа' : 'По дате оплаты'}: {showDate(when.from)} – {showDate(when.to)}</p>}
           {tab === 'all' ? <><SameNames owner={owner} list={mine} suppliers={suppliers ?? []} onChanged={onSupplier} /><NoPrices owner={owner} list={mine} onSaved={() => setAgain(n => n + 1)} onOpenOrder={onOpenOrder} />{!bought.length && <div className={`mt-4 ${CARD}`}><p className="px-4 py-6 text-center text-[15px] text-zinc-500">За этот период закупок нет</p></div>}<div className={`mt-4 divide-y divide-black/[0.07] ${CARD}`}>{[...bought].sort((a, b) => b.total - a.total || a.company.localeCompare(b.company, 'ru')).map(a => (
             <button key={a.key} type="button" onClick={() => setOpen(a.key)} aria-label={`Statement ${a.company}`} className={`flex w-full items-center gap-3 px-4 py-3 text-left ${PRESS}`}>

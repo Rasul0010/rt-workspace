@@ -15,6 +15,9 @@ const orders = (n: number) => plural(n, 'заказ', 'заказа', 'зака�
 type Who = Pick<Supplier, 'company' | 'nick'>;
 export const howName = (h: string, archive = false) => archive ? 'Заказ в архиве' : PAID_HOW.find(x => x.id === h)?.label ?? 'Способ не указан';
 
+/** A statement opens with the present year: 1 January – 31 December. */
+const yearNow = () => { const y = new Date().getFullYear(); return { since: `${y}-01-01`, till: `${y}-12-31` }; };
+
 /** In the card of a supplier: how much was bought from him, and the way to the whole statement. */
 export default function SupplierStatement({ owner, supplier, onOpenOrder }: { owner: string; supplier: Supplier; onOpenOrder?: OpenOrder }) {
   const [list, setList] = useState<StatementOrder[] | null>(null);
@@ -37,7 +40,7 @@ export default function SupplierStatement({ owner, supplier, onOpenOrder }: { ow
           </button>
         )}
       </div>
-      {open && list && <Statement supplier={supplier} list={list} onClose={() => setOpen(false)} onOpenOrder={onOpenOrder} />}
+      {open && list && <Statement supplier={supplier} list={list} {...yearNow()} onClose={() => setOpen(false)} onOpenOrder={onOpenOrder} />}
     </section>
   );
 }
@@ -54,6 +57,7 @@ export function Statement({ supplier, list, since = '', till = '', onClose, onOp
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } }; window.addEventListener('keydown', f, true); return () => window.removeEventListener('keydown', f, true); }, [onClose]);
   const inView = list.filter(o => (!from || o.date >= from) && (!to || o.date <= to));
   const bought = inView.filter(o => o.confirmed), waiting = inView.filter(o => !o.confirmed), t = totalsOf(bought), goods = tab === 'goods' ? goodsOf(bought) : [];
+  const owedBefore = from ? list.reduce((n, o) => n + (o.confirmed && o.date < from ? o.left : 0), 0) : 0;
   const period = from || to ? `${from ? showDay(from) : 'Start'} — ${to ? showDay(to) : 'today'}` : 'All time';
   async function save(kind: 'pdf' | 'excel', one?: StatementOrder) {
     if (busy) return;
@@ -102,6 +106,7 @@ export function Statement({ supplier, list, since = '', till = '', onClose, onOp
           {(from || to) && <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="text-[14px] font-medium text-accent-600">За всё время</button>}
           <div className="flex gap-2 sm:ml-auto [&>button]:bg-white">{files()}</div>
         </div>
+        {owedBefore > 0.004 && <p className="mt-3 px-1 text-[14px] text-zinc-900">{`Не оплачено до ${showDay(from)}: ${money(owedBefore)} ${currency}`}</p>}
         {error && <p className="mt-3 text-[14px] text-red-600">{error}</p>}
         <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">{fact(`Закуплено, ${currency}`, money(t.total))}{fact('Оплачено', money(t.paid))}{fact('Осталось оплатить', money(t.left), t.left > 0 ? 'text-red-600' : undefined)}{fact('Заказов', String(t.orders))}</div>
         {(t.discount > 0 || t.vat > 0 || t.noPrice > 0) && <p className="mt-2 px-1 text-[13px] tabular-nums text-zinc-500">{[t.vat > 0 && `в том числе НДС ${money(t.vat)}`, t.discount > 0 && `скидка ${money(t.discount)} уже вычтена`, t.noPrice > 0 && `без цены закупки: ${plural(t.noPrice, 'позиция', 'позиции', 'позиций')}`].filter(Boolean).join(' · ')}</p>}
