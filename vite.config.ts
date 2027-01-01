@@ -15,8 +15,8 @@ const onlyOurs = () => ({ name: 'only-ours', apply: 'build' as const, transformI
 export default defineConfig({
   base: process.env.BASE_PATH || '/',
   plugins: [russianAndEnglish(), react(), onlyOurs()],
-  // a/ is the same site as an app named «А», without the logo (src/components/Logo.tsx).
-  build: { rollupOptions: { input: { index: 'index.html', a: 'a/index.html' } } },
+  // acco/ is the same site as the accountant's app «ACCO», without the logo (src/components/Logo.tsx); a/ is its first address, kept for those who have it.
+  build: { rollupOptions: { input: { index: 'index.html', a: 'a/index.html', acco: 'acco/index.html' } } },
   optimizeDeps: {
     exclude: ['lucide-react'],
   },

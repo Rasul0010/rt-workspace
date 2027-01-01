@@ -1,6 +1,6 @@
-// The address …/a/ is the same site, installed by the accountant as an app named «ACCO»: the letter A instead of the logo.
+// The address …/acco/ (at first …/a/) is the same site, installed by the accountant as an app named «ACCO»: the letter A instead of the logo.
 const KEY = 'rt_app_a', inApp = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-const here = location.pathname.startsWith(`${import.meta.env.BASE_URL}a/`);
+const here = ['a/', 'acco/'].some(x => location.pathname.startsWith(import.meta.env.BASE_URL + x));
 // A notification opens the app at the usual address: on Apple, where every app has its own memory, it remembers that it is «А».
 // In Chrome the memory is common, so there nothing is remembered: the usual app (the owner has it) always keeps its logo.
 const ownMemory = 'standalone' in navigator;
