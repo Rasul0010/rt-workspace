@@ -101,7 +101,7 @@ export default function SuppliersPage({ owner, onOpenOrder }: { owner: string; o
     <div className="mx-auto w-full max-w-[1100px] px-4 pb-28 pt-6 sm:px-6">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <h1 className="text-[32px] font-bold leading-tight tracking-tight text-zinc-900">Поставщики</h1>
-        <Segments label="Раздел" className="w-full max-sm:[&_button]:px-0 max-sm:[&_button]:text-[13px] max-sm:[&_button]:tracking-tight sm:ml-auto sm:w-[560px]" value={tab} onChange={id => { setTab(id); setFilter(false); }} options={([['pay', 'Оплата'], ['payouts', 'Бухгалтер'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => ({ id, name, more: (id === 'pay' || id === 'delivery') && counts[id] > 0 && <span className={`ml-1 tabular-nums transition-colors ${tab === id ? 'text-accent-600' : 'text-zinc-400'}`}>{counts[id]}</span> }))} />
+        <Segments label="Раздел" className="w-full max-sm:[&_button]:px-0 max-sm:[&_button]:text-[13px] max-sm:[&_button]:tracking-tight sm:ml-auto sm:w-[560px]" value={tab} onChange={id => { setTab(id); setFilter(false); }} options={([['pay', 'Оплата'], ['payouts', 'Выплаты'], ['delivery', 'Доставка'], ['statement', 'SSOA'], ['list', 'Компании']] as const).map(([id, name]) => ({ id, name, more: (id === 'pay' || id === 'delivery') && counts[id] > 0 && <span className={`ml-1 tabular-nums transition-colors ${tab === id ? 'text-accent-600' : 'text-zinc-400'}`}>{counts[id]}</span> }))} />
       </div>
       {tab === 'payouts' ? <PayoutsView owner={owner} suppliers={list} onOpenOrder={onOpenOrder} /> : tab !== 'list' ? <AllStatements view={tab} owner={owner} suppliers={list} onSupplier={put} onOpenOrder={onOpenOrder} onCounts={onCounts} /> : <>
       <div className="relative mt-5 flex gap-2" data-filter>
@@ -241,7 +241,7 @@ function Card({ owner, all, onOpenOrder, supplier, fresh, onClose, onChanged, on
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
         <div>
           <div className="flex flex-col items-center text-center"><SupplierFace name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}<New of={supplier} /></h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
-          <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}<WriteTo supplier={supplier} className={c} />{action('Почта', Mail, mail && `mailto:${mail.trim()}`)}
+          <div className="mt-4 flex gap-2 max-[350px]:gap-1">{action('Позвонить', Phone, phone && telOf(phone))}<WriteTo supplier={supplier} className={c} />{action('Почта', Mail, mail && `mailto:${mail.trim()}`)}
             <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] max-[400px]:text-[11px] max-[350px]:text-[10px] font-medium transition ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
         <SupplierStatement owner={owner} supplier={supplier} onOpenOrder={onOpenOrder} />

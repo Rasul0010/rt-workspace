@@ -13,7 +13,7 @@ import Bones from './Bones';
 import Segments from './Segments';
 import { type OpenOrder } from './SupplierStatement';
 
-// Whom to pay in cash and what is paid already. The bookkeeper sees it on his page, the owner in «Поставщики → Бухгалтер».
+// Whom to pay in cash and what is paid already. The bookkeeper sees it on his page, the owner in «Поставщики → Выплаты».
 
 type Act = (f: () => Promise<void>) => Promise<boolean>;
 export interface PayoutLine { name: string; order: string; onOpen?: () => void }
