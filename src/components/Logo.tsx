@@ -1,8 +1,10 @@
 // The address …/a/ is the same site, installed as an app named «А»: a letter instead of the logo.
 const KEY = 'rt_app_a', inApp = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 const here = location.pathname.startsWith(`${import.meta.env.BASE_URL}a/`);
-// A notification opens the app at the usual address: the app remembers that it is «А».
-function remembered(): boolean { try { if (here && inApp) localStorage.setItem(KEY, '1'); return inApp && localStorage.getItem(KEY) === '1'; } catch { return false; } }
+// A notification opens the app at the usual address: on Apple, where every app has its own memory, it remembers that it is «А».
+// In Chrome the memory is common, so there nothing is remembered: the usual app (the accountant has it) always keeps its logo.
+const ownMemory = 'standalone' in navigator;
+function remembered(): boolean { if (!ownMemory) return false; try { if (here && inApp) localStorage.setItem(KEY, '1'); return inApp && localStorage.getItem(KEY) === '1'; } catch { return false; } }
 const plain = here || remembered();
 if (plain) document.title = 'A';
 
