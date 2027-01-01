@@ -3,6 +3,7 @@
 //   {action:'test'} → «Уведомления включены ✓» to the signed-in user's devices
 //   {action:'payout', event:'new'|'ready'|'done'|'failed', ids} → tells the bookkeeper of a new payout, or the owner what the bookkeeper did (payouts.sql)
 //   {action:'payer-add', email, password} / {action:'payer-remove', id} → the owner makes or deletes the account of the bookkeeper
+//   {action:'account-of', id, login} → the owner changes the login of the bookkeeper or anybody else, never of another owner; the same check as below
 //   {action:'account', login} → changes the owner's login («RT» = an address at LOGIN_HOST); only with a sign-in made in the last two minutes
 //   {action:'run'}  → called hourly by pg_cron: sends everything due (see push-notifications.sql)
 // The signing key pair is made here on first use and kept in public.push_keys (server-only).
@@ -154,7 +155,7 @@ Deno.serve(async req => {
       return error ? json({ error: 'failed' }, 500) : json({ ok: true });
     }
 
-    if (body.action === 'account') {
+    if (body.action === 'account' || body.action === 'account-of') {
       const me = await caller(req);
       if (me?.role !== 'admin') return json({ error: 'not allowed' }, 403);
       // The app signs in once more with the present password and sends that new token: an open session alone cannot change the login.
@@ -162,11 +163,17 @@ Deno.serve(async req => {
       const claims = JSON.parse(atob((req.headers.get('Authorization') ?? '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
       const typed = (Array.isArray(claims.amr) ? claims.amr : []).find((a: { method?: string }) => a.method === 'password')?.timestamp ?? 0;
       if (Date.now() / 1000 - typed > 120) return json({ error: 'wrong' }, 403);
+      let who = me.id;
+      if (body.action === 'account-of') {
+        who = String(body.id ?? '');
+        const { data: his } = UUID.test(who) ? await db.from('app_users').select('role').eq('user_id', who).maybeSingle() : { data: null };
+        if (!his || his.role === 'admin') return json({ error: 'not allowed' }, 403);
+      }
       const login = String(body.login ?? '').trim(), mail = login.includes('@');
       if (!(mail ? /^\S+@\S+\.\S+$/ : /^[a-z0-9][a-z0-9._-]{0,28}[a-z0-9]$/i).test(login)) return json({ error: 'bad input' }, 400);
-      const { error } = await db.auth.admin.updateUserById(me.id, { email: mail ? login.toLowerCase() : `${login.toLowerCase()}@${LOGIN_HOST}`, email_confirm: true });
+      const { error } = await db.auth.admin.updateUserById(who, { email: mail ? login.toLowerCase() : `${login.toLowerCase()}@${LOGIN_HOST}`, email_confirm: true });
       if (error) { console.error('account: login', error.status, error.message.replace(/\S+@\S+/g, '<mail>')); return json({ error: /already|exists/i.test(error.message) ? 'exists' : 'failed' }, 400); }
-      await db.from('app_users').update({ email: login }).eq('user_id', me.id); // the name the site shows
+      await db.from('app_users').update({ email: login }).eq('user_id', who); // the name the site shows
       return json({ ok: true });
     }
 

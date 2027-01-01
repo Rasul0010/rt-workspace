@@ -54,8 +54,9 @@ async function withPassword(password: string, use: (own: SupabaseClient) => Prom
   try { await use(own); } finally { await own.auth.signOut({ scope: 'local' }).catch(() => undefined); }
 }
 
-export const changeLogin = (password: string, login: string) => withPassword(password, async own => {
-  const { data, error } = await own.functions.invoke('push', { body: { action: 'account', login: login.trim() } });
+/** The owner's own login, or with `id` the login of another account. */
+export const changeLogin = (password: string, login: string, id?: string) => withPassword(password, async own => {
+  const { data, error } = await own.functions.invoke('push', { body: { action: id ? 'account-of' : 'account', login: login.trim(), ...(id ? { id } : {}) } });
   if (!error && data?.ok) return;
   const why = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null) as { error?: string } | null | undefined;
   throw new Error(why?.error === 'exists' ? 'Такой логин уже есть. Возьмите другой' : why?.error === 'bad input' ? 'Логин: латинские буквы и цифры, от 2 знаков'

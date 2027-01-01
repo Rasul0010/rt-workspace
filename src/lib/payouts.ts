@@ -173,8 +173,9 @@ export async function payerFail(ids: string[], why: string) { await act('payer_f
 export const payerUndo = (ids: string[]) => act('payer_done', { ids, done: false, photos: [] });
 
 /** The account of the bookkeeper: made by the owner, with a password he types himself. */
-export interface PayerAccount { user_id: string; email: string }
-export async function payerAccounts(): Promise<PayerAccount[]> { const { data } = await supabase.from('app_users').select('user_id, email').eq('role', 'payer'); return (data ?? []) as PayerAccount[]; }
+export interface PayerAccount { user_id: string; email: string; role: string; supplier_name?: string | null }
+/** Everybody but the owner. */
+export async function otherAccounts(): Promise<PayerAccount[]> { const { data } = await supabase.from('app_users').select('user_id, email, role, supplier_name').neq('role', 'admin'); return (data ?? []) as PayerAccount[]; }
 async function account(body: Record<string, unknown>) {
   const { error } = await supabase.functions.invoke('push', { body });
   if (!error) return;
