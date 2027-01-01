@@ -12,6 +12,7 @@ import SupplierFiles from './SupplierFiles';
 import { removeAllFiles } from '../lib/supplierFiles';
 import PriceLists from './PriceLists';
 import AllStatements from './AllStatements';
+import WriteTo from './WriteTo';
 import { PlaceCard } from './DeliveryView';
 import { ReceiverCard } from './PayoutSheet';
 import { PayoutsView } from './PayoutCards';
@@ -229,7 +230,8 @@ function Card({ owner, all, onOpenOrder, supplier, fresh, onClose, onChanged, on
   };
   const close = () => { if (!loading) onClose(); };
   const phone = supplier.sellers.find(s => s.phone)?.phone, mail = supplier.sellers.find(s => /@/.test(s.email))?.email;
-  const action = (name: string, Icon: typeof Phone, href?: string) => { const c = 'flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl bg-white text-[12px] font-medium'; return href ? <a href={href} className={`${c} text-accent-600 transition`}><Icon size={20} />{name}</a> : <span aria-disabled className={`${c} text-zinc-300`}><Icon size={20} />{name}</span>; };
+  const c = 'flex h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl bg-white text-[12px] max-[400px]:text-[11px] max-[350px]:text-[10px] font-medium';
+  const action = (name: string, Icon: typeof Phone, href?: string) => { return href ? <a href={href} className={`${c} text-accent-600 transition`}><Icon size={20} />{name}</a> : <span aria-disabled className={`${c} text-zinc-300`}><Icon size={20} />{name}</span>; };
   const row = (name: string, value: ReactNode) => <div className="px-4 py-2.5"><p className="text-[13px] text-zinc-500">{name}</p><div className="whitespace-pre-line break-words text-[16px] leading-snug text-zinc-900">{value}</div></div>;
   const kinds = kindsOf(supplier), note = withoutSites(supplier.note), others = othersOf(supplier).join(', '), about = !!(kinds || supplier.service || note || others), sites = sitesOf(supplier);
   return (
@@ -239,8 +241,8 @@ function Card({ owner, all, onOpenOrder, supplier, fresh, onClose, onChanged, on
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-8">
         <div>
           <div className="flex flex-col items-center text-center"><SupplierFace name={supplier.company} size="lg" /><h2 className="mt-3 max-w-full break-words text-[24px] font-bold leading-tight tracking-tight text-zinc-900">{supplier.company}{isTrusted(supplier) && <Mark size={24} />}<New of={supplier} /></h2>{supplier.nick && <p className="mt-0.5 text-[16px] text-zinc-500">{supplier.nick}</p>}</div>
-          <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}{action('Написать', Mail, mail && `mailto:${mail.trim()}`)}
-            <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
+          <div className="mt-4 flex gap-2">{action('Позвонить', Phone, phone && telOf(phone))}<WriteTo supplier={supplier} className={c} />{action('Почта', Mail, mail && `mailto:${mail.trim()}`)}
+            <button type="button" aria-pressed={isTrusted(supplier)} disabled={marking} onClick={() => void change({ kinds: isTrusted(supplier) ? supplier.kinds.filter(k => k !== TRUSTED) : [...supplier.kinds, TRUSTED] })} title={isTrusted(supplier) ? 'Снять отметку' : 'Отметить как проверенного'} className={`flex h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl text-[12px] max-[400px]:text-[11px] max-[350px]:text-[10px] font-medium transition ${isTrusted(supplier) ? 'bg-accent-600 text-white' : 'bg-white text-accent-600'}`}><BadgeCheck size={20} />Проверенный</button></div>
         </div>
         <SupplierStatement owner={owner} supplier={supplier} onOpenOrder={onOpenOrder} />
         <ReceiverCard owner={owner} supplier={supplier} />

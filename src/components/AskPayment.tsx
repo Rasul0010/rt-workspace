@@ -59,7 +59,7 @@ export function AskNotes() {
   return createPortal(
     <div role="status" className="fixed inset-x-4 bottom-6 z-[170] mx-auto max-w-[420px] rounded-[22px] bg-white p-4 shadow-[0_16px_48px_rgb(0_0_0_/_0.22)] ring-1 ring-black/[0.06]">
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="text-[17px] font-semibold tracking-tight text-zinc-900">WhatsApp не открылся</p><p className="mt-0.5 text-[14px] leading-snug text-zinc-500">{inClaude() ? 'Внутри Claude сайт не может открывать программы. Откройте сайт в Safari, там кнопка работает.' : 'Если браузер спросит, разрешите открыть WhatsApp и нажмите ещё раз.'}</p></div><button type="button" onClick={() => tell(null)} aria-label="Закрыть подсказку" className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-zinc-600"><X size={16} /></button></div>
-      <button type="button" onClick={() => void navigator.clipboard.writeText(now.text).then(() => { tell({ ...now, copied: true }); now.onCopy(); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition">{now.copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
+      {now.text && <button type="button" onClick={() => void navigator.clipboard.writeText(now.text).then(() => { tell({ ...now, copied: true }); now.onCopy(); }, () => undefined)} className="mt-3 h-10 w-full rounded-full bg-accent-600 text-[15px] font-medium text-white transition">{now.copied ? 'Скопировано' : 'Скопировать сообщение'}</button>}
     </div>, document.body);
 }
 
