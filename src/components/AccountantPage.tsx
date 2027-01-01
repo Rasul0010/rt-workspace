@@ -1,9 +1,11 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Fragment } from 'react';
 import { takeFocus } from '../lib/focus';
 import { DateButton } from './MiniCalendar';
-import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
+import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, AlertTriangle, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
+import { syncBook, type BookPayout, type BookRow } from '../lib/cashBook';
+import { failName } from '../lib/payouts';
 import { downloadBlob } from '../lib/download';
 import { monthKey } from '../lib/profit';
 import { fetchProfitData, buildMonthlyTotals, buildCombinedMonthlyTotals, monthNetProfit, currenciesOf, onlyCurrency } from '../lib/monthlyProfit';
@@ -20,6 +22,11 @@ interface MergedChild {
   paid_at?: string;      // YYYY-MM-DD, set automatically when «Оплачено» is pressed
   from_group?: string;   // the group it was paid from («Оплата поставщикам»)
   from_month?: string;
+  // The link with the account of the bookkeeper, see src/lib/cashBook.ts:
+  payout?: string;       // waits at him
+  auto?: boolean;        // made from the payout
+  paid_by?: string;      // he has given the money
+  was?: { sum: number; should: number; auto?: boolean; part?: boolean };
 }
 
 // «Оплачено поставщикам»: a hidden row (not in the table, not in totals) whose
@@ -242,7 +249,36 @@ function DebtorsCell({ amount, debtors, small, canAdd }: { amount: number; debto
   );
 }
 
-export default function AccountantPage({ onBack, owner }: { onBack?: () => void; owner: string }) {
+/** The cash in the account of the bookkeeper: the same number as «Сумма в наличии», what he has to give and what is left then. */
+function CashStrip({ cash, waits, onPayouts }: { cash: number; waits: BookPayout[]; onPayouts?: () => void }) {
+  const give = waits.filter(p => p.kind === 'out' || p.kind === 'own'), take = waits.filter(p => p.kind === 'in' || p.kind === 'card'), all = (l: BookPayout[]) => l.reduce((n, p) => n + p.sum, 0), left = cash - all(give) + all(take), bad = waits.filter(p => p.failed);
+  const part = (name: string, n: number, more = '', tone = 'text-white') => <div className="min-w-0"><p className="text-[12.5px] leading-tight text-white/65">{name}</p><p className={`mt-0.5 text-[17px] font-semibold leading-tight tabular-nums sm:mt-1 sm:text-[20px] tracking-tight ${tone}`}>{fmt(n)}<span className="ml-1 text-[11px] font-medium text-white/55">{CURRENCY}</span></p>{more && <p className="mt-0.5 text-[11.5px] text-white/55">{more}</p>}</div>;
+  const count = (n: number) => (n ? `${n} ${'чел.'}` : '');
+  return (
+    <section aria-label="Касса бухгалтера" className="shrink-0 px-5 sm:px-8 pt-3">
+      <div className="rounded-[18px] bg-accent-700 px-4 py-3.5 text-white sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="text-[14.5px] font-semibold tracking-tight">Касса бухгалтера <span className="hidden font-normal text-white/60 sm:inline">· только наличные, как в его аккаунте</span></p>
+          {onPayouts && <button type="button" onClick={onPayouts} className="-my-1 flex items-center gap-0.5 rounded-full py-1 text-[13px] font-medium text-white/85 transition hover:text-white">Открыть «Выплаты»<ChevronRight size={15} /></button>}
+        </div>
+        <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 sm:mt-3 sm:grid-cols-4">
+          {part('В наличии', cash, '', 'text-[#f6d98b]')}{part('Нужно выдать', all(give), count(give.length))}{part('Нужно получить', all(take), count(take.length))}{part('Останется', left, left < 0 ? 'Не хватит денег' : '', left < 0 ? 'text-[#ffb4a8]' : 'text-white')}
+        </div>
+        {bad.length > 0 && <p role="status" className="mt-2.5 flex items-start gap-2 border-t border-white/15 pt-2.5 text-[13px] leading-snug"><AlertTriangle size={15} className="mt-0.5 shrink-0 text-[#ffb4a8]" /><span className="min-w-0"><span>Не выдано:</span> {bad.map((p, i) => <Fragment key={p.id}>{i > 0 && ', '}{[p.names[0] ?? p.name, p.codes[0]].filter(Boolean).join(' · ')} (<span>{failName(p.failed)}</span>)</Fragment>)}</span></p>}
+      </div>
+    </section>
+  );
+}
+/** Where the payment of this line is now. */
+function LineState({ p }: { p?: BookPayout }) {
+  const c = 'mb-1 inline-block whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium ';
+  return p?.failed ? <span title={failName(p.failed)} className={c + 'bg-rose-100 text-rose-700'}>Не выдано</span> : p ? <span title="Бухгалтер видит эту выплату в своём аккаунте" className={c + 'bg-accent-600 text-white'}>У бухгалтера</span> : <span title="Отправьте в «Поставщики → Оплата»" className={c + 'bg-black/[0.05] text-slate-500'}>Не отправлено</span>;
+}
+
+export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: () => void; owner: string; /** «Поставщики → Выплаты» */ onPayouts?: () => void }) {
+  // What waits in the account of the bookkeeper; null = not known.
+  const [waits, setWaits] = useState<BookPayout[] | null>(null), [linkLost, setLinkLost] = useState(false);
+  const syncing = useRef(false);
   const [entries, setEntries] = useState<AccountantEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
@@ -359,10 +395,22 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [editMode]);
 
+  /** The rows, with everything the bookkeeper has done meanwhile already in them. */
+  async function readAll(): Promise<AccountantEntry[]> {
+    syncing.current = true;
+    try {
+      const s = await syncBook(owner).catch(() => syncBook(owner)); // changed in this very moment on another device: once more
+      setWaits(s.on ? s.open : null); setLinkLost(false);
+      return s.rows as BookRow[] as AccountantEntry[];
+    } catch {
+      setLinkLost(true);
+      const { data } = await supabase.from('accountant_entries').select('*').eq('owner', owner).order('position').order('created_at');
+      return (data as AccountantEntry[]) ?? [];
+    } finally { syncing.current = false; }
+  }
   async function fetchAll() {
     setLoading(true);
-    const { data } = await supabase.from('accountant_entries').select('*').eq('owner', owner).order('position').order('created_at');
-    const rows = (data as AccountantEntry[]) ?? [];
+    const rows = await readAll();
     setEntries(rows);
 
     const now = monthKey(new Date().toISOString());
@@ -444,6 +492,15 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
   const [debtorsFor, setDebtorsFor] = useState<{ entryId: string; childIndex: number | null } | null>(null);
   const [debtorsDraft, setDebtorsDraft] = useState<{ amount: string; who: string; paid: boolean; orig?: number; since?: string; due?: string }[]>([]);
   const [savingDebtors, setSavingDebtors] = useState(false);
+  // The bookkeeper works at the same time: looked at once a minute and when the page is opened again, never while something is being changed.
+  const calm = useRef(false);
+  calm.current = !loading && !editMode && !editState && !debtorsFor && waits !== null;
+  useEffect(() => {
+    const f = () => { if (document.visibilityState !== 'visible' || !calm.current || syncing.current) return; void readAll().then(rows => { if (calm.current && rows.length) setEntries(rows); }); };
+    const t = setInterval(f, 60000); document.addEventListener('visibilitychange', f);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); };
+  }, [owner]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function openDebtors(entryId: string, childIndex: number | null) {
     const e = entries.find(x => x.id === entryId);
     if (!e) return;
@@ -544,8 +601,8 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
     if (!editMode || !paidArchive) return;
     const item = paidArchive.merged_children?.[index];
     if (!item) return;
-    const { paid_at: _p, from_group: _g, from_month: _m, ...line } = item;
-    void _p; void _m;
+    const { paid_at: _p, from_group: _g, from_month: _m, paid_by: _b, was: _w, payout: _o, ...line } = item;
+    void _p; void _m; void _b; void _w; void _o;
     const fromMonth = item.from_month ?? selectedMonth;
     const target = entries.find(e => !isPaidArchive(e) && isGroupRow(e) && e.month === fromMonth && (e.merged_title || e.description) === _g)
       ?? entries.find(e => isSupplierGroup(e) && e.month === fromMonth)
@@ -794,7 +851,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
   function enterEditMode() {
     // Already editing: keep the original snapshot, otherwise new rows would be
     // treated as existing (never inserted) and deleted rows never removed.
-    if (editMode) return;
+    if (editMode || syncing.current) return;
     profitHiddenSnapshot.current = profitHidden;
     snapshotRef.current = entries.map(e => ({ ...e }));
     setEditMode(true);
@@ -1298,6 +1355,9 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
           </div>
         )}
 
+        {selectedMonth && waits && <CashStrip cash={totals.sumTotal} waits={waits} onPayouts={onPayouts} />}
+        {linkLost && <p role="status" className="shrink-0 px-5 sm:px-8 pt-3 text-[13px] text-amber-700">Не получилось связаться с «Выплатами». Таблица показана без последних выплат бухгалтера</p>}
+
         {/* Table */}
         <div className="flex-1 overflow-auto px-5 sm:px-8 pb-8 pt-4">
           {selectedMonth && (
@@ -1452,6 +1512,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                               <td className={`px-3 py-3.5 ${isGroupRow(entry) ? '' : 'cursor-pointer group/card'}`}
                                 onClick={() => {
                                   if (isGroupRow(entry)) { if (editMode) startEdit(entry); return; }
+                                  if (syncing.current) return; // a moment: the newest rows are coming
                                   if (!editMode) enterEditMode();
                                   startEdit(entry, true);
                                   setTimeout(() => { cardRef.current?.focus(); cardRef.current?.select(); }, 60);
@@ -1590,7 +1651,8 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                                 <span className="text-[10px] text-slate-400">{child.notes || <span className="text-slate-200">—</span>}</span>
                               </td>
                               <td className="px-2 py-2.5">
-                                {editMode && isSupplierGroup(entry) && (
+                                {waits && isSupplierGroup(entry) && !child.paid_by && <LineState p={child.payout ? waits.find(p => p.id === child.payout) : undefined} />}
+                                {editMode && isSupplierGroup(entry) && !(child.payout && waits?.some(p => p.id === child.payout)) && !child.paid_by && (
                                   <button onClick={() => markSupplierPaid(entry.id, ci)} title="Отметить оплату поставщику: строка уйдёт в «Оплачено поставщикам» с сегодняшней датой"
                                     className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold hover:bg-emerald-100 whitespace-nowrap">
                                     <Check size={10} />Оплачено
@@ -1779,7 +1841,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
               <div className="flex items-start justify-between px-5 pt-5 pb-4 border-b border-slate-200">
                 <div>
                   <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900"><Check size={16} className="text-emerald-600" />Оплачено поставщикам</h3>
-                  <p className="text-[12.5px] text-slate-500 mt-0.5">Строки из «Оплата поставщикам», отмеченные «Оплачено». Дата ставится автоматически.</p>
+                  <p className="text-[12.5px] text-slate-500 mt-0.5">Строки из «Оплата поставщикам», отмеченные «Оплачено». Что выдал бухгалтер, попадает сюда само.</p>
                 </div>
                 <button onClick={() => setShowPaidArchive(false)} title="Закрыть" className="w-8 h-8 -mr-1.5 -mt-1 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"><X size={16} /></button>
               </div>
@@ -1797,7 +1859,7 @@ export default function AccountantPage({ onBack, owner }: { onBack?: () => void;
                       {paidItems.map(it => (
                         <tr key={it._i} className="[&>td]:px-3 [&>td]:py-2.5 [&>td]:text-center">
                           <td className="tabular-nums text-slate-600">{it.paid_at ? it.paid_at.split('-').reverse().join('.') : '—'}</td>
-                          <td className="font-medium text-slate-900">{it.notes || '—'}</td>
+                          <td className="font-medium text-slate-900">{it.notes || '—'}{it.paid_by && <span className="block text-[11.5px] font-normal text-accent-700">выдал бухгалтер</span>}</td>
                           <td className="text-slate-700">{it.description || '—'}</td>
                           <td className="font-semibold tabular-nums text-emerald-700">{fmt(it.sum_amount || it.should_be_amount)}<Cur /></td>
                           {editMode && (

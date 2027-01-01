@@ -127,15 +127,7 @@ begin
 end $$;
 revoke all on function public.payout_settle(uuid), public.payout_unsettle(uuid) from public, anon, authenticated;
 
--- How much cash the bookkeeper has: what he took or withdrew from a card, less what he gave out and what was for himself.
-create or replace function public.payout_balance() returns numeric
-language plpgsql stable security definer set search_path = '' as $$
-begin
-  if coalesce(public.app_role(), '') not in ('admin', 'payer') then raise exception 'not allowed'; end if;
-  return (select coalesce(sum(case when p.kind in ('in', 'card') then p.sum else -p.sum end), 0) from public.payouts p where p.owner = 'admin' and p.done_at is not null and p.off_at is null);
-end $$;
-revoke all on function public.payout_balance() from public, anon;
-grant execute on function public.payout_balance() to authenticated;
+-- How much cash the bookkeeper has: payout_balance() in cash-book.sql, run it after this file.
 
 create or replace function public.payer_fail(ids uuid[], why text) returns int
 language plpgsql security definer set search_path = '' as $$
