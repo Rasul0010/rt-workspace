@@ -11,13 +11,13 @@ export const ID_TYPES = 'image/*,application/pdf', MOST_PHOTOS = 4;
 export interface Receiver { phone: string; photos: string[] }
 /** 'card': he withdraws it from a card; 'note': only a message, done = read. */
 export type PayoutKind = 'out' | 'in' | 'own' | 'card' | 'note';
-export interface Payout { id: string; /** none: asked without a supplier */ proforma_id: string | null; supplier: string | null; off_state?: string; /** 'in': the bookkeeper takes the money from somebody; 'own': it is for himself */ kind: PayoutKind; /** the bookkeeper could not give it: why and when. It still waits */ failed?: string; failed_at?: string | null; name: string; note: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null; /** the order was marked as paid by itself */ settled?: unknown; proformas?: { number: string | null; client_code: string | null } | null }
+export interface Payout { /** what «Бухгалтер» knows about it */ book?: string; id: string; /** none: asked without a supplier */ proforma_id: string | null; supplier: string | null; off_state?: string; /** 'in': the bookkeeper takes the money from somebody; 'own': it is for himself */ kind: PayoutKind; /** the bookkeeper could not give it: why and when. It still waits */ failed?: string; failed_at?: string | null; name: string; note: string; sum: number; phone: string; photos: string[]; sent_at: string; done_at: string | null; /** taken when the money was given */ proof: string[]; off_at: string | null; /** the order was marked as paid by itself */ settled?: unknown; proformas?: { number: string | null; client_code: string | null } | null }
 /** Why the money could not be given. Anything else is what the bookkeeper wrote himself. */
 export const FAIL_WHY: { id: string; name: string }[] = [{ id: 'absent', name: 'Не пришёл' }, { id: 'id', name: 'Не тот ID' }, { id: 'cash', name: 'Не хватает денег' }];
 export const failName = (f: string) => FAIL_WHY.find(w => w.id === f)?.name ?? f;
 export type PayerRow = Omit<Payout, 'proforma_id' | 'supplier' | 'off_at' | 'off_state' | 'settled' | 'proformas'>;
 const off = (e: { code?: string } | null) => e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST202';
-const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, done_at, proof, kind, name, note, off_at, settled, proformas (number, client_code)', FAILS = ', failed, failed_at';
+const COLS = 'id, proforma_id, supplier, sum, phone, photos, sent_at, done_at, proof, kind, name, note, off_at, settled, proformas (number, client_code)', FAILS = ', failed, failed_at, book';
 
 /** A photo of the phone is made smaller, and what is written inside it (the place, the camera) goes away. The name of the file is not kept: it may tell the supplier. */
 async function asSent(f: File): Promise<{ body: Blob; ext: string }> {
@@ -77,6 +77,15 @@ export function useReceivers(owner: string, on = true) {
 /** Tried three times: a short break of the internet must not eat the notification. The list shows it anyway. */
 const tell = (event: 'new' | 'done' | 'off' | 'failed', ids: string[], left = 2) => { const again = () => { if (left) setTimeout(() => tell(event, ids, left - 1), 4000); }; void supabase.functions.invoke('push', { body: { action: 'payout', event, ids } }).then(({ error }) => { if (error) again(); }, again); };
 
+/** The table «Бухгалтер» must know about every payout at once, not only when it is opened (src/lib/cashBook.ts). true: something was written there. */
+let booking: Promise<boolean> | null = null;
+function toBook(owner: string): Promise<boolean> {
+  const once = async () => { const { syncBook } = await import('./cashBook'); await syncBook(owner).catch(() => syncBook(owner)); return true; };
+  return booking ??= once().catch(() => false).finally(() => { booking = null; });
+}
+/** Not in the table yet: just sent with an order, or done meanwhile. */
+const unbooked = (p: Payout) => p.book !== undefined && (p.done_at ? p.book !== 'done' : p.kind === 'out' && !!p.proforma_id && !p.book);
+
 /** What was sent to the bookkeeper. */
 export function usePayouts(owner: string, on: boolean) {
   const [ready, setReady] = useState<Ready>('wait');
@@ -86,7 +95,9 @@ export function usePayouts(owner: string, on: boolean) {
     let { data, error } = await read(COLS + FAILS);
     if (error?.code === '42703') ({ data, error } = await read(COLS)); // payouts.sql is not run again yet
     if (error) { setReady(r => (r === 'ok' ? r : off(error) ? 'off' : 'error')); return; }
-    setList(((data ?? []) as unknown as Payout[]).map(p => ({ ...p, sum: Number(p.sum) }))); setReady('ok');
+    const rows = ((data ?? []) as unknown as Payout[]).map(p => ({ ...p, sum: Number(p.sum) }));
+    setList(rows); setReady('ok');
+    if (rows.some(unbooked)) void toBook(owner);
   }, [owner]);
   useEffect(() => {
     if (!on) return;
@@ -123,7 +134,7 @@ export function usePayouts(owner: string, on: boolean) {
     if (!ids.length) return;
     const { data, error } = await supabase.from('payouts').update({ off_at: new Date().toISOString(), off_state: 'new' }).in('id', ids).eq('owner', owner).is('done_at', null).select('id');
     if (error) throw new Error(FAILED);
-    if (data?.length) tell('off', data.map(x => x.id as string));
+    if (data?.length) { tell('off', data.map(x => x.id as string)); void toBook(owner); }
     await load();
     if ((data?.length ?? 0) < ids.length) throw new Error('Бухгалтер уже закрыл этот запрос');
   };

@@ -895,6 +895,15 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
       const toUpdate = entries.filter(e => snap.has(e.id) && JSON.stringify(fields(e)) !== JSON.stringify(fields(snap.get(e.id)!)));
       const toInsert = entries.filter(e => !snap.has(e.id));
 
+      // The bookkeeper may have given money meanwhile: his lines must not be overwritten with the old ones.
+      if (toUpdate.length || toDelete.length) {
+        const ids = [...toUpdate.map(e => e.id), ...toDelete], { data: live, error } = await supabase.from('accountant_entries').select('id, sum_amount, merged_children').in('id', ids);
+        if (error) throw new Error(error.message);
+        if ((live ?? []).some(r => { const s = snap.get(r.id as string); return !s || r.sum_amount !== s.sum_amount || JSON.stringify(r.merged_children ?? null) !== JSON.stringify(s.merged_children ?? null); })) {
+          alert('Пока вы меняли таблицу, в ней появились новые выплаты бухгалтера. Запомните свои изменения, нажмите «Отменить» и внесите их ещё раз.');
+          saveFailedRef.current = true; return;
+        }
+      }
       // Writes first; rows are deleted only after every write succeeded, so a failure never loses money.
       // upsert makes a second «Сохранить» after a failure safe.
       const writes = await Promise.all([
