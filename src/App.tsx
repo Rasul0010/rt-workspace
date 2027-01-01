@@ -4,7 +4,7 @@ import LoginPage from './components/LoginPage';
 import Dashboard from './components/Dashboard';
 import SupplierPortal from './components/SupplierPortal';
 import PayerPage from './components/PayerPage';
-import { loadAccount, signOut, type Account } from './lib/auth';
+import { isSwitchedOff, loadAccount, signOut, type Account } from './lib/auth';
 import { forget } from './lib/keep';
 import { supabase } from './lib/supabase';
 import { endHere, isOver, watchMorning } from './lib/morning';
@@ -96,11 +96,12 @@ export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [morning, setMorning] = useState(false); // signed out by the clock, not by the user
+  const [switchedOff, setSwitchedOff] = useState(false); // signed out because the owner has switched the account off
 
   // Restore the Supabase session after a page reload; sign out everywhere if it ends.
   useEffect(() => {
     let alive = true;
-    isOver().then(async over => { if (!over) return loadAccount(); if (alive) setMorning(true); await endHere(); return null; }).then(a => { if (alive) setAccount(a); }).catch(() => { if (alive) setAccount(null); })
+    isOver().then(async over => { if (!over) return loadAccount(); if (alive) setMorning(true); await endHere(); return null; }).then(async a => { if (!a && await isSwitchedOff()) { if (alive) setSwitchedOff(true); await signOut(); } return a; }).then(a => { if (alive) setAccount(a); }).catch(() => { if (alive) setAccount(null); })
       .finally(() => { if (alive) setCheckingSession(false); });
     const { data: sub } = supabase.auth.onAuthStateChange(event => {
       if (event === 'SIGNED_OUT') setAccount(null);
@@ -114,6 +115,15 @@ export default function App() {
     if (!signedIn) return;
     return watchMorning(() => { setMorning(true); setAccount(null); setShowWelcome(false); void endHere(); });
   }, [signedIn]);
+  // The bookkeeper: when the owner switches his account off, he is out within seconds, on every device.
+  const payer = account?.role === 'payer';
+  useEffect(() => {
+    if (!payer) return;
+    const look = () => { if (document.visibilityState === 'visible') void isSwitchedOff().then(async off => { if (!off) return; setSwitchedOff(true); setAccount(null); await signOut(); }, () => undefined); };
+    const t = setInterval(look, 15_000);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', look); };
+  }, [payer]);
   const [deviceMode, setDeviceMode] = useState<DeviceMode | null>(() => {
     const stored = localStorage.getItem(DEVICE_KEY);
     if (stored === 'phone' || stored === 'desktop') return stored;
@@ -132,6 +142,7 @@ export default function App() {
 
   function handleLogin(a: Account) {
     setMorning(false);
+    setSwitchedOff(false);
     setAccount(a);
     setShowWelcome(a.role !== 'supplier' && a.role !== 'payer');
   }
@@ -151,7 +162,7 @@ export default function App() {
   }
 
   if (!account) {
-    return <LoginPage onLogin={handleLogin} morning={morning} />;
+    return <LoginPage onLogin={handleLogin} morning={morning} switchedOff={switchedOff} />;
   }
   const acc = account;
 

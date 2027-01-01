@@ -14,9 +14,11 @@ interface Props {
   onLogin: (account: Account) => void;
   /** the site signed out by itself at 6:00 */
   morning?: boolean;
+  /** the owner has switched the account off */
+  switchedOff?: boolean;
 }
 
-export default function LoginPage({ onLogin, morning }: Props) {
+export default function LoginPage({ onLogin, morning, switchedOff }: Props) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -59,7 +61,8 @@ export default function LoginPage({ onLogin, morning }: Props) {
           </p>
         </div>
 
-        {morning && <p className="mb-4 text-center text-[15px] text-zinc-500">Новый день. Войдите снова</p>}
+        {switchedOff && !error && <div role="status" className="mb-5 rounded-2xl bg-zinc-100 px-4 py-3.5 text-center"><p className="text-[16px] font-semibold text-zinc-900">Аккаунт временно отключён</p><p className="mt-0.5 text-[14px] text-zinc-500">Обратитесь к администратору</p></div>}
+        {morning && !switchedOff && <p className="mb-4 text-center text-[15px] text-zinc-500">Новый день. Войдите снова</p>}
         <form onSubmit={handleSubmit}>
           <div className="overflow-hidden rounded-2xl border border-zinc-300 bg-white transition-shadow focus-within:border-accent-500 focus-within:shadow-[0_0_0_4px_rgb(0_113_227_/_0.12)]">
             <label className="block px-4 pt-2.5">

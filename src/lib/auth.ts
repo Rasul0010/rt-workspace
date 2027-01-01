@@ -23,6 +23,15 @@ export async function loadAccount(): Promise<Account | null> {
   return { role: row.role as AppRole, supplierName: row.supplier_name ?? null, email: row.email ?? session.session.user.email ?? '' };
 }
 
+/** The owner has switched this account off (supabase/payer-switch.sql). Without internet: false, nobody is thrown out for that. */
+export async function isSwitchedOff(): Promise<boolean> {
+  const { data: s } = await supabase.auth.getSession();
+  if (!s.session) return false;
+  const { data } = await supabase.from('app_users').select('off').eq('user_id', s.session.user.id).maybeSingle();
+  return data?.off === true;
+}
+export const SWITCHED_OFF = 'Аккаунт временно отключён. Обратитесь к администратору';
+
 const NO_NET = 'Не получилось. Проверьте интернет и попробуйте ещё раз';
 /** Supabase knows only mails: a short login like «RT» becomes an address at a host where nobody can ever get mail. Same host in supabase/functions/push. */
 const mailOf = (login: string) => { const l = login.trim(); return l.includes('@') ? l : `${l.toLowerCase()}@rt-workspace.rasul0010.github.io`; };
@@ -33,8 +42,9 @@ export async function signIn(login: string, password: string): Promise<Account> 
   rememberSignIn();
   const account = await loadAccount();
   if (!account) {
+    const off = await isSwitchedOff();
     await signOut();
-    throw new Error('Для этого аккаунта ещё не настроен доступ. Обратитесь к администратору.');
+    throw new Error(off ? SWITCHED_OFF : 'Для этого аккаунта ещё не настроен доступ. Обратитесь к администратору.');
   }
   return account;
 }
