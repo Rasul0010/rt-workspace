@@ -16,11 +16,11 @@ export function KaidoMark({ className }: { className?: string }) {
   return <svg viewBox="210 464 135.5 151" role="img" aria-label="KAIDO" fill="currentColor" className={className}>{HALVES.map(d => <path key={d} d={d} />)}</svg>;
 }
 
-/** The mark with the name. `moving`: it appears as in the owner's film (index.css, «kaido-»). */
+/** The mark with the name; the mark stands on the same line as the letters (in his picture it hangs a little lower). `moving`: it appears as in the owner's film (index.css, «kaido-»). */
 export function KaidoLogo({ className, moving }: { className?: string; moving?: boolean }) {
   return (
-    <svg viewBox="210 430 660 219" role="img" aria-label="KAIDO" fill="currentColor" fillRule="evenodd" className={`overflow-visible ${moving ? 'kaido-moving' : ''} ${className ?? ''}`}>
-      <g className="kaido-mark">{HALVES.map(d => <path key={d} d={d} />)}{moving && <rect x="276.2" y="464" width="3.6" height="151" opacity="0" className="kaido-line" />}</g>
+    <svg viewBox="210 430 660 219" role="img" aria-label="KAIDO" fill="currentColor" fillRule="evenodd" className={`block overflow-visible ${moving ? 'kaido-moving' : ''} ${className ?? ''}`}>
+      <g transform="translate(0 -32.5)"><g className="kaido-mark">{HALVES.map(d => <path key={d} d={d} />)}{moving && <rect x="276.2" y="464" width="3.6" height="151" opacity="0" className="kaido-line" />}</g></g>
       {LETTERS.map((d, i) => <path key={d} d={d} className="kaido-letter" style={moving ? { animationDelay: `${1.95 + i * 0.067}s` } : undefined} />)}
     </svg>
   );

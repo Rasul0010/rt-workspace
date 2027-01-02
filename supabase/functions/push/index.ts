@@ -124,7 +124,7 @@ Deno.serve(async req => {
       if (!u?.user) return json({ error: 'not signed in' }, 401);
       const { data: subs } = await db.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', u.user.id);
       const { data: me } = await db.from('app_users').select('role').eq('user_id', u.user.id).maybeSingle();
-      const msg = { title: 'RT Workspace', body: 'Уведомления включены ✓' };
+      const msg = { title: 'KAIDO', body: 'Уведомления включены ✓' };
       const sent = await send(subs ?? [], { ...msg, tag: 'test', url: './' });
       await db.from('push_log').insert({ k: 'test', kind: 'test', owner: me?.role ?? 'admin', ...msg, devices: sent });
       return json({ sent });

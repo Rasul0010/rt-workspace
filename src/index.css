@@ -208,7 +208,7 @@ main > * > * { animation: rt-page 0.32s var(--ease-out); }
 
 /* KAIDO appears as in the owner's film (Kaido.tsx): a line grows, opens into the mark, the mark goes to its place, the letters come one by one */
 .kaido-moving .kaido-mark { transform-origin: 277.75px 539.5px; animation: kaido-place 0.5s 1.45s cubic-bezier(0.65, 0, 0.35, 1) both; }
-@keyframes kaido-place { from { transform: translateX(262.25px) scale(1.46); } }
+@keyframes kaido-place { from { transform: translate(262.25px, 32.5px) scale(1.46); } }
 .kaido-moving .kaido-line { transform-origin: 278px 615px; animation: kaido-grow 0.6s 0.1s cubic-bezier(0.65, 0, 0.35, 1) both, kaido-hide 0.15s 0.8s both; }
 @keyframes kaido-grow { from { transform: scaleY(0); opacity: 1; } to { transform: none; opacity: 1; } }
 @keyframes kaido-hide { from { opacity: 1; } to { opacity: 0; } }
