@@ -27,6 +27,8 @@ interface MergedChild {
   from_month?: string;
   due?: string;          // a ticked pale line, see src/lib/askedMoney.ts
   due_into?: boolean;
+  settled?: boolean;     // it left with «Оплатил» in «Поставщики»
+  kept?: unknown;
   // The link with the account of the bookkeeper, see src/lib/cashBook.ts:
   payout?: string;       // waits at him
   auto?: boolean;        // made from the payout
@@ -512,8 +514,8 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
 
   // Suppliers who were asked to come for their money: pale lines under «Оплата поставщикам», counted when ticked.
   const payRow = entries.find(e => isSupplierGroup(e));
-  const pale = useAskedLines(owner, entries as BookRow[], notes, setNotes, waits !== null, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
-  const paleRows = <PaleRows list={pale.list} busy={pale.busy} wrong={pale.wrong} locked={editMode || !!editState} fmt={fmt} onCount={p => void pale.count(p)} onSave={pale.save} />;
+  const pale = useAskedLines(owner, entries as BookRow[], notes, setNotes, waits !== null, editMode || !!editState, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
+  const paleRows = <PaleRows list={pale.list} busy={pale.busy} wrong={pale.wrong} locked={editMode || !!editState} fmt={fmt} onCount={(p, one) => void pale.count(p, one)} onSave={pale.save} />;
 
   function openDebtors(entryId: string, childIndex: number | null) {
     const e = entries.find(x => x.id === entryId);
@@ -615,7 +617,8 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     if (!editMode || !paidArchive) return;
     const item = paidArchive.merged_children?.[index];
     if (!item) return;
-    const { paid_at: _p, from_group: _g, from_month: _m, paid_by: _b, was: _w, payout: _o, ...line } = item;
+    const { paid_at: _p, from_group: _g, from_month: _m, paid_by: _b, was: _w, payout: _o, settled, kept: _k, due, ...rest0 } = item, line: MergedChild = settled || !due ? rest0 : { ...rest0, due }; // taken back by hand: it does not follow its order any more
+    void _k;
     void _p; void _m; void _b; void _w; void _o;
     const fromMonth = item.from_month ?? selectedMonth;
     const target = entries.find(e => !isPaidArchive(e) && isGroupRow(e) && e.month === fromMonth && (e.merged_title || e.description) === _g)

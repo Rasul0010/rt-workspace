@@ -16,5 +16,6 @@ export function useBookMarks(owner: string, on: boolean) {
     setBusy(id); setWrong('');
     try { const notes = await saveNote(owner, id, text, yes ? { on: true } : { on: false, givers: [] }); setAll(a => a && { ...a, notes }); } catch (e) { setWrong(e instanceof Error ? e.message : 'Не получилось сохранить'); } finally { setBusy(''); }
   }, [owner]);
-  return { of, mark, busy, wrong };
+  const again = useCallback(() => { void readMarks(owner).then(setAll, () => undefined); }, [owner]);
+  return { of, mark, again, busy, wrong };
 }

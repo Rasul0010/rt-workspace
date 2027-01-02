@@ -22,7 +22,7 @@ import SupplierFace from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
 import { useAsked } from '../lib/useOrderDues';
 import { useBookMarks } from '../lib/useBookMarks';
-import { orderName } from '../lib/askedMoney';
+import { orderName, settleBook } from '../lib/askedMoney';
 import { askedKey } from '../lib/paymentRequests';
 import { coverOf, paySupplier, undoPaid, type PaidUndo } from '../lib/paySupplier';
 import { loadAccounts, readBought, seenAccounts, money, showDate, showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
@@ -256,7 +256,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   };
   async function run(f: () => Promise<void>) {
     setBusy(true); setWrong(''); let ok = false;
-    try { await f(); ok = true; const l = await loadAccounts(owner, suppliers ?? []), g = going.current; if (g) { await wait(Math.max(0, g.until - Date.now())); await leaveRows(g.ids); } setList(l); } catch (e) { setWrong((e as Error).message); setAgain(n => n + 1); } finally { setBusy(false); setGone([]); going.current = null; }
+    try { await f(); ok = true; const l = await loadAccounts(owner, suppliers ?? []), g = going.current; if (g) { await wait(Math.max(0, g.until - Date.now())); await leaveRows(g.ids); } setList(l); void settleBook(owner, l).then(yes => { if (yes) book.again(); }, () => undefined); /* not written now: «Бухгалтер» does it when it is opened */ } catch (e) { setWrong((e as Error).message); setAgain(n => n + 1); } finally { setBusy(false); setGone([]); going.current = null; }
     return ok;
   }
   /** One after another: two suppliers may stand in the same order. */

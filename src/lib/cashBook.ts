@@ -9,7 +9,8 @@ import { othersOf, type Supplier } from './suppliers';
 export interface BookLine {
   sum_amount: number; description: string; should_be_amount: number; must_give_amount: number; notes: string; card_amount?: number; debtors?: unknown[];
   paid_at?: string; from_group?: string; from_month?: string;
-  /** the order and the supplier of a ticked pale line, see src/lib/askedMoney.ts; due_into: the line was there before the tick */ due?: string; due_into?: boolean;
+  /** the order and the supplier of a ticked pale line, see src/lib/askedMoney.ts; due_into: the line was there before the tick */ due?: string; due_into?: boolean; /** some of those who give have brought their part, the rest is still pale */ due_part?: boolean;
+  /** it left with «Оплатил» of the order, so it comes back when the payment is cancelled; kept: its pale line as it was */ settled?: boolean; kept?: BookLine;
   /** only in the hidden row of the pale lines: shown or taken away by hand, and the sum the owner wrote himself */ on?: boolean; want?: number;
   /** the payout that waits at the bookkeeper for this line */ payout?: string;
   /** made from the payout, not by hand */ auto?: boolean;
@@ -50,6 +51,8 @@ const newRow = (title: string, description: string, position: number, color: str
 const lastPlace = (rows: BookRow[]) => Math.max(-1, ...rows.filter(r => !isArchive(r)).map(r => r.position)) + 1;
 /** «Оплата поставщикам», when the table has none yet. */
 export const newPayRow = (rows: BookRow[], now: { month: string; newId: () => string; at: string }) => newRow(PAY_ROW, PAY_ROW, lastPlace(rows), null, now);
+/** «Оплачено поставщикам», when nothing was paid yet. */
+export const newArchiveRow = (now: { month: string; newId: () => string; at: string }) => newRow(PAID_ARCHIVE_TITLE, PAID_ROW, 100000, 'gray', now);
 /** The sums of a group are those of its lines. */
 export function addUp(r: BookRow): BookRow {
   const sum = (f: (l: BookLine) => number) => cents((r.merged_children ?? []).reduce((n, l) => n + (Number(f(l)) || 0), 0)), inHand = sum(l => l.sum_amount), should = sum(l => l.should_be_amount);
