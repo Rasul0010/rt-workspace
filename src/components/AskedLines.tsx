@@ -49,8 +49,8 @@ export function PaleRows({ list, busy, wrong, locked, fmt, onCount }: { list: Pa
         <td className="px-1 py-2.5"><CountTick on={false} busy={busy === p.id} disabled={locked || !!busy} label={`Считать ${p.code}, ${p.name}`} onPress={() => onCount(p)} /></td>
         <td className="px-2 py-2.5 text-[13px] leading-tight tabular-nums text-zinc-500">{fmt(p.sum)}<span className="block truncate text-[11px] text-zinc-500 sm:hidden">{p.code} · {p.name}</span></td>
         <td />
-        <td className="px-3 py-2.5 text-[13px] leading-tight text-zinc-600">{p.code}<span className="block text-[11.5px] text-zinc-500">{p.name}</span>{p.paid && <span className="block text-[11.5px] text-amber-700">Похожая уже оплачена</span>}</td>
-        <td /><td className="px-3 py-2.5 text-[13px] tabular-nums text-zinc-500">{fmt(p.sum)}</td><td /><td />
+        <td className="px-3 py-2.5 text-[13px] leading-tight text-zinc-600">{p.code}{p.paid && <span className="block text-[11.5px] text-amber-700">Похожая уже оплачена</span>}</td>
+        <td /><td className="px-3 py-2.5 text-[13px] tabular-nums text-zinc-500">{fmt(p.sum)}</td><td /><td className="break-words px-3 py-2.5 text-[12px] leading-tight text-zinc-600">{p.name}</td>
         <td className="px-1 py-2.5 text-[11px] leading-tight text-zinc-500">не считается</td>
       </tr>
     ))}

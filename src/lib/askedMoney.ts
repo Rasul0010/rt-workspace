@@ -6,7 +6,7 @@ import { othersOf, whoIs, type Named, type SupplierAccount } from './supplierSum
 // «Поставщики → Оплата»: the supplier was asked to come for his money («Запрошено»). «Бухгалтер» shows it under «Оплата поставщикам» as a pale line that is not counted.
 // The tick makes it a real line: its sum is added to «Сумма в наличии». The same tick takes it back. A pale line is never kept in the base: it is worked out from the orders.
 
-export interface Pale { /** order|supplier */ id: string; code: string; name: string; sum: number; /** the line of the payout waits without money: the tick fills it */ into?: BookLine; /** something like it is already in «Оплачено поставщикам» */ paid: boolean }
+export interface Pale { /** order|supplier */ id: string; /** the client and the number of the order */ code: string; name: string; sum: number; /** the line of the payout waits without money: the tick fills it */ into?: BookLine; /** something like it is already in «Оплачено поставщикам» */ paid: boolean }
 
 export function paleLines(rows: BookRow[], accounts: SupplierAccount[], saved: Named[], asked: AskedMap): Pale[] {
   const open = rows.filter(isPay).flatMap(r => r.merged_children ?? []).filter(l => !l.paid_by), paid = rows.filter(isArchive).flatMap(r => r.merged_children ?? []);
@@ -15,7 +15,7 @@ export function paleLines(rows: BookRow[], accounts: SupplierAccount[], saved: N
     const id = askedKey(o.id, a.key), m = asked[id];
     if (!m?.asked || !(o.left > 0.004) || here.has(id)) return [];
     const s = whoIs(saved, a.company), names = [a.nick, a.company, ...(s ? othersOf(s) : [])].map(x => x.trim()).filter(Boolean), sum = m.sum > 0 ? Math.min(m.sum, o.left) : o.left;
-    return paid.some(l => l.due === id && sumOf(l) > sum - 1) ? [] : [{ id, code: o.client || o.number, codes: [o.client, o.number].filter(Boolean), names, name: names[0] ?? '', sum }];
+    return paid.some(l => l.due === id && sumOf(l) > sum - 1) ? [] : [{ id, code: orderName(o), codes: [o.client, o.number].filter(Boolean), names, name: names[0] ?? '', sum }];
   }));
   // The owner may have written the line himself. One line stands for one order only.
   const used = new Set<BookLine>(), found = new Map<string, BookLine>();
@@ -31,6 +31,8 @@ export function paleLines(rows: BookRow[], accounts: SupplierAccount[], saved: N
   }).sort((a, b) => b.sum - a.sum);
 }
 
+/** «TJ-102 · 9904» */
+export const orderName = (o: { client: string; number: string }) => [...new Set([o.client, o.number].map(x => (x ?? '').trim()).filter(Boolean))].join(' · ');
 /** The base keeps the parts of a line in another order. */
 const flat = (l: BookLine) => JSON.stringify(Object.entries(l).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)));
 const fail = () => new Error('Не получилось сохранить. Проверьте интернет и попробуйте ещё раз');
