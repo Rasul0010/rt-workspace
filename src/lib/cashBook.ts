@@ -10,6 +10,7 @@ export interface BookLine {
   sum_amount: number; description: string; should_be_amount: number; must_give_amount: number; notes: string; card_amount?: number; debtors?: unknown[];
   paid_at?: string; from_group?: string; from_month?: string;
   /** the order and the supplier of a ticked pale line, see src/lib/askedMoney.ts; due_into: the line was there before the tick */ due?: string; due_into?: boolean;
+  /** only in the hidden row of the pale lines: shown or taken away by hand, and the sum the owner wrote himself */ on?: boolean; want?: number;
   /** the payout that waits at the bookkeeper for this line */ payout?: string;
   /** made from the payout, not by hand */ auto?: boolean;
   /** the payout that has already changed the cash through this line */ paid_by?: string;
@@ -26,6 +27,9 @@ export interface BookPayout {
 export interface BookChange { rows: BookRow[]; books: { id: string; book: BookPayout['book'] }[] }
 
 export const PAID_ARCHIVE_TITLE = '⟦Оплачено поставщикам⟧';
+/** What the owner changed in the pale lines (src/lib/askedMoney.ts). Every sum of this row is 0, so it is never in the cash; the page never shows it as a row. */
+export const PALE_TITLE = '⟦Ожидаем⟧';
+export const isPaleRow = (r: { merged_title?: string | null }) => r.merged_title === PALE_TITLE;
 const PAID_ROW = 'Оплачено поставщикам', PAY_ROW = 'Оплата поставщикам', CASH_ROW = 'Касса бухгалтера'; // kept in the base, the same in both languages
 export const isArchive = (r: BookRow) => r.merged_title === PAID_ARCHIVE_TITLE, isPay = (r: BookRow) => !isArchive(r) && /поставщ/i.test(r.merged_title || r.description || '');
 const isCash = (r: BookRow) => r.merged_title === CASH_ROW;

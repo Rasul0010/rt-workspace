@@ -21,6 +21,9 @@ import { RECEIPT_TYPES, receiptWrong, refsOf, stillShort, useBrought, useReceipt
 import SupplierFace from './SupplierFace';
 import { askedDay } from '../lib/paymentRequests';
 import { useAsked } from '../lib/useOrderDues';
+import { useBookMarks } from '../lib/useBookMarks';
+import { orderName } from '../lib/askedMoney';
+import { askedKey } from '../lib/paymentRequests';
 import { coverOf, paySupplier, undoPaid, type PaidUndo } from '../lib/paySupplier';
 import { loadAccounts, readBought, seenAccounts, money, showDate, showDay, type StatementOrder, type SupplierAccount } from '../lib/supplierStatement';
 import { SUPPLIER_CURRENCY, whoIs, nextPayDay } from '../lib/supplierSums';
@@ -32,6 +35,7 @@ import { Statement, howName, type OpenOrder } from './SupplierStatement';
 
 const FEW = 5;
 const CARD = 'overflow-hidden rounded-[20px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)]';
+const LINK = '-my-0.5 block py-1.5 text-left text-[14px] font-medium text-accent-600';
 const PRESS = 'transition-colors hover:bg-black/[0.02]';
 const month = (d: string) => { if (!d) return 'Дата не указана'; const s = new Date(`${d}T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(/\s*г\.$/, ''); return s[0].toUpperCase() + s.slice(1); };
 const orders = (n: number) => plural(n, 'заказ', 'заказа', 'заказов');
@@ -73,6 +77,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const settled = payouts.ready === 'ok' ? payouts.list.filter(p => p.settled).length : -1, wasSettled = useRef(-1);
   useEffect(() => { if (settled >= 0 && wasSettled.current >= 0 && settled !== wasSettled.current) setAgain(n => n + 1); wasSettled.current = settled; }, [settled]); // the bookkeeper paid: the debts are read again
   const [sending, setSending] = useState<{ a: SupplierAccount; o: StatementOrder } | null>(null), [sendAll, setSendAll] = useState(false), [proof, setProof] = useState<{ name: string; sum: string; photos: string[] } | null>(null);
+  const book = useBookMarks(owner, view === 'pay');
   const requests = useAsked(owner, true, view), brought = useBrought(owner, true, view); // who was already sent how to receive the money
   useEffect(() => { void readBought(owner).catch(() => undefined); }, [owner]); // does not wait for the list of suppliers
   useEffect(() => {
@@ -115,6 +120,13 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   type Kind = 'ask' | 'pay' | 'wait' | 'blank';
   /** What the bookkeeper has done with it. */
   const at = (a: SupplierAccount, o: StatementOrder) => { const p = payoutOf(a, o); return p && <span className={`block whitespace-pre-line text-[13px] ${p.done_at ? 'font-medium text-accent-700' : p.failed ? 'font-medium text-red-600' : 'text-zinc-500'}`}>{!p.done_at && p.failed ? <><span>Бухгалтер не выдал:</span> <span>{failName(p.failed)}</span></> : p.done_at ? `Бухгалтер выдал ${money(p.sum)}` : `У бухгалтера: ${money(p.sum)}`}</span>; };
+  /** Shown in «Бухгалтер» as a line that is not counted until it is ticked there. */
+  const inBook = (a: SupplierAccount, o: StatementOrder, look: string, after?: () => void) => {
+    const id = askedKey(o.id, a.key), s = book.of(id, !!wasAsked(a, o)), who = `${nameOf(a)}, заказ ${o.number}`;
+    if (!s || payoutOf(a, o)?.done_at) return null;
+    if (s === 'counted') return <span className={`${look} text-zinc-500`}>Учтено в «Бухгалтере»</span>;
+    return <button type="button" disabled={!!book.busy} aria-pressed={s === 'on'} onClick={() => { void book.mark(id, { code: orderName(o), name: nameOf(a) }, s === 'off'); after?.(); }} aria-label={s === 'on' ? `Убрать из «Бухгалтера»: ${who}` : `Отметить бухгалтеру: ${who}`} className={`${look} ${book.busy === id ? 'animate-pulse' : ''}`}>{s === 'on' ? (after ? 'Убрать из «Бухгалтера»' : <span className="inline-flex items-center gap-1 text-zinc-500"><Check size={14} strokeWidth={2.6} className="text-accent-600" />В «Бухгалтере»</span>) : 'Отметить бухгалтеру'}</button>;
+  };
   /** One line: who and which order, how much, what to do. On a phone the button stands under the sum. */
   const line = (key: string, name: ReactNode, about: ReactNode, sum: ReactNode, act: ReactNode, kind: Kind, rows?: string) => fits || !name ? (
     <div key={key} data-rows={rows} className={`flex items-center gap-3 px-4 sm:gap-4 sm:px-5 ${name ? 'min-h-[64px] py-2.5' : 'min-h-[48px] py-1.5'}`}><div className="min-w-0 flex-1">{name}{about}</div>{sum}<div className={`flex shrink-0 items-center justify-end gap-1 ${fits && (kind === 'ask' || kind === 'pay') ? 'w-[164px]' : ''}`}>{act}</div></div>
@@ -136,8 +148,8 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           const ask = (o: StatementOrder) => kind === 'ask' && <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} onPress={byHand ? () => setSending({ a, o }) : undefined} onAsked={sum => mark(a, o, true, sum)} />;
           const paidIt = kind === 'pay' && <button type="button" aria-haspopup="dialog" onClick={() => startPaid(a, l)} aria-label={one ? `Оплатил ${nameOf(a)}, заказ ${l[0].number}` : `Оплатил ${nameOf(a)}, все заказы`} className="h-9 shrink-0 rounded-full bg-accent-50 px-3.5 text-[14px] font-medium text-accent-700 transition hover:bg-accent-100">Оплатил</button>;
           const id = (o: StatementOrder) => rowId(a.key, o.id), over = l.every(o => gone.includes(id(o))), all = l.reduce((s, o) => s + sumOf(o), 0), whole = l.reduce((s, o) => s + o.left, 0);
-          return one ? line(a.key, name, toHim(l[0]), money2(all, whole, true), over ? <><Tick wide />{kind !== 'wait' && <span className="w-9" />}</> : <>{ask(l[0])}{paidIt}{dots(l[0])}</>, kind, id(l[0]))
-            : <div key={a.key} data-rows={rowsOf(l.map(id))} className="pb-1">{line(a.key, name, <span className="text-[14px] text-zinc-500">{orders(l.length)}</span>, kind === 'blank' ? null : money2(all, whole, true), <>{over && kind === 'pay' ? <Tick wide /> : paidIt}{fits && kind !== 'blank' && <span className="w-9" />}</>, kind)}<div className="ml-4 divide-y divide-black/[0.05] border-l-2 border-black/[0.06] sm:ml-5">{l.map(o => line(o.id, null, about(o), money2(sumOf(o), o.left, false), gone.includes(id(o)) && !(over && kind === 'pay') ? <Tick /> : <>{ask(o)}{dots(o)}</>, kind, id(o)))}</div></div>;
+          return one ? line(a.key, name, <>{toHim(l[0])}{(kind === 'ask' || kind === 'pay') && inBook(a, l[0], LINK)}</>, money2(all, whole, true), over ? <><Tick wide />{kind !== 'wait' && <span className="w-9" />}</> : <>{ask(l[0])}{paidIt}{dots(l[0])}</>, kind, id(l[0]))
+            : <div key={a.key} data-rows={rowsOf(l.map(id))} className="pb-1">{line(a.key, name, <span className="text-[14px] text-zinc-500">{orders(l.length)}</span>, kind === 'blank' ? null : money2(all, whole, true), <>{over && kind === 'pay' ? <Tick wide /> : paidIt}{fits && kind !== 'blank' && <span className="w-9" />}</>, kind)}<div className="ml-4 divide-y divide-black/[0.05] border-l-2 border-black/[0.06] sm:ml-5">{l.map(o => line(o.id, null, <>{about(o)}{(kind === 'ask' || kind === 'pay') && inBook(a, o, LINK)}</>, money2(sumOf(o), o.left, false), gone.includes(id(o)) && !(over && kind === 'pay') ? <Tick /> : <>{ask(o)}{dots(o)}</>, kind, id(o)))}</div></div>;
         })}
         {foot}
       </div>
@@ -156,6 +168,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
         <div className="mt-4 divide-y divide-black/[0.07] overflow-hidden rounded-[16px] bg-black/[0.03]">
           <button type="button" onClick={() => startPaid(a, [o])} aria-label={`Оплатил ${nameOf(a)}, заказ ${o.number}`} className={item}>{m || o.clientPaid === 'yes' ? 'Оплатил' : 'Уже оплатил'}</button>
           <AskPayment supplier={whoIs(suppliers ?? [], a.company)} sum={o.left} order={o.client || o.number} asked={!!m} look={item} onPress={byHand ? () => { setMore(null); setSending({ a, o }); } : undefined} onAsked={sum => { mark(a, o, true, sum); setMore(null); }} />
+          {inBook(a, o, item, () => setMore(null))}
           {(m || p) && !p?.done_at && (more.sure ? <button type="button" onClick={() => { setMore(null); const off = () => { if (m) mark(a, o, false); }; if (p) void payouts.takeBack([p.id]).then(off, e => setWrong((e as Error).message)); else off(); }} className={item}><span className="text-red-600">Точно отменить?</span></button> : <button type="button" onClick={() => setMore({ ...more, sure: true })} aria-label={`Отменить запрос у заказа ${o.number}`} className={item}>Отменить запрос</button>)}
           {onOpenOrder && <button type="button" onClick={() => { setMore(null); onOpenOrder(o); }} className={item}>Открыть заказ</button>}
           <button type="button" onClick={() => { setMore(null); setOpen(a.key); }} className={item}>Все закупки и оплаты</button>
@@ -183,6 +196,7 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
           </div>
           {toPay.length > 1 && <button type="button" aria-haspopup="dialog" onClick={() => { setWrong(''); setEveryone(true); }} className={`h-12 shrink-0 rounded-full bg-white px-6 text-[16px] font-semibold text-accent-700 transition hover:bg-white/90 ${fits ? '' : 'mt-4 w-full'}`}>Оплатил всем</button>}
         </div>
+        {book.wrong && <p role="alert" className="text-[14px] text-red-600">{book.wrong}</p>}
         {group('Можно запрашивать', 'клиент оплатил', parts((o, asked) => !asked && o.clientPaid === 'yes'), 'ask')}
         {group(`Заплатить в ${tr(at.name)}`, 'оплата запрошена', toPay, 'pay', unsent.length > 1 && <button type="button" aria-haspopup="dialog" onClick={() => setSendAll(true)} className={`flex min-h-[52px] w-full items-center justify-between gap-3 px-4 text-left text-[16px] font-medium text-accent-600 sm:px-5 ${PRESS}`}><span>Отправить всех бухгалтеру</span><span className="text-[14px] font-normal tabular-nums text-zinc-500">{unsent.length}</span></button>)}
         {sendAll && !sending && <SendAll list={unsent} onClose={() => setSendAll(false)} onAdd={r => setSending({ a: r.a, o: r.o })} onSend={(l, onSent) => payouts.sendMany(l.map(({ a, o, sum, receiver }) => async () => [o.id, refs(a), sum, receiver, await coverFor(a, o, sum)]), onSent)} />}

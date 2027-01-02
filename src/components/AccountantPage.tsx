@@ -4,8 +4,9 @@ import { DateButton } from './MiniCalendar';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, AlertTriangle, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
-import { syncBook, type BookPayout, type BookRow, type BookLine } from '../lib/cashBook';
+import { isPaleRow, syncBook, type BookPayout, type BookRow, type BookLine } from '../lib/cashBook';
 import { CountTick, PaleRows, useAskedLines } from './AskedLines';
+import { notesOf, type Notes } from '../lib/askedMoney';
 import { failName } from '../lib/payouts';
 import { usePayer } from '../lib/payerSwitch';
 import { downloadBlob } from '../lib/download';
@@ -400,17 +401,20 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [editMode]);
 
+  /** What the owner changed in the pale lines lives in a row of its own, never among the others. */
+  const [notes, setNotes] = useState<Notes>({});
+  const shown = (rows: AccountantEntry[]) => { setNotes(notesOf(rows as BookRow[])); return rows.filter(r => !isPaleRow(r)); };
   /** The rows, with everything the bookkeeper has done meanwhile already in them. */
   async function readAll(): Promise<AccountantEntry[]> {
     syncing.current = true;
     try {
       const s = await syncBook(owner).catch(() => syncBook(owner)); // changed in this very moment on another device: once more
       setWaits(s.on ? s.open : null); setLinkLost(false);
-      return s.rows as BookRow[] as AccountantEntry[];
+      return shown(s.rows as BookRow[] as AccountantEntry[]);
     } catch {
       setLinkLost(true);
       const { data } = await supabase.from('accountant_entries').select('*').eq('owner', owner).order('position').order('created_at');
-      return (data as AccountantEntry[]) ?? [];
+      return shown((data as AccountantEntry[]) ?? []);
     } finally { syncing.current = false; }
   }
   async function fetchAll() {
@@ -508,8 +512,8 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
 
   // Suppliers who were asked to come for their money: pale lines under «Оплата поставщикам», counted when ticked.
   const payRow = entries.find(e => isSupplierGroup(e));
-  const pale = useAskedLines(owner, entries as BookRow[], waits !== null, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
-  const paleRows = <PaleRows list={pale.list} busy={pale.busy} wrong={pale.wrong} locked={editMode || !!editState} fmt={fmt} onCount={p => void pale.count(p)} />;
+  const pale = useAskedLines(owner, entries as BookRow[], notes, setNotes, waits !== null, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
+  const paleRows = <PaleRows list={pale.list} busy={pale.busy} wrong={pale.wrong} locked={editMode || !!editState} fmt={fmt} onCount={p => void pale.count(p)} onSave={pale.save} />;
 
   function openDebtors(entryId: string, childIndex: number | null) {
     const e = entries.find(x => x.id === entryId);
