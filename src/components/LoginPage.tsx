@@ -47,7 +47,7 @@ export default function LoginPage({ onLogin, morning, switchedOff }: Props) {
     <div className="flex min-h-screen flex-col items-center justify-center bg-white px-5">
       <div className="w-full max-w-[340px]">
         <div className="mb-10 text-center">
-          <Logo className="mx-auto h-28 w-56 max-w-full object-contain mix-blend-multiply contrast-125" />
+          <Logo className="mx-auto w-56 max-w-full" />
           <p
             className="mt-2 select-none text-[17px] text-zinc-500"
             style={{

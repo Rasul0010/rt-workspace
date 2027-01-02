@@ -392,7 +392,7 @@ function DesktopLayout({ role, tab, showSettings, navigate, renderPage, refreshP
         <div className="flex h-14 items-center gap-4 px-5 lg:px-8">
           {/* Logo */}
           <div className="flex flex-shrink-0 items-center gap-2.5">
-            <Logo light className="h-8 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
+            <Logo light className="w-[92px]" />
             {role === 'assistant' && (
               <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white">Ассистент</span>
             )}
@@ -493,7 +493,7 @@ function MobileLayout({ role, tab, history, showSettings, stats, navigate, goBac
                 <ArrowLeft size={18} />
               </button>
             ) : (
-              <Logo light className="h-7 w-12 object-cover object-center mix-blend-screen invert contrast-125" />
+              <Logo light mark className="mx-1 h-6" />
             )}
             {/* Mini stats */}
             <div className="flex items-center gap-3">

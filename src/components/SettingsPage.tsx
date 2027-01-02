@@ -173,7 +173,7 @@ export default function SettingsPage({ onLogout, onChangeDevice, role }: Props) 
                 <p className="text-[14.5px] font-medium text-zinc-900">Уведомления на этом устройстве</p>
                 <p className="text-[12.5px] text-zinc-500">
                   {push === 'on' ? 'Включены · «Напомнить» и сроки «Кто даст», с 9:00'
-                    : push === 'need-install' ? 'На iPhone: Поделиться → «На экран Домой», затем откройте приложение RT'
+                    : push === 'need-install' ? 'На iPhone: Поделиться → «На экран Домой», затем откройте приложение KAIDO'
                     : push === 'blocked' ? 'Запрещены в настройках браузера — разрешите для этого сайта'
                     : push === 'unsupported' ? 'Этот браузер не умеет уведомления'
                     : 'Напоминания придут на телефон или ноутбук'}

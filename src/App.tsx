@@ -59,7 +59,7 @@ function DeviceSelector({ onSelect }: { onSelect: (m: DeviceMode) => void }) {
   return (
     <div className="min-h-screen bg-white flex flex-col items-center justify-center px-4">
       <div className="mb-12 text-center">
-        <Logo className="mx-auto h-48 w-96 max-w-full object-contain mix-blend-multiply contrast-125" />
+        <Logo className="mx-auto w-72 max-w-full" />
         <p
           className="text-lg text-zinc-500 select-none mt-4"
           style={{ fontFamily: "'Amiri','Scheherazade New','Noto Naskh Arabic',serif", direction: 'rtl', lineHeight: 2 }}

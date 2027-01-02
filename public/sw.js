@@ -1,4 +1,4 @@
-// RT Workspace service worker: makes the site installable and shows push notifications.
+// KAIDO service worker: makes the site installable and shows push notifications.
 // The page itself always comes from the network, so the newest version opens. Its parts (assets/, a new name with every change)
 // are kept on the device: the second start does not download them again.
 const PARTS = 'rt-parts', MOST = 150;
@@ -22,10 +22,10 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'RT Workspace', {
+  e.waitUntil(self.registration.showNotification(d.title || 'KAIDO', {
     body: d.body || '',
-    icon: 'icon-192.png',
-    badge: 'icon-192.png',
+    icon: 'kaido-192.png',
+    badge: 'kaido-192.png',
     tag: d.tag,
     data: { url: d.url || './' },
   }));
