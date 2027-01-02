@@ -5,6 +5,7 @@ import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadshee
 import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
 import { syncBook, type BookPayout, type BookRow } from '../lib/cashBook';
+import ClientMoney from './ClientMoney';
 import { failName } from '../lib/payouts';
 import { usePayer } from '../lib/payerSwitch';
 import { downloadBlob } from '../lib/download';
@@ -23,6 +24,7 @@ interface MergedChild {
   paid_at?: string;      // YYYY-MM-DD, set automatically when «Оплачено» is pressed
   from_group?: string;   // the group it was paid from («Оплата поставщикам»)
   from_month?: string;
+  due?: string;          // the order and the supplier it was added for, see src/lib/clientDues.ts
   // The link with the account of the bookkeeper, see src/lib/cashBook.ts:
   payout?: string;       // waits at him
   auto?: boolean;        // made from the payout
@@ -1367,6 +1369,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
         )}
 
         {selectedMonth && waits && !noPayer && <CashStrip cash={totals.sumTotal} waits={waits} onPayouts={onPayouts} />}
+        {selectedMonth && waits && !editMode && <ClientMoney owner={owner} money={fmt} rows={entries as BookRow[]} onChanged={async () => { const rows = await readAll(); if (rows.length) setEntries(rows); }} />}
         {linkLost && <p role="status" className="shrink-0 px-5 sm:px-8 pt-3 text-[13px] text-amber-700">Не получилось связаться с «Выплатами». Таблица показана без последних выплат бухгалтера</p>}
 
         {/* Table */}
