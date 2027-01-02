@@ -5,6 +5,7 @@ import { othersOf, whoIs, type Named, type SupplierAccount } from './supplierSum
 
 // «Поставщики → Оплата»: the supplier was asked to come for his money («Запрошено»). «Бухгалтер» shows it under «Оплата поставщикам» as a pale line that is not counted.
 // The tick makes it a real line: its sum is added to «Сумма в наличии». The same tick takes it back.
+// As everything in the table, it is changed only in «Изменить» and written with «Сохранить»: counted, uncounted and withNote give the changed rows and write nothing.
 // It comes by itself with «Запрошено», or by «Отметить в «Бухгалтере»» of the order. The line is worked out from the orders; only what the owner changed in it is kept (the row PALE_TITLE).
 // With several people who give, each one has a tick of his own: what he brought counts, the rest stays pale. When the order is paid to the supplier, the line leaves for «Оплачено поставщикам» by itself (settleBook).
 
@@ -66,11 +67,14 @@ function noted(rows: BookRow[], id: string, text: { code: string; name: string }
   const r = rows.find(isPaleRow) ?? newPaleRow(rows, fresh()), l = r.merged_children ?? [], is = l.find(x => x.due === id && !x.settled) ?? { ...PLAIN, description: text.code, notes: text.name, due: id };
   return { ...r, merged_children: [...l.filter(x => x.due !== id), { ...to(is), ...PLAIN }] };
 }
+export interface NoteChange { on?: boolean; want?: number; givers?: Giver[] }
 /** The sum, who gives it, shown or not. Touches nothing that is counted. */
-export async function saveNote(owner: string, id: string, text: { code: string; name: string }, to: { on?: boolean; want?: number; givers?: Giver[] }): Promise<Notes> {
+export function withNote(rows: BookRow[], id: string, text: { code: string; name: string }, to: NoteChange): BookRow[] {
   const { givers, ...rest } = to;
-  return notesOf(await change(owner, rows => [noted(rows, id, text, l => { const { debtors, ...x } = { ...l, ...rest }, list = givers ?? debtors ?? []; return { ...x, ...(list.length ? { debtors: list } : {}) }; })], () => readPale(owner)));
+  return [noted(rows, id, text, l => { const { debtors, ...x } = { ...l, ...rest }, list = givers ?? debtors ?? []; return { ...x, ...(list.length ? { debtors: list } : {}) }; })];
 }
+/** The same, written at once: for «Отметить бухгалтеру». */
+export const saveNote = async (owner: string, id: string, text: { code: string; name: string }, to: NoteChange): Promise<Notes> => notesOf(await change(owner, rows => withNote(rows, id, text, to), () => readPale(owner)));
 const readPale = async (owner: string) => { const { data, error } = await supabase.from('accountant_entries').select('*').eq('owner', owner).eq('merged_title', PALE_TITLE); if (error) throw error; return (data ?? []) as BookRow[]; };
 /** For «Поставщики»: what is kept about the pale lines, and which are counted already. */
 export async function readMarks(owner: string): Promise<{ notes: Notes; counted: string[] }> {
@@ -84,31 +88,31 @@ type Giving = (g: Giver, i: number) => boolean;
 const gaveIn = (rows: BookRow[], id: string, paid: Giving): BookRow[] => rows.filter(r => isPaleRow(r) && r.merged_children?.some(l => l.due === id && l.debtors?.length)).map(r => ({ ...r, merged_children: r.merged_children!.map(l => (l.due !== id ? l : { ...l, debtors: (l.debtors as Giver[] ?? []).map(({ paid: _p, ...g }, i) => { void _p; return paid({ ...g, ...(_p ? { paid: true } : {}) }, i) ? { ...g, paid: true } : g; }) })) }));
 const gone = () => new Error('Эта строка уже изменилась. Обновите страницу');
 /** The tick: the money is here and counts. Of everyone, or of one of those who give. */
-export const countIt = (owner: string, p: Pale, one?: number) => change(owner, rows => {
+export function counted(rows: BookRow[], p: Pale, one?: number): BookRow[] {
   const old = rows.filter(isPay).flatMap(r => r.merged_children ?? []).find(l => l.due === p.id && !l.paid_by);
-  if (old && !old.due_part) return []; // ticked on another device
+  if (old && !old.due_part) return [];
   const list = notesOf(rows)[p.id]?.givers ?? [], was = old?.sum_amount ?? 0;
   if (one !== undefined) { const g = list[one], seen = p.givers[one]; if (!g || g.who !== seen?.who || g.amount !== seen.amount) throw gone(); if (g.paid) return []; }
   const brought: Giving = (g, i) => one === undefined || i === one || !!g.paid, debtors = list.filter(brought).map(g => ({ ...g, paid: true }));
   const sum = one === undefined ? Math.max(p.want, was) : cents(was + list[one].amount), part = one !== undefined && (sum < p.want - 0.004 || !list.every(brought));
   const to = (l: BookLine): BookLine => { const { due_part: _q, debtors: _d, ...x } = l; void _q; void _d; return { ...x, sum_amount: sum, ...(l.due_into ? {} : { should_be_amount: sum }), ...(debtors.length ? { debtors } : {}), ...(part ? { due_part: true } : {}) }; }, more = gaveIn(rows, p.id, brought);
-  if (old) { const r = rows.find(x => x.merged_children?.includes(old))!; return [{ ...r, merged_children: r.merged_children!.map(l => (l === old ? to(l) : l)) }, ...more]; }
+  if (old) { const r = rows.find(x => x.merged_children?.includes(old))!; return [{ ...r, merged_children: r.merged_children!.map(l => (l === old ? to(l) : l)) }, ...more].map(addUp); }
   if (p.into) {
     const mine = flat(p.into), r = rows.find(x => isPay(x) && x.merged_children?.some(l => flat(l) === mine));
     if (!r) throw gone();
     let once = false;
-    return [{ ...r, merged_children: r.merged_children!.map(l => (!once && flat(l) === mine ? (once = true, to({ ...l, due: p.id, due_into: true })) : l)) }, ...more];
+    return [{ ...r, merged_children: r.merged_children!.map(l => (!once && flat(l) === mine ? (once = true, to({ ...l, due: p.id, due_into: true })) : l)) }, ...more].map(addUp);
   }
   const r = rows.find(isPay) ?? newPayRow(rows, fresh());
-  return [{ ...r, merged_children: [...(r.merged_children ?? []), to({ ...PLAIN, description: p.code, notes: p.name, due: p.id })] }, ...more];
-});
+  return [{ ...r, merged_children: [...(r.merged_children ?? []), to({ ...PLAIN, description: p.code, notes: p.name, due: p.id })] }, ...more].map(addUp);
+}
 /** The line as it was before the first tick; nothing, when the tick has made it. */
 const untouched = (l: BookLine): BookLine[] => {
   const { due: _d, due_into: into, due_part: _q, debtors: _g, ...rest } = l; void _d; void _q; void _g;
   return into || l.payout ? [{ ...rest, sum_amount: 0, must_give_amount: 0, ...(into ? {} : { auto: true }) }] : [];
 };
 /** The tick is taken off: not counted again. Of the whole line, or of one of those who gave. */
-export const dontCount = (owner: string, id: string, one?: number) => change(owner, rows => {
+export function uncounted(rows: BookRow[], id: string, one?: number): BookRow[] {
   const r = rows.find(x => isPay(x) && x.merged_children?.some(l => l.due === id && !l.paid_by));
   if (!r) return [];
   const list = notesOf(rows)[id]?.givers ?? [], g = one === undefined ? undefined : list[one];
@@ -118,8 +122,8 @@ export const dontCount = (owner: string, id: string, one?: number) => change(own
     if (l.due !== id || l.paid_by) return [l];
     const sum = g ? cents(l.sum_amount - g.amount) : 0;
     return !g || !left.length || !(sum > 0.004) ? untouched(l) : [{ ...l, sum_amount: sum, ...(l.due_into ? {} : { should_be_amount: sum }), debtors: left, due_part: true }];
-  }) }, ...gaveIn(rows, id, still)];
-});
+  }) }, ...gaveIn(rows, id, still)].map(addUp);
+}
 
 /** Paid whole to the supplier, and nothing paid yet. */
 const stateOf = (accounts: SupplierAccount[]) => { const paid = new Map<string, string>(), open = new Set<string>(); for (const a of accounts) for (const o of a.orders) { const id = askedKey(o.id, a.key); if (o.total > 0 && !(o.left > 0.004)) paid.set(id, o.paidOn); else if (o.left > 0.004 && !(o.paid > 0.004)) open.add(id); } return { paid, open }; };

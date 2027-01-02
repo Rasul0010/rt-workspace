@@ -4,9 +4,9 @@ import { DateButton } from './MiniCalendar';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, AlertTriangle, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
-import { isPaleRow, syncBook, type BookPayout, type BookRow, type BookLine } from '../lib/cashBook';
+import { isPaleRow, syncBook, type BookPayout, type BookRow } from '../lib/cashBook';
 import { CountTick, PaleRows, useAskedLines } from './AskedLines';
-import { notesOf, type Notes } from '../lib/askedMoney';
+import { counted, notesOf, uncounted, withNote } from '../lib/askedMoney';
 import { failName } from '../lib/payouts';
 import { usePayer } from '../lib/payerSwitch';
 import { downloadBlob } from '../lib/download';
@@ -327,17 +327,17 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
   }, []);
 
   // «Отменить» for 10 seconds after a change made in «Изменить» (before «Сохранить»).
-  const [undo, setUndo] = useState<{ label: string; entries: AccountantEntry[] } | null>(null);
+  const [undo, setUndo] = useState<{ label: string; entries: AccountantEntry[]; hidden: AccountantEntry[] } | null>(null);
   const undoTimer = useRef<number | undefined>(undefined);
   function pushUndo(label: string) {
-    setUndo({ label, entries: entries.map(e => ({ ...e })) });
+    setUndo({ label, entries: entries.map(e => ({ ...e })), hidden });
     window.clearTimeout(undoTimer.current);
     undoTimer.current = window.setTimeout(() => setUndo(null), 10000);
   }
   function clearUndo() { window.clearTimeout(undoTimer.current); setUndo(null); }
   function doUndo() {
     if (!undo || !editMode) return;
-    setEntries(undo.entries);
+    setEntries(undo.entries); setHidden(undo.hidden);
     setEditState(null);
     clearUndo();
   }
@@ -404,8 +404,8 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
   }, [editMode]);
 
   /** What the owner changed in the pale lines lives in a row of its own, never among the others. */
-  const [notes, setNotes] = useState<Notes>({});
-  const shown = (rows: AccountantEntry[]) => { setNotes(notesOf(rows as BookRow[])); return rows.filter(r => !isPaleRow(r)); };
+  const [hidden, setHidden] = useState<AccountantEntry[]>([]), notes = useMemo(() => notesOf(hidden as BookRow[]), [hidden]);
+  const shown = (rows: AccountantEntry[]) => { setHidden(rows.filter(isPaleRow)); return rows.filter(r => !isPaleRow(r)); };
   /** The rows, with everything the bookkeeper has done meanwhile already in them. */
   async function readAll(): Promise<AccountantEntry[]> {
     syncing.current = true;
@@ -514,8 +514,20 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
 
   // Suppliers who were asked to come for their money: pale lines under «Оплата поставщикам», counted when ticked.
   const payRow = entries.find(e => isSupplierGroup(e));
-  const pale = useAskedLines(owner, entries as BookRow[], notes, setNotes, waits !== null, editMode || !!editState, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
-  const paleRows = <PaleRows list={pale.list} busy={pale.busy} wrong={pale.wrong} locked={editMode || !!editState} fmt={fmt} onCount={(p, one) => void pale.count(p, one)} onSave={pale.save} />;
+  const pale = useAskedLines(owner, entries as BookRow[], notes, waits !== null, editMode || !!editState, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
+  /** A change of the pale lines stays on the screen until «Сохранить», as every other one. */
+  function draftPale(label: string, make: (rows: BookRow[]) => BookRow[]) {
+    if (!editMode || editState) return;
+    let next: AccountantEntry[];
+    try { next = make([...entries, ...hidden] as BookRow[]) as AccountantEntry[]; } catch (e) { alert((e as Error).message); return; }
+    if (!next.length) return;
+    pushUndo(label);
+    const put = (old: AccountantEntry[], of: AccountantEntry[]) => [...old.map(e => of.find(n => n.id === e.id) ?? e), ...of.filter(n => !old.some(e => e.id === n.id))], rows = next.filter(r => !isPaleRow(r));
+    setEntries(put(entries, rows)); setHidden(put(hidden, next.filter(isPaleRow)));
+    if (rows.length) setExpandedRows(s => new Set([...s, ...rows.map(r => r.id)]));
+  }
+  const paleRows = <PaleRows list={pale} edit={editMode && !editState} fmt={fmt} onSave={(p, to) => draftPale('Строка изменена', rows => withNote(rows, p.id, p, to))}
+    onCount={(p, one) => draftPale('Галочка изменена', rows => (one !== undefined && p.givers[one].paid ? uncounted(rows, p.id, one) : counted(rows, p, one)))} />;
 
   function openDebtors(entryId: string, childIndex: number | null) {
     const e = entries.find(x => x.id === entryId);
@@ -870,7 +882,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     // treated as existing (never inserted) and deleted rows never removed.
     if (editMode || syncing.current) return;
     profitHiddenSnapshot.current = profitHidden;
-    snapshotRef.current = entries.map(e => ({ ...e }));
+    snapshotRef.current = [...entries, ...hidden].map(e => ({ ...e }));
     setEditMode(true);
     setEditState(null);
     setMergeSelection(new Set());
@@ -880,7 +892,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     // After a failed save part of it may already be in the database: show what is really there.
     if (saveFailedRef.current) { saveFailedRef.current = false; snapshotRef.current = []; setEditMode(false); setEditState(null); setMergeSelection(new Set()); fetchAll(); return; }
     setProfitHidden(profitHiddenSnapshot.current);
-    setEntries(snapshotRef.current.map(e => ({ ...e })));
+    setEntries(shown(snapshotRef.current.map(e => ({ ...e }))));
     snapshotRef.current = [];
     setEditMode(false);
     setEditState(null);
@@ -898,7 +910,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     try {
       try { localStorage.setItem(profitHiddenKey, profitHidden ? '1' : '0'); } catch { /* storage unavailable */ }
       const snap = new Map(snapshotRef.current.map(e => [e.id, e]));
-      const currentIds = new Set(entries.map(e => e.id));
+      const currentIds = new Set([...entries, ...hidden].map(e => e.id)), all = [...entries, ...hidden];
       const fields = (e: AccountantEntry) => ({
         month: e.month, sum_amount: e.sum_amount, description: e.description,
         restore_amount: e.restore_amount, should_be_amount: e.should_be_amount,
@@ -909,15 +921,15 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
 
       const toDelete = [...snap.keys()].filter(id => !currentIds.has(id));
       // Only rows that really changed are written, so edits made on another device are not overwritten.
-      const toUpdate = entries.filter(e => snap.has(e.id) && JSON.stringify(fields(e)) !== JSON.stringify(fields(snap.get(e.id)!)));
-      const toInsert = entries.filter(e => !snap.has(e.id));
+      const toUpdate = all.filter(e => snap.has(e.id) && JSON.stringify(fields(e)) !== JSON.stringify(fields(snap.get(e.id)!)));
+      const toInsert = all.filter(e => !snap.has(e.id));
 
       // The bookkeeper may have given money meanwhile: his lines must not be overwritten with the old ones.
       if (toUpdate.length || toDelete.length) {
         const ids = [...toUpdate.map(e => e.id), ...toDelete], { data: live, error } = await supabase.from('accountant_entries').select('id, sum_amount, merged_children').in('id', ids);
         if (error) throw new Error(error.message);
         if ((live ?? []).some(r => { const s = snap.get(r.id as string); return !s || r.sum_amount !== s.sum_amount || JSON.stringify(r.merged_children ?? null) !== JSON.stringify(s.merged_children ?? null); })) {
-          alert('Пока вы меняли таблицу, в ней появились новые выплаты бухгалтера. Запомните свои изменения, нажмите «Отменить» и внесите их ещё раз.');
+          alert('Пока вы меняли таблицу, она изменилась: новая выплата бухгалтера или отметка в «Поставщиках». Запомните свои изменения, нажмите «Отменить» и внесите их ещё раз.');
           saveFailedRef.current = true; return;
         }
       }
@@ -1647,7 +1659,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
                           <>
                           {(entry.merged_children ?? []).map((child, ci) => (
                             <tr key={`${entry.id}-child-${ci}`} className={`group/child ${ROW_CARD} [&>td]:bg-slate-100`}>
-                              <td className="px-1 py-2.5 text-center text-[9px] font-medium text-slate-300 tabular-nums">{child.due && !child.paid_by && isSupplierGroup(entry) ? <CountTick on busy={pale.busy === child.due} disabled={editMode || !!editState || !!pale.busy} label={`Не считать ${child.description}, ${child.notes}`} onPress={() => void pale.undo(child as BookLine)} /> : '↳'}</td>
+                              <td className="px-1 py-2.5 text-center text-[9px] font-medium text-slate-300 tabular-nums">{child.due && !child.paid_by && isSupplierGroup(entry) ? <CountTick on disabled={!editMode || !!editState} label={`Не считать ${child.description}, ${child.notes}`} onPress={() => draftPale('Галочка изменена', rows => uncounted(rows, child.due!))} /> : '↳'}</td>
                               <td className="px-3 py-2.5">
                                 <span className="text-xs font-normal tabular-nums text-slate-600">{child.sum_amount === 0 ? <span className="text-slate-300">—</span> : fmt(child.sum_amount)}</span>
                               </td>
