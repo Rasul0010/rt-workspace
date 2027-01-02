@@ -9,6 +9,7 @@ import { othersOf, type Supplier } from './suppliers';
 export interface BookLine {
   sum_amount: number; description: string; should_be_amount: number; must_give_amount: number; notes: string; card_amount?: number; debtors?: unknown[];
   paid_at?: string; from_group?: string; from_month?: string;
+  /** the order and the supplier of a ticked pale line, see src/lib/askedMoney.ts; due_into: the line was there before the tick */ due?: string; due_into?: boolean;
   /** the payout that waits at the bookkeeper for this line */ payout?: string;
   /** made from the payout, not by hand */ auto?: boolean;
   /** the payout that has already changed the cash through this line */ paid_by?: string;
@@ -26,18 +27,30 @@ export interface BookChange { rows: BookRow[]; books: { id: string; book: BookPa
 
 export const PAID_ARCHIVE_TITLE = '⟦Оплачено поставщикам⟧';
 const PAID_ROW = 'Оплачено поставщикам', PAY_ROW = 'Оплата поставщикам', CASH_ROW = 'Касса бухгалтера'; // kept in the base, the same in both languages
-const isArchive = (r: BookRow) => r.merged_title === PAID_ARCHIVE_TITLE, isPay = (r: BookRow) => !isArchive(r) && /поставщ/i.test(r.merged_title || r.description || ''), isCash = (r: BookRow) => r.merged_title === CASH_ROW;
-const cents = (n: number) => Math.round(n * 100) / 100, near = (a: number, b: number) => Math.abs(a - b) < 1; // in the table sums are written without fils
+export const isArchive = (r: BookRow) => r.merged_title === PAID_ARCHIVE_TITLE, isPay = (r: BookRow) => !isArchive(r) && /поставщ/i.test(r.merged_title || r.description || '');
+const isCash = (r: BookRow) => r.merged_title === CASH_ROW;
+const cents = (n: number) => Math.round(n * 100) / 100;
+export const near = (a: number, b: number) => Math.abs(a - b) < 1; // in the table sums are written without fils
 
 /** «Balbek» and «BAALBECK» are one name: only the consonants are compared. */
 const bones = (w: string) => w.toUpperCase().replace(/[CQ]/g, 'K').replace(/[^A-ZА-Я0-9]/g, '').replace(/[AEIOUYАЕЁИОУЫЭЮЯЙ]/g, '').replace(/(.)\1+/g, '$1');
 const words = (s: string) => s.toUpperCase().split(/[^A-ZА-ЯЁ0-9]+/).filter(Boolean);
 /** «TJ-10» is found in «Заказ: TJ 10», never in «TJ-102». */
-function hasCode(text: string, code: string) {
+export function hasCode(text: string, code: string) {
   const parts = words(code);
   return parts.length > 0 && new RegExp(`(?<![A-ZА-Я0-9])${parts.join('[\\s\\-_.]*')}(?![A-ZА-Я0-9])`, 'i').test(text.toUpperCase());
 }
-const hasName = (text: string, names: string[]) => { const t = words(text); return names.some(n => { const first = words(n)[0]; if (!first) return false; const b = bones(first); return t.some(w => w === first || (b.length > 2 && bones(w) === b)); }); };
+export const hasName = (text: string, names: string[]) => { const t = words(text); return names.some(n => { const first = words(n)[0]; if (!first) return false; const b = bones(first); return t.some(w => w === first || (b.length > 2 && bones(w) === b)); }); };
+
+const newRow = (title: string, description: string, position: number, color: string | null, now: { month: string; newId: () => string; at: string }): BookRow => ({ id: now.newId(), month: now.month, sum_amount: 0, description, restore_amount: 0, should_be_amount: 0, must_give_amount: 0, notes: '', position, is_pinned: false, row_color: color, created_at: now.at, merged_title: title, merged_children: [] });
+const lastPlace = (rows: BookRow[]) => Math.max(-1, ...rows.filter(r => !isArchive(r)).map(r => r.position)) + 1;
+/** «Оплата поставщикам», when the table has none yet. */
+export const newPayRow = (rows: BookRow[], now: { month: string; newId: () => string; at: string }) => newRow(PAY_ROW, PAY_ROW, lastPlace(rows), null, now);
+/** The sums of a group are those of its lines. */
+export function addUp(r: BookRow): BookRow {
+  const sum = (f: (l: BookLine) => number) => cents((r.merged_children ?? []).reduce((n, l) => n + (Number(f(l)) || 0), 0)), inHand = sum(l => l.sum_amount), should = sum(l => l.should_be_amount);
+  return { ...r, sum_amount: inHand, should_be_amount: should, must_give_amount: sum(l => l.must_give_amount), restore_amount: cents(inHand - should) };
+}
 
 /** How much the cash changes when it is done. */
 const signed = (p: BookPayout) => (p.kind === 'in' || p.kind === 'card' ? p.sum : p.kind === 'note' ? 0 : -p.sum);
@@ -46,8 +59,8 @@ const signed = (p: BookPayout) => (p.kind === 'in' || p.kind === 'card' ? p.sum 
 export function planBook(rows: BookRow[], payouts: BookPayout[], now: { day: string; month: string; newId: () => string; at: string }): BookChange | null {
   const list: BookRow[] = rows.map(r => ({ ...r, merged_children: r.merged_children ? r.merged_children.map(c => ({ ...c })) : r.merged_children })), touched = new Set<string>(), books = new Map<string, BookPayout['book']>();
   const mark = (p: BookPayout, book: BookPayout['book']) => { if (p.book !== book) books.set(p.id, book); };
-  const make = (title: string, description: string, position: number, color: string | null): BookRow => { const r: BookRow = { id: now.newId(), month: now.month, sum_amount: 0, description, restore_amount: 0, should_be_amount: 0, must_give_amount: 0, notes: '', position, is_pinned: false, row_color: color, created_at: now.at, merged_title: title, merged_children: [] }; list.push(r); return r; };
-  const last = () => Math.max(-1, ...list.filter(r => !isArchive(r)).map(r => r.position)) + 1;
+  const make = (title: string, description: string, position: number, color: string | null): BookRow => { const r = newRow(title, description, position, color, now); list.push(r); return r; };
+  const last = () => lastPlace(list);
   const pay = () => list.find(isPay) ?? make(PAY_ROW, PAY_ROW, last(), null), cash = () => list.find(isCash) ?? make(CASH_ROW, CASH_ROW, last(), null), archive = () => list.find(isArchive) ?? make(PAID_ARCHIVE_TITLE, PAID_ROW, 100000, 'gray');
   const set = (r: BookRow, lines: BookLine[]) => { r.merged_children = lines; touched.add(r.id); };
   const add = (r: BookRow, l: BookLine) => set(r, [...(r.merged_children ?? []), l]);
@@ -116,8 +129,7 @@ export function planBook(rows: BookRow[], payouts: BookPayout[], now: { day: str
   }
   if (!touched.size && !books.size) return null;
   for (const r of list) if (touched.has(r.id) && !isArchive(r)) {
-    const c = r.merged_children ?? [], sum = (f: (l: BookLine) => number) => cents(c.reduce((n, l) => n + (Number(f(l)) || 0), 0));
-    r.sum_amount = sum(l => l.sum_amount); r.should_be_amount = sum(l => l.should_be_amount); r.must_give_amount = sum(l => l.must_give_amount); r.restore_amount = cents(r.sum_amount - r.should_be_amount);
+    Object.assign(r, addUp(r));
   }
   return { rows: list.filter(r => touched.has(r.id) && !(isCash(r) && !(r.merged_children ?? []).length && !rows.some(x => x.id === r.id))), books: [...books].map(([id, book]) => ({ id, book })) };
 }

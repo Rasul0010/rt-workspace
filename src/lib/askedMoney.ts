@@ -1,0 +1,69 @@
+import { addUp, hasCode, hasName, isArchive, isPay, near, newPayRow, syncBook, type BookLine, type BookRow } from './cashBook';
+import { askedKey, type AskedMap } from './paymentRequests';
+import { supabase } from './supabase';
+import { othersOf, whoIs, type Named, type SupplierAccount } from './supplierSums';
+
+// «Поставщики → Оплата»: the supplier was asked to come for his money («Запрошено»). «Бухгалтер» shows it under «Оплата поставщикам» as a pale line that is not counted.
+// The tick makes it a real line: its sum is added to «Сумма в наличии». The same tick takes it back. A pale line is never kept in the base: it is worked out from the orders.
+
+export interface Pale { /** order|supplier */ id: string; code: string; name: string; sum: number; /** the line of the payout waits without money: the tick fills it */ into?: BookLine; /** something like it is already in «Оплачено поставщикам» */ paid: boolean }
+
+export function paleLines(rows: BookRow[], accounts: SupplierAccount[], saved: Named[], asked: AskedMap): Pale[] {
+  const open = rows.filter(isPay).flatMap(r => r.merged_children ?? []).filter(l => !l.paid_by), paid = rows.filter(isArchive).flatMap(r => r.merged_children ?? []);
+  const textOf = (l: BookLine) => `${l.description} ${l.notes}`, sumOf = (l: BookLine) => Math.max(Number(l.sum_amount) || 0, Number(l.should_be_amount) || 0), here = new Set(open.map(l => l.due).filter(Boolean));
+  const all = accounts.flatMap(a => a.orders.flatMap(o => {
+    const id = askedKey(o.id, a.key), m = asked[id];
+    if (!m?.asked || !(o.left > 0.004) || here.has(id)) return [];
+    const s = whoIs(saved, a.company), names = [a.nick, a.company, ...(s ? othersOf(s) : [])].map(x => x.trim()).filter(Boolean), sum = m.sum > 0 ? Math.min(m.sum, o.left) : o.left;
+    return paid.some(l => l.due === id && sumOf(l) > sum - 1) ? [] : [{ id, code: o.client || o.number, codes: [o.client, o.number].filter(Boolean), names, name: names[0] ?? '', sum }];
+  }));
+  // The owner may have written the line himself. One line stands for one order only.
+  const used = new Set<BookLine>(), found = new Map<string, BookLine>();
+  for (const fit of [(l: BookLine, d: typeof all[number]) => near(sumOf(l), d.sum) && hasName(textOf(l), d.names), (l: BookLine, d: typeof all[number]) => near(sumOf(l), d.sum), (l: BookLine, d: typeof all[number]) => hasName(textOf(l), d.names)])
+    for (const d of all) {
+      const hit = found.has(d.id) ? undefined : open.find(l => !l.due && !used.has(l) && d.codes.some(c => hasCode(textOf(l), c)) && fit(l, d));
+      if (hit) { used.add(hit); found.set(d.id, hit); }
+    }
+  return all.flatMap((d): Pale[] => {
+    const l = found.get(d.id), empty = l && !l.sum_amount && !l.must_give_amount && !l.card_amount && !l.debtors?.length;
+    if (l && !empty) return [];
+    return [{ id: d.id, code: d.code, name: d.name, sum: d.sum, ...(l ? { into: l } : {}), paid: paid.some(x => d.codes.some(c => hasCode(textOf(x), c)) && (x.due === d.id || hasName(textOf(x), d.names))) }];
+  }).sort((a, b) => b.sum - a.sum);
+}
+
+/** The base keeps the parts of a line in another order. */
+const flat = (l: BookLine) => JSON.stringify(Object.entries(l).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)));
+const fail = () => new Error('Не получилось сохранить. Проверьте интернет и попробуйте ещё раз');
+
+/** Reads the table fresh, changes it and writes, all together or nothing. Once more if another device changed it in this very moment. */
+async function change(owner: string, make: (rows: BookRow[]) => BookRow | null): Promise<void> {
+  for (let again = 0; ; again++) {
+    const { rows } = await syncBook(owner).catch(() => { throw fail(); }), next = make(rows), old = next && rows.find(r => r.id === next.id);
+    if (!next) return;
+    const { error } = await supabase.rpc('cash_book', { changes: [{ row: addUp(next), was: old ? { lines: old.merged_children ?? null, sum: old.sum_amount } : null }], books: [] });
+    if (!error) return;
+    if (again || !/changed meanwhile/.test(error.message)) throw fail();
+  }
+}
+/** The tick: the money is here and counts. */
+export const countIt = (owner: string, p: Pale) => change(owner, rows => {
+  if (rows.some(r => isPay(r) && r.merged_children?.some(l => l.due === p.id))) return null; // ticked on another device
+  if (p.into) {
+    const was = flat(p.into), r = rows.find(x => isPay(x) && x.merged_children?.some(l => flat(l) === was));
+    if (!r) throw new Error('Эта строка уже изменилась. Обновите страницу');
+    let once = false;
+    return { ...r, merged_children: r.merged_children!.map(l => (!once && flat(l) === was ? (once = true, { ...l, sum_amount: p.sum, due: p.id, due_into: true }) : l)) };
+  }
+  const d = new Date(), r = rows.find(isPay) ?? newPayRow(rows, { month: d.toLocaleDateString('sv-SE').slice(0, 7), at: d.toISOString(), newId: () => crypto.randomUUID() });
+  return { ...r, merged_children: [...(r.merged_children ?? []), { sum_amount: p.sum, description: p.code, should_be_amount: p.sum, must_give_amount: 0, notes: p.name, due: p.id }] };
+});
+/** The tick is taken off: not counted again. */
+export const dontCount = (owner: string, line: BookLine) => change(owner, rows => {
+  const r = rows.find(x => isPay(x) && x.merged_children?.some(l => l.due === line.due && !l.paid_by));
+  if (!r) return null;
+  return { ...r, merged_children: r.merged_children!.flatMap(l => {
+    if (l.due !== line.due || l.paid_by) return [l];
+    const { due: _d, due_into: into, ...rest } = l; void _d;
+    return into || l.payout ? [{ ...rest, sum_amount: 0, ...(into ? {} : { auto: true }) }] : [];
+  }) };
+});

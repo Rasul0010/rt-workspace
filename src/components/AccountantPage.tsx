@@ -4,7 +4,8 @@ import { DateButton } from './MiniCalendar';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, AlertTriangle, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
-import { syncBook, type BookPayout, type BookRow } from '../lib/cashBook';
+import { syncBook, type BookPayout, type BookRow, type BookLine } from '../lib/cashBook';
+import { CountTick, PaleRows, useAskedLines } from './AskedLines';
 import { failName } from '../lib/payouts';
 import { usePayer } from '../lib/payerSwitch';
 import { downloadBlob } from '../lib/download';
@@ -23,6 +24,8 @@ interface MergedChild {
   paid_at?: string;      // YYYY-MM-DD, set automatically when «Оплачено» is pressed
   from_group?: string;   // the group it was paid from («Оплата поставщикам»)
   from_month?: string;
+  due?: string;          // a ticked pale line, see src/lib/askedMoney.ts
+  due_into?: boolean;
   // The link with the account of the bookkeeper, see src/lib/cashBook.ts:
   payout?: string;       // waits at him
   auto?: boolean;        // made from the payout
@@ -502,6 +505,11 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     const t = setInterval(f, 60000); document.addEventListener('visibilitychange', f);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); };
   }, [owner]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Suppliers who were asked to come for their money: pale lines under «Оплата поставщикам», counted when ticked.
+  const payRow = entries.find(e => isSupplierGroup(e));
+  const pale = useAskedLines(owner, entries as BookRow[], waits !== null, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
+  const paleRows = <PaleRows list={pale.list} busy={pale.busy} wrong={pale.wrong} locked={editMode || !!editState} fmt={fmt} onCount={p => void pale.count(p)} />;
 
   function openDebtors(entryId: string, childIndex: number | null) {
     const e = entries.find(x => x.id === entryId);
@@ -1632,7 +1640,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
                           <>
                           {(entry.merged_children ?? []).map((child, ci) => (
                             <tr key={`${entry.id}-child-${ci}`} className={`group/child ${ROW_CARD} [&>td]:bg-slate-100`}>
-                              <td className="px-1 py-2.5 text-center text-[9px] font-medium text-slate-300 tabular-nums">↳</td>
+                              <td className="px-1 py-2.5 text-center text-[9px] font-medium text-slate-300 tabular-nums">{child.due && !child.paid_by && isSupplierGroup(entry) ? <CountTick on busy={pale.busy === child.due} disabled={editMode || !!editState || !!pale.busy} label={`Не считать ${child.description}, ${child.notes}`} onPress={() => void pale.undo(child as BookLine)} /> : '↳'}</td>
                               <td className="px-3 py-2.5">
                                 <span className="text-xs font-normal tabular-nums text-slate-600">{child.sum_amount === 0 ? <span className="text-slate-300">—</span> : fmt(child.sum_amount)}</span>
                               </td>
@@ -1700,9 +1708,11 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
                           )}
                           </>
                         )}
+                        {entry.id === payRow?.id && !q && paleRows}
                         </Fragment>
                       );
                     })}
+                    {!q && !shownEntries.some(e => e.id === payRow?.id) && paleRows}
 
                     {/* New row form */}
                     {editState?.id === null && (
