@@ -4,9 +4,9 @@ import { DateButton } from './MiniCalendar';
 import { Plus, Trash2, Check, X, Pin, Lock, Unlock, GripVertical, FileSpreadsheet, Palette, Combine, AlertTriangle, ChevronRight, Calculator, Wallet, TrendingDown, ArrowDownLeft, TrendingUp, Eye, EyeOff, Search, Undo2, CreditCard } from 'lucide-react';
 import type * as XLSX from 'xlsx-js-style';
 import { supabase } from '../lib/supabase';
-import { isPaleRow, syncBook, type BookPayout, type BookRow } from '../lib/cashBook';
-import { CountTick, PaleRows, useAskedLines } from './AskedLines';
-import { counted, notesOf, uncounted, withNote } from '../lib/askedMoney';
+import { isPaleRow, syncBook, type BookLine, type BookPayout, type BookRow } from '../lib/cashBook';
+import { CountTick, Owing, PaleRows, useAskedLines } from './AskedLines';
+import { counted, debtPaid, letGo, notesOf, uncounted, withNote } from '../lib/askedMoney';
 import { failName } from '../lib/payouts';
 import { usePayer } from '../lib/payerSwitch';
 import { downloadBlob } from '../lib/download';
@@ -29,6 +29,11 @@ interface MergedChild {
   due_into?: boolean;
   settled?: boolean;     // it left with «Оплатил» in «Поставщики»
   kept?: unknown;
+  closed?: boolean;      // the order is paid to the supplier: what is left of it here
+  how?: string;
+  gave?: number;
+  from?: unknown;
+  order?: string;
   // The link with the account of the bookkeeper, see src/lib/cashBook.ts:
   payout?: string;       // waits at him
   auto?: boolean;        // made from the payout
@@ -514,6 +519,9 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
 
   // Suppliers who were asked to come for their money: pale lines under «Оплата поставщикам», counted when ticked.
   const payRow = entries.find(e => isSupplierGroup(e));
+  // Somebody still owes, or the cash stayed after a bank transfer: this must be seen without opening the group.
+  const left = payRow?.merged_children?.filter(c => c.closed).length ?? 0, payId = payRow?.id;
+  useEffect(() => { if (left && payId) setExpandedRows(s => new Set(s).add(payId)); }, [left, payId]);
   const pale = useAskedLines(owner, entries as BookRow[], notes, waits !== null, editMode || !!editState, async () => { const rows = await readAll(); if (!rows.length) return; setEntries(rows); const g = rows.find(e => isSupplierGroup(e)); if (g) setExpandedRows(s => new Set(s).add(g.id)); });
   /** A change of the pale lines stays on the screen until «Сохранить», as every other one. */
   function draftPale(label: string, make: (rows: BookRow[]) => BookRow[]) {
@@ -526,7 +534,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     setEntries(put(entries, rows)); setHidden(put(hidden, next.filter(isPaleRow)));
     if (rows.length) setExpandedRows(s => new Set([...s, ...rows.map(r => r.id)]));
   }
-  const paleRows = <PaleRows list={pale} edit={editMode && !editState} fmt={fmt} onSave={(p, to) => draftPale('Строка изменена', rows => withNote(rows, p.id, p, to))}
+  const paleRows = <PaleRows list={pale} edit={editMode && !editState} fmt={fmt} onSave={(p, to) => draftPale('Строка изменена', rows => withNote(rows, p.id, p, { ...to, ...(p.past ? { past: p.past } : {}) }))}
     onCount={(p, one) => draftPale('Галочка изменена', rows => (one !== undefined && p.givers[one].paid ? uncounted(rows, p.id, one) : counted(rows, p, one)))} />;
 
   function openDebtors(entryId: string, childIndex: number | null) {
@@ -561,7 +569,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
           const { debtors: _old, ...rest } = c;
           void _old;
           const hadList = cleanDebtors(c.debtors).length > 0;
-          return { ...rest, ...(list.length ? { debtors: list } : {}), sum_amount: c.sum_amount + paidDelta,
+          return { ...rest, ...(list.length ? { debtors: list } : {}), sum_amount: c.sum_amount + paidDelta, ...(c.closed ? { should_be_amount: Math.max(0, c.sum_amount + paidDelta) } : {}),
             must_give_amount: list.length ? debtorsDue(list) : (hadList ? 0 : c.must_give_amount) };
         });
         const sum = children.reduce((s, c) => s + c.sum_amount, 0);
@@ -629,8 +637,8 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     if (!editMode || !paidArchive) return;
     const item = paidArchive.merged_children?.[index];
     if (!item) return;
-    const { paid_at: _p, from_group: _g, from_month: _m, paid_by: _b, was: _w, payout: _o, settled, kept: _k, due, ...rest0 } = item, line: MergedChild = settled || !due ? rest0 : { ...rest0, due }; // taken back by hand: it does not follow its order any more
-    void _k;
+    const { paid_at: _p, from_group: _g, from_month: _m, paid_by: _b, was: _w, payout: _o, settled, kept: _k, due, closed: _c, how, gave, from: _f, order: _r, ...rest1 } = item, rest0 = { ...rest1, ...(how === 'bank' ? { sum_amount: 0 } : how === '' ? { should_be_amount: rest1.sum_amount } : {}) }, line: MergedChild = settled || !due ? rest0 : { ...rest0, due }; // taken back by hand: it does not follow its order any more
+    void _k; void _c; void _f; void _r; void gave;
     void _p; void _m; void _b; void _w; void _o;
     const fromMonth = item.from_month ?? selectedMonth;
     const target = entries.find(e => !isPaidArchive(e) && isGroupRow(e) && e.month === fromMonth && (e.merged_title || e.description) === _g)
@@ -639,6 +647,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
     if (!target) { alert('Не нашёл группу «Оплата поставщикам», куда вернуть эту строку.'); return; }
     const rest = (paidArchive.merged_children ?? []).filter((_, i) => i !== index);
     pushUndo('Оплата возвращена в группу');
+    const free = letGo(hidden as BookRow[], item as BookLine) as AccountantEntry[]; if (free.length) setHidden(free);
     setEntries(prev => prev.map(e => e.id === target.id
       ? withChildren(target, [...(target.merged_children ?? []), line])
       : e.id === paidArchive.id ? { ...paidArchive, merged_children: rest.length ? rest : [] } : e));
@@ -1659,15 +1668,17 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
                           <>
                           {(entry.merged_children ?? []).map((child, ci) => (
                             <tr key={`${entry.id}-child-${ci}`} className={`group/child ${ROW_CARD} [&>td]:bg-slate-100`}>
-                              <td className="px-1 py-2.5 text-center text-[9px] font-medium text-slate-300 tabular-nums">{child.due && !child.paid_by && isSupplierGroup(entry) ? <CountTick on disabled={!editMode || !!editState} label={`Не считать ${child.description}, ${child.notes}`} onPress={() => draftPale('Галочка изменена', rows => uncounted(rows, child.due!))} /> : '↳'}</td>
+                              <td className="px-1 py-2.5 text-center text-[9px] font-medium text-slate-300 tabular-nums">{child.due && !child.closed && !child.paid_by && isSupplierGroup(entry) ? <CountTick on disabled={!editMode || !!editState} label={`Не считать ${child.description}, ${child.notes}`} onPress={() => draftPale('Галочка изменена', rows => uncounted(rows, child.due!))} /> : '↳'}</td>
                               <td className="px-3 py-2.5">
                                 <span className="text-xs font-normal tabular-nums text-slate-600">{child.sum_amount === 0 ? <span className="text-slate-300">—</span> : fmt(child.sum_amount)}</span>
+                                {child.closed && <Owing list={cleanDebtors(child.debtors)} about={child.description} edit={editMode && !editState} fmt={fmt} look="mt-1 sm:hidden" onPaid={i => draftPale('Галочка изменена', rows => debtPaid(rows, child.due!, i))} />}
                               </td>
                               <td className="px-3 py-2.5">
                                 {child.card_amount ? <span className="text-xs font-normal tabular-nums text-slate-500">{fmt(child.card_amount)}</span> : <span className="text-slate-300">—</span>}
                               </td>
                               <td className="px-3 py-2.5">
                                 <span className="text-xs text-slate-700">{child.description || <span className="text-slate-300">—</span>}</span>
+                                {child.closed && <span className="block text-[11.5px] leading-tight text-zinc-500">{child.sum_amount > 0 ? 'Поставщику оплачено, деньги остались' : child.must_give_amount > 0 ? 'Поставщику оплачено, долг остался' : 'Оплачено из других денег'}</span>}
                               </td>
                               <td className="px-3 py-2.5">
                                 {(() => {
@@ -1683,15 +1694,15 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
                               <td className={`px-3 py-2.5 ${editMode || cleanDebtors(child.debtors).length ? 'cursor-pointer' : ''}`}
                                 onClick={e => { if (!editMode && cleanDebtors(child.debtors).length === 0) return; e.stopPropagation(); openDebtors(entry.id, ci); }}
                                 title={editMode ? 'Кто даст — добавить или изменить' : cleanDebtors(child.debtors).length ? 'Кто даст — подробнее' : undefined}>
-                                <DebtorsCell amount={child.must_give_amount} debtors={cleanDebtors(child.debtors)} small canAdd={editMode} />
+                                {child.closed && cleanDebtors(child.debtors).some(d => !d.paid) ? <Owing list={cleanDebtors(child.debtors)} about={child.description} edit={editMode && !editState} fmt={fmt} look="" onPaid={i => draftPale('Галочка изменена', rows => debtPaid(rows, child.due!, i))} /> : <DebtorsCell amount={child.must_give_amount} debtors={cleanDebtors(child.debtors)} small canAdd={editMode} />}
                               </td>
                               <td className="px-3 py-2.5">
                                 <span className="text-[10px] text-slate-400">{child.notes || <span className="text-slate-200">—</span>}</span>
                               </td>
                               <td className="px-2 py-2.5">
                                 {noPayer && editMode && child.payout && waits?.some(p => p.id === child.payout) && <span className="mb-1 block text-[10.5px] text-slate-500">Отметьте оплату в «Поставщики → Оплата»</span>}
-                                {waits && !noPayer && isSupplierGroup(entry) && !child.paid_by && <LineState p={child.payout ? waits.find(p => p.id === child.payout) : undefined} />}
-                                {editMode && isSupplierGroup(entry) && !(child.payout && waits?.some(p => p.id === child.payout)) && !child.paid_by && (
+                                {waits && !noPayer && isSupplierGroup(entry) && !child.paid_by && !child.closed && <LineState p={child.payout ? waits.find(p => p.id === child.payout) : undefined} />}
+                                {editMode && isSupplierGroup(entry) && !(child.payout && waits?.some(p => p.id === child.payout)) && !child.paid_by && !child.closed && (
                                   <button onClick={() => markSupplierPaid(entry.id, ci)} title="Отметить оплату поставщику: строка уйдёт в «Оплачено поставщикам» с сегодняшней датой"
                                     className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold hover:bg-emerald-100 whitespace-nowrap">
                                     <Check size={10} />Оплачено
@@ -1900,7 +1911,7 @@ export default function AccountantPage({ onBack, owner, onPayouts }: { onBack?: 
                       {paidItems.map(it => (
                         <tr key={it._i} className="[&>td]:px-3 [&>td]:py-2.5 [&>td]:text-center">
                           <td className="tabular-nums text-slate-600">{it.paid_at ? it.paid_at.split('-').reverse().join('.') : '—'}</td>
-                          <td className="font-medium text-slate-900">{it.notes || '—'}{it.paid_by && <span className="block text-[11.5px] font-normal text-accent-700">выдал бухгалтер</span>}</td>
+                          <td className="font-medium text-slate-900">{it.notes || '—'}{it.paid_by && <span className="block text-[11.5px] font-normal text-accent-700">выдал бухгалтер</span>}{it.how && <span className="block text-[11.5px] font-normal text-slate-500">{it.how === 'bank' ? 'Bank Transfer' : 'Cash'}</span>}</td>
                           <td className="text-slate-700">{it.description || '—'}</td>
                           <td className="font-semibold tabular-nums text-emerald-700">{fmt(it.sum_amount || it.should_be_amount)}<Cur /></td>
                           {editMode && (

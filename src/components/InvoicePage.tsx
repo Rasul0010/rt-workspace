@@ -17,7 +17,8 @@ import { askedDay } from '../lib/paymentRequests';
 import { downloadBlob } from '../lib/download';
 import { useMediaLinks } from '../lib/mediaLinks';
 import { setOrderGroup } from '../lib/orderGroup';
-import { parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, supplierPaidHow, offerKey, PAID_HOW, type PaidHow, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
+import { joinSupParts, parseExpenseLabels, serializeExpenseLabels, invoicePayment, partialPayments, partialPaid, supplierPaidDate, supplierPaidHow, offerKey, PAID_HOW, type PaidHow, type PartPayment, type ExpenseLabels, proformaZone, proformaDeliveryAddress, DELIVERY_ZONES, ORDER_TYPES, proformaOrderType, orderTypeLabel, DEFAULT_COST_LABEL, DEFAULT_DELIVERY_LABEL, DEFAULT_DELIVERY_DOC_LABEL } from '../lib/expenseLabels';
+import { spread } from '../lib/supplierSums';
 import { supabase, type Proforma, type ProformaItem, type Client } from '../lib/supabase';
 import { takeOpenProforma, takeOpenArchive } from '../lib/openProforma';
 import { openOrderChat, setOpenOrder } from '../lib/openOrder';
@@ -297,6 +298,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       newNumber = first + '/' + suffixes.join('/');
     }
 
+    const parts = joinSupParts(selectedSmetas.map(s => s.extra_delivery_label));
     const { data: newProforma } = await supabase.from('proformas').insert([{
       number: newNumber,
       client: mergeSelectedClient.name,
@@ -312,7 +314,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       confirmed: true,
       confirmed_at: new Date().toISOString(),
       extra_delivery_cost: 0,
-      extra_delivery_label: null,
+      extra_delivery_label: parts ? serializeExpenseLabels({ cost: '', delivery: '', supParts: parts }) : null,
       extra_cost_on_invoice: true,
       extra_expenses: 0,
       deposit_amount: 0,
@@ -574,6 +576,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     const lab = parseExpenseLabels(selected.extra_delivery_label);
     const patch: Partial<ExpenseLabels> = {};
     if (lab.paid !== undefined) patch.paid = k(lab.paid);
+    if (withCost && lab.supParts) patch.supParts = Object.fromEntries(Object.entries(lab.supParts).map(([n, l]) => [n, l.map(p => ({ ...p, a: k(p.a) }))]));
     if (lab.payments?.length) patch.payments = lab.payments.map(p => ({ ...p, a: k(p.a) }));
     if (withCost && lab.offers) patch.offers = Object.fromEntries(Object.entries(lab.offers).map(([key, list]) => [key, list.map(o => ({ ...o, price: k(o.price) }))]));
     draftSel({ currency: curChange.to, extra_delivery_label: serializeExpenseLabels({ ...lab, ...patch }) });
@@ -821,6 +824,8 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       if (match) maxN = Math.max(maxN, parseInt(match[1]));
     }
     const newNumber = `${baseNumber}/${maxN + 1}`;
+    // A part given to a supplier belongs to this order, not to its copy.
+    const own = parseExpenseLabels(selected.extra_delivery_label), parts = own.supParts;
     const { data: newProforma } = await supabase.from('proformas').insert([{
       number: newNumber,
       client: selected.client,
@@ -836,7 +841,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       confirmed: selected.confirmed,
       confirmed_at: selected.confirmed ? new Date().toISOString() : null,
       extra_delivery_cost: selected.extra_delivery_cost,
-      extra_delivery_label: selected.extra_delivery_label,
+      extra_delivery_label: parts ? serializeExpenseLabels({ ...own, supParts: {} }) : selected.extra_delivery_label,
       extra_cost_on_invoice: selected.extra_cost_on_invoice ?? true,
       deposit_amount: selected.deposit_amount,
       paid: false,
@@ -850,7 +855,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
       const { data: srcItems } = await supabase.from('proforma_items').select('*').eq('proforma_id', selected.id).eq('owner', owner).order('sort_order');
       if (srcItems && srcItems.length > 0) {
         const newItems = (srcItems as ProformaItem[]).map(({ id: _id, proforma_id: _pid, created_at: _ca, ...rest }) => ({
-          ...rest,
+          ...rest, ...(parts?.[(rest.supplier ?? '').trim()] ? { supplier_payment: 0 } : {}),
           proforma_id: (newProforma as Proforma).id,
           owner,
         }));
@@ -992,6 +997,15 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
     });
   }
 
+  /** Parts given to the supplier before the whole sum. Taken off here, they are laid on his lines again with «Сохранить». */
+  const partsOf = (name: string) => parseExpenseLabels(selected?.extra_delivery_label).supParts?.[name] ?? [];
+  const partPaid = (name: string) => Math.min(supplierData[name]?.total ?? 0, partsOf(name).reduce((n, p) => n + p.a, 0));
+  function dropPart(name: string, i: number) {
+    if (!selected || locked) return;
+    const all = { ...(parseExpenseLabels(selected.extra_delivery_label).supParts ?? {}) }, left = (all[name] ?? []).filter((_, k) => k !== i);
+    if (left.length) all[name] = left; else delete all[name];
+    draftLabel({ supParts: all });
+  }
   async function toggleSupplierPaid(name: string) {
     if (locked) return;
     const newVal = !(supplierData[name]?.paid ?? false);
@@ -1117,18 +1131,25 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
         const { error } = await supabase.from('proforma_items').delete().eq('id', i.id);
         if (error) throw error;
       }
+      // The parts given to a supplier follow his lines: a line may be new, gone or cheaper now.
+      const partsNow = parseExpenseLabels(selected.extra_delivery_label).supParts ?? {}, partsWere = parseExpenseLabels(o.extra_delivery_label).supParts ?? {}, got = new Map<string, number>();
+      for (const n of new Set([...Object.keys(partsNow), ...Object.keys(partsWere)])) {
+        const his = lines.filter(i => (i.supplier ?? '').trim() === n);
+        if (his.some(i => i.supplier_paid)) continue;
+        for (const x of spread(his.map((i, k) => ({ ...i, supplier_payment: 0, sort_order: k })), () => true, (partsNow[n] ?? []).reduce((s, p) => s + p.a, 0))) got.set(x.id, x.now);
+      }
       const before = new Map(editOrig.items.map(i => [i.id, i]));
       const saved: ProformaItem[] = [];
       for (const [idx, it] of lines.entries()) {
-        const row = itemRow(it, idx);
+        const row = { ...itemRow(it, idx), ...(got.has(it.id) ? { supplier_payment: got.get(it.id)! } : {}) };
         if (isNewItem(it)) {
           const { data, error } = await supabase.from('proforma_items')
-            .insert([{ ...row, supplier_payment: 0, purchase_tax: 0, proforma_id: o.id, owner }]).select('*').single();
+            .insert([{ supplier_payment: 0, ...row, purchase_tax: 0, proforma_id: o.id, owner }]).select('*').single();
           if (error) throw error;
           saved.push({ ...it, ...row, ...((data as Partial<ProformaItem> | null) ?? {}) });
         } else {
           const prev = before.get(it.id);
-          if (!prev || JSON.stringify(itemRow(prev, idx)) !== JSON.stringify(row)) {
+          if (!prev || JSON.stringify({ ...itemRow(prev, idx), ...(got.has(it.id) ? { supplier_payment: prev.supplier_payment ?? 0 } : {}) }) !== JSON.stringify(row)) {
             const { error } = await supabase.from('proforma_items').update(row).eq('id', it.id);
             if (error) throw error;
           }
@@ -2777,7 +2798,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
           {hasSupCard && (() => {
             const sup = Object.values(supplierData);
             const paidN = sup.filter(x => x.paid).length;
-            const toPay = sup.filter(x => !x.paid).reduce((t, x) => t + x.total, 0);
+            const toPay = Object.entries(supplierData).filter(([, x]) => !x.paid).reduce((t, [n, x]) => t + x.total - partPaid(n), 0);
             const supTotal = sup.reduce((t, x) => t + x.total, 0);
             const supPaidSum = supTotal - toPay;
             const allTax = items.length > 0 && items.every(i => i.purchase_tax_enabled);
@@ -2841,6 +2862,7 @@ export default function InvoicePage({ owner, role, onReturn }: { owner: string; 
                         <span className="block font-medium text-sm text-gray-800 truncate">{name}</span>
                         {asked && <span className="flex flex-wrap items-center gap-x-1 text-xs text-emerald-700"><Check size={12} strokeWidth={3} className="shrink-0" /><span className="whitespace-nowrap">Запрошено {askedDay(asked.at)}{Math.abs(asked.sum - due.left) > 0.004 && `: ${asked.sum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</span>
                           {!locked && <button type="button" onClick={() => due.mark(false)} aria-label={`Убрать отметку «Запрошено» у ${name}`} className="px-1 py-0.5 text-gray-400 hover:text-gray-700">Убрать</button>}</span>}
+                        {partsOf(name).map((p, i) => <span key={i} className="flex flex-wrap items-center gap-x-1 text-xs text-gray-500"><span className="tabular-nums">{`Часть ${fmt(p.a)} · ${p.h === 'bank' ? 'Bank Transfer' : 'Cash'} · ${p.d.split('-').reverse().join('.')}`}</span>{!locked && !data.paid && <button type="button" onClick={() => dropPart(name, i)} aria-label={`Убрать часть оплаты ${i + 1} у ${name}`} className="px-1 py-0.5 text-gray-400 hover:text-gray-700">Убрать</button>}</span>)}
                       </div>
                       {due && !locked && <AskPayment small supplier={due.supplier} sum={due.left} order={due.code} asked={!!asked} onAsked={sum => due.mark(true, sum)} />}
                     </div>

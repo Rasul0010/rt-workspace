@@ -33,6 +33,16 @@ export function CountTick({ on, disabled, label, onPress }: { on: boolean; disab
 
 const CELL = '[&>td]:border-y [&>td]:border-dashed [&>td]:border-zinc-300 [&>td:first-child]:border-l [&>td:last-child]:border-r [&>td:first-child]:rounded-l-[10px] [&>td:last-child]:rounded-r-[10px] [&>td]:text-center';
 
+/** Who still owes for an order that is paid to the supplier, each with a tick. */
+export function Owing({ list, about, edit, fmt, look, onPaid }: { list: { amount: number; who: string; due?: string; paid?: boolean }[]; about: string; edit: boolean; fmt: (n: number) => string; look: string; onPaid: (i: number) => void }) {
+  return <>{list.map((g, i) => !g.paid && (
+    <span key={i} className={`flex items-center gap-1 text-left text-[12px] leading-tight text-zinc-700 ${look}`}>
+      <CountTick on={false} disabled={!edit} label={`Деньги дал: ${g.who || '?'}, ${about}`} onPress={() => onPaid(i)} />
+      <span className="min-w-0 break-words"><span className="block font-medium tabular-nums">{fmt(g.amount)}</span><span className="block">{g.who || '?'}</span>{g.due && <span className="block text-[11px] text-zinc-500">{`до ${g.due.slice(8, 10)}.${g.due.slice(5, 7)}`}</span>}</span>
+    </span>
+  ))}</>;
+}
+
 /** Rows of the table of «Бухгалтер». */
 export function PaleRows({ list, edit: can, fmt, onCount, onSave }: { list: Pale[]; /** «Изменить» is pressed: nothing is changed without it */ edit: boolean; fmt: (n: number) => string; onCount: (p: Pale, one?: number) => void; onSave: (p: Pale, to: NoteChange) => void }) {
   const [open, setOpen] = useState<Pale | null>(null);

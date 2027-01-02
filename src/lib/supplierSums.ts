@@ -20,7 +20,7 @@ export const whoIs = <T extends Named>(saved: T[], name: string): T | undefined 
 export type BoughtLine = Pick<ProformaItem, 'id' | 'proforma_id' | 'sort_order' | 'article' | 'brand' | 'description' | 'quantity' | 'purchase_price' | 'supplier' | 'supplier_payment' | 'supplier_paid' | 'purchase_tax_enabled' | 'supplier_discount_percent' | 'supplier_discount_fixed' | 'supplier_discount_mode'>;
 export type BoughtOrder = Pick<Proforma, 'id' | 'number' | 'currency' | 'confirmed' | 'confirmed_at' | 'created_at' | 'extra_delivery_label'> & { client_code?: string | null; /** in the archive: everything is settled, also when nobody marked the payment */ archived?: boolean | null; delivered?: boolean | null; paid?: boolean | null; deposit_amount?: number | null; total_amount?: number | null };
 export interface StatementLine { id: string; article: string; brand: string; description: string; quantity: number; price: number; /** quantity × price */ sum: number; /** with discount and VAT */ total: number }
-/** One payment to the supplier: the whole name in the order, or a part of it (then without a date). */
+/** One payment to the supplier: a part of it, or the rest of his name in the order. Old parts have no date. */
 export interface SupplierPayment { on: string; how: PaidHow | ''; sum: number; /** never marked: counted as paid because the order is in the archive */ archive?: boolean }
 export interface StatementOrder {
   id: string; number: string; /** for the screen only: the files for the supplier never name the client */ client: string; /** whether the client has paid us for the order */ clientPaid: 'yes' | 'part' | 'no'; currency: string; confirmed: boolean; date: string; /** in the archive or already with the client: nothing more is brought for it */ over: boolean;
@@ -38,6 +38,27 @@ function clientPaid(o: BoughtOrder): 'yes' | 'part' | 'no' {
   const got = (Number(o.deposit_amount) || 0) + partialPaid(o), total = Number(o.total_amount) || 0;
   return o.paid || (total > 0 && got > total - 0.005) ? 'yes' : got > 0 ? 'part' : 'no';
 }
+/** Every line with the discount of the supplier, then his VAT. In the order of the lines: a fixed discount is taken once per name, as in the order. */
+function priced<T extends BoughtLine>(lines: T[]) {
+  const seen = new Set<string>();
+  return lines.map(i => {
+    const name = (i.supplier ?? '').trim(), price = Number(i.purchase_price) || 0, quantity = Number(i.quantity) || 0, sum = quantity * price;
+    const after = (i.supplier_discount_mode ?? 'percent') === 'percent' ? sum * (1 - (i.supplier_discount_percent ?? 0) / 100) : Math.max(0, sum - (seen.has(name) ? 0 : i.supplier_discount_fixed ?? 0));
+    seen.add(name);
+    const tax = i.purchase_tax_enabled ? after * 0.05 : 0;
+    return { i, name, price, quantity, sum, after, tax, total: after + tax };
+  });
+}
+/** A part of the money, laid on the lines that are not paid yet: how much each of them has got in all. `of`: the lines of one order. */
+export function spread(of: BoughtLine[], mine: (i: BoughtLine) => boolean, sum: number): { id: string; name: string; was: number; now: number }[] {
+  let rest = sum;
+  return priced([...of].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))).filter(l => l.name && !l.i.supplier_paid && mine(l.i)).map(l => {
+    const was = Math.min(Number(l.i.supplier_payment) || 0, l.total), add = Math.min(Math.max(0, rest), l.total - was); rest -= add;
+    return { id: l.i.id, name: l.name, was, now: Math.round((was + add) * 1e4) / 1e4 };
+  });
+}
+/** Still to be paid for these lines. */
+export const unpaidOf = (of: BoughtLine[], mine: (i: BoughtLine) => boolean) => cents(priced([...of].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))).filter(l => !l.i.supplier_paid && mine(l.i)).reduce((n, l) => n + l.total - Math.min(Number(l.i.supplier_payment) || 0, l.total), 0));
 /** The orders of the supplier, newest first. `items` are his lines only, under any of his names. */
 export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): StatementOrder[] {
   const by = new Map<string, BoughtLine[]>();
@@ -46,21 +67,21 @@ export function statementOf(orders: BoughtOrder[], items: BoughtLine[]): Stateme
     const mine = by.get(o.id);
     if (!mine) return [];
     let goods = 0, net = 0, vat = 0, paid = 0;
-    const paidBy = new Map<string, { sum: number; all: boolean }>();
-    const seen = new Set<string>(); // a fixed discount is taken once per name, as in the order
-    const lines = mine.map((i): StatementLine => {
-      const name = (i.supplier ?? '').trim(), price = Number(i.purchase_price) || 0, quantity = Number(i.quantity) || 0, sum = quantity * price;
-      const after = (i.supplier_discount_mode ?? 'percent') === 'percent' ? sum * (1 - (i.supplier_discount_percent ?? 0) / 100) : Math.max(0, sum - (seen.has(name) ? 0 : i.supplier_discount_fixed ?? 0));
-      seen.add(name);
-      const tax = i.purchase_tax_enabled ? after * 0.05 : 0, total = after + tax;
-      const given = i.supplier_paid ? total : Math.min(Number(i.supplier_payment) || 0, total), was = paidBy.get(name) ?? { sum: 0, all: true };
+    const paidBy = new Map<string, { sum: number; /** some of his lines are marked as paid */ whole: boolean }>();
+    const lines = priced(mine).map(({ i, name, price, quantity, sum, after, tax, total }): StatementLine => {
+      const given = i.supplier_paid ? total : Math.min(Number(i.supplier_payment) || 0, total), was = paidBy.get(name) ?? { sum: 0, whole: false };
       goods += sum; net += after; vat += tax; paid += given;
-      paidBy.set(name, { sum: was.sum + given, all: was.all && !!i.supplier_paid });
+      paidBy.set(name, { sum: was.sum + given, whole: was.whole || !!i.supplier_paid });
       return { id: i.id, article: i.article ?? '', brand: i.brand ?? '', description: i.description ?? '', quantity, price, sum: cents(sum), total: cents(total) };
     });
-    const total = cents(net + vat), all = !!o.archived || mine.every(i => i.supplier_paid), labels = parseExpenseLabels(o.extra_delivery_label), dates = labels.supPaid ?? {}, hows = labels.supHow ?? {};
+    const total = cents(net + vat), all = !!o.archived || mine.every(i => i.supplier_paid), labels = parseExpenseLabels(o.extra_delivery_label), dates = labels.supPaid ?? {}, hows = labels.supHow ?? {}, given = labels.supParts ?? {};
     const at = <T,>(of: Record<string, T>, name: string) => of[name] ?? Object.entries(of).find(([n]) => sameName(n, name))?.[1];
-    const payments = [...paidBy].filter(([, p]) => p.sum > 0.004).map(([n, p]): SupplierPayment => ({ on: p.all ? at(dates, n) ?? '' : '', how: p.all ? at(hows, n) ?? '' : '', sum: cents(p.sum) }));
+    // The parts first, each with its day; what is left of the sum was given with «Оплатил».
+    const payments = [...paidBy].flatMap(([n, p]): SupplierPayment[] => {
+      let rest = cents(p.sum);
+      const parts = (at(given, n) ?? []).flatMap((x): SupplierPayment[] => { const sum = cents(Math.min(x.a, rest)); rest = cents(rest - sum); return sum > 0.004 ? [{ on: x.d, how: x.h, sum }] : []; });
+      return rest > 0.004 ? [...parts, { on: p.whole ? at(dates, n) ?? '' : '', how: p.whole ? at(hows, n) ?? '' : '', sum: rest }] : parts;
+    });
     if (o.archived && net + vat - paid > 0.004) payments.push({ on: '', how: '', sum: cents(net + vat - paid), archive: true });
     const paidOn = all ? Object.entries(dates).filter(([n]) => mine.some(i => sameName(i.supplier ?? '', n))).map(([, d]) => d).sort().reverse()[0] ?? '' : '';
     return [{ id: o.id, number: o.number, client: (o.client_code ?? '').trim(), clientPaid: clientPaid(o), currency: SUPPLIER_CURRENCY, confirmed: !!o.confirmed, over: !!(o.archived || o.delivered), date: localDay(o.confirmed ? o.confirmed_at || o.created_at : o.created_at), lines,

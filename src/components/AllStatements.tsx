@@ -34,6 +34,7 @@ import { TICK, leaveRows, rowId, rowsOf, wait } from '../lib/leave';
 import { Statement, howName, type OpenOrder } from './SupplierStatement';
 
 const FEW = 5;
+const typed = (s: string) => { const n = parseFloat(s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 const CARD = 'overflow-hidden rounded-[20px] bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_8px_24px_rgb(0_0_0_/_0.04)]';
 const LINK = '-my-0.5 block py-1.5 text-left text-[14px] font-medium text-accent-600';
 const PRESS = 'transition-colors hover:bg-black/[0.02]';
@@ -61,8 +62,8 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const [open, setOpen] = useState('');
   const [whole, setWhole] = useState(false); // all the orders without a price are shown
   const [again, setAgain] = useState(0); // read the orders once more
-  const [paying, setPaying] = useState<{ a: SupplierAccount; orders: StatementOrder[] } | null>(null); // «Оплатил» is pressed: one order, or all of the supplier in the list of the pay day
-  const [done, setDone] = useState<{ text: string; undo: PaidUndo[]; /** taken from the bookkeeper with it */ open: string[] } | null>(null);
+  const [paying, setPaying] = useState<{ a: SupplierAccount; orders: StatementOrder[]; /** how much is paid now, for one order */ sum: string } | null>(null); // «Оплатил» is pressed: one order, or all of the supplier in the list of the pay day
+  const [done, setDone] = useState<{ text: string; undo: PaidUndo[]; /** what was asked before a part was paid */ asks: { order: string; key: string; sum: number }[]; /** taken from the bookkeeper with it */ open: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState('');
   const [period, setPeriod] = useState('year'); // SSOA opens with the present year, the days follow the calendar
@@ -115,7 +116,9 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   const askedSum = (a: SupplierAccount, o: StatementOrder) => { const m = wasAsked(a, o); return m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left; };
   /** The goods are marked as paid by it only when the whole debt is sent. */
   const coverFor = async (a: SupplierAccount, o: StatementOrder, sum: number) => (sum >= o.left - 0.004 && !o.unknown ? coverOf(owner, o.id, a.key, suppliers ?? []) : { items: [], names: [] });
-  const startPaid = (a: SupplierAccount, l: StatementOrder[]) => { setMore(null); setWrong(''); setSlip(null); setPaying({ a, orders: l }); };
+  /** How much goes to the supplier with «Оплатил»: what was asked, or what is written in the window. */
+  const payNow = (a: SupplierAccount, o: StatementOrder) => (paying && paying.orders.length === 1 && paying.orders[0].id === o.id && paying.a.key === a.key ? typed(paying.sum) : askedSum(a, o));
+  const startPaid = (a: SupplierAccount, l: StatementOrder[]) => { setMore(null); setWrong(''); setSlip(null); setPaying({ a, orders: l, sum: l.length === 1 ? String(askedSum(a, l[0])) : '' }); };
   type Part = { a: SupplierAccount; orders: StatementOrder[] };
   type Kind = 'ask' | 'pay' | 'wait' | 'blank';
   /** What the bookkeeper has done with it. */
@@ -261,34 +264,40 @@ export default function AllStatements({ view, owner, suppliers, onSupplier, onOp
   }
   /** One after another: two suppliers may stand in the same order. */
   async function settle(jobs: { a: SupplierAccount; orders: StatementOrder[] }[], h: PaidHow, file: File | null) {
-    const l = jobs.flatMap(j => j.orders.map(o => ({ a: j.a, o }))), undo: PaidUndo[] = [];
+    const l = jobs.flatMap(j => j.orders.map(o => ({ a: j.a, o, sum: payNow(j.a, o), asked: wasAsked(j.a, o)?.sum ?? 0, rest: wasAsked(j.a, o) ? askedSum(j.a, o) - payNow(j.a, o) : null }))).map(x => ({ ...x, whole: x.sum >= x.o.left - 0.004 })), undo: PaidUndo[] = [];
     let failed: Error | null = null;
-    for (const { a, o } of l) try { undo.push(await paySupplier(owner, o.id, a.key, suppliers ?? [], h)); } catch (e) { failed = e as Error; break; }
+    for (const { a, o, sum, whole } of l) try { undo.push(await paySupplier(owner, o.id, a.key, suppliers ?? [], h, whole ? undefined : sum)); } catch (e) { failed = e as Error; break; }
     if (failed && !undo.length) throw failed;
     const ok = l.slice(0, undo.length);
-    const open = ok.flatMap(({ a, o }) => { const p = payouts.of(o.id, refs(a)); /* also while his account is off: switched on again he must not pay twice */ return p && !p.done_at ? [p.id] : []; });
+    // A part is paid: only the rest is still asked for.
+    const asks = ok.flatMap(({ a, o, asked, rest, whole }) => { if (whole || rest === null) return []; requests.mark(o.id, a.key, rest > 0.004, Math.max(0, Math.round(rest * 100) / 100)); return [{ order: o.id, key: a.key, sum: asked }]; });
+    const less: string[] = []; // he has more to give than was paid now: taken back, or he would pay too much
+    const open = ok.flatMap(({ a, o, sum }) => { const p = payouts.of(o.id, refs(a)); if (p && !p.done_at && p.sum > sum + 0.004) less.push(p.id); /* also while his account is off: switched on again he must not pay twice */ return p && !p.done_at ? [p.id] : []; });
     let still = '';
-    if (open.length) try { await (h === 'cash' ? payouts.close(open) : payouts.takeBack(open)); } catch { still = 'У бухгалтера эта выплата ещё стоит. Отзовите её, чтобы он не заплатил второй раз'; }
+    if (open.length) try { const given = h === 'cash' ? open.filter(x => !less.includes(x)) : [], off = open.filter(x => !given.includes(x)); if (given.length) await payouts.close(given); if (off.length) await payouts.takeBack(off); } catch { still = 'У бухгалтера эта выплата ещё стоит. Отзовите её, чтобы он не заплатил второй раз'; }
     // The payment is written already: a receipt that failed must not look like a failed payment.
     let without = '';
     if (file) try { for (const { a, o } of ok) await receipts.add(o.id, refs(a), file); } catch { without = 'Чек не загрузился. Добавьте его в SSOA, «История оплат»'; }
-    const ids = ok.map(x => rowId(x.a.key, x.o.id)); going.current = { ids, until: Date.now() + TICK }; setGone(ids); setEveryone(false);
-    setPaying(null); setSlip(null); setDone({ text: `${new Set(ok.map(x => x.a)).size > 1 ? plural(new Set(ok.map(x => x.a)).size, 'поставщик', 'поставщика', 'поставщиков') : nameOf(ok[0].a)}: ${money(ok.reduce((s, x) => s + x.o.left, 0))} ${cur}, ${howName(h)}`, undo, open: still ? [] : open }); setWrong(failed ? `Отмечено заказов: ${ok.length} из ${l.length}. ${failed.message}` : still || without);
+    const ids = ok.filter(x => x.whole).map(x => rowId(x.a.key, x.o.id)); going.current = { ids, until: Date.now() + TICK }; setGone(ids); setEveryone(false);
+    setPaying(null); setSlip(null); setDone({ text: `${new Set(ok.map(x => x.a)).size > 1 ? plural(new Set(ok.map(x => x.a)).size, 'поставщик', 'поставщика', 'поставщиков') : nameOf(ok[0].a)}: ${money(ok.reduce((s, x) => s + Math.min(x.sum, x.o.left), 0))} ${cur}, ${howName(h)}`, undo, asks, open: still ? [] : open }); setWrong(failed ? `Отмечено заказов: ${ok.length} из ${l.length}. ${failed.message}` : still || without);
   }
   const paid = (h: PaidHow) => paying && void run(() => settle([paying], h, slip));
-  const back = () => done && void run(async () => { for (let l = done.undo; l.length; l = l.slice(0, -1)) { await undoPaid(owner, l[l.length - 1]); setDone({ ...done, undo: l.slice(0, -1) }); } await payouts.giveBack(done.open); setDone(null); });
-  const sumOf = (l: StatementOrder[]) => l.reduce((s, o) => s + o.left, 0), listed = paying ? paying.orders.reduce((s, o) => { const m = wasAsked(paying.a, o); return s + (m && m.sum > 0 ? Math.min(m.sum, o.left) : o.left); }, 0) : 0, blank = paying ? paying.orders.reduce((s, o) => s + o.unknown, 0) : 0;
+  const back = () => done && void run(async () => { for (let l = done.undo; l.length; l = l.slice(0, -1)) { await undoPaid(owner, l[l.length - 1]); setDone({ ...done, undo: l.slice(0, -1) }); } for (const x of done.asks) requests.mark(x.order, x.key, true, x.sum); await payouts.giveBack(done.open); setDone(null); });
+  const sumOf = (l: StatementOrder[]) => l.reduce((s, o) => s + o.left, 0), listed = paying ? paying.orders.reduce((s, o) => s + payNow(paying.a, o), 0) : 0, blank = paying ? paying.orders.reduce((s, o) => s + (payNow(paying.a, o) >= o.left - 0.004 ? o.unknown : 0), 0) : 0;
+  const stays = paying ? Math.round((sumOf(paying.orders) - listed) * 100) / 100 : 0, okSum = listed > 0 && stays > -0.004;
   const askHow = paying && createPortal(
     <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-[18vh]" onClick={e => { if (e.target === e.currentTarget && !busy) setPaying(null); }}>
       <div role="dialog" aria-modal="true" aria-label="Как оплатили" className="w-full max-w-[340px] rounded-[26px] bg-white p-5 text-center shadow-[0_24px_64px_rgb(0_0_0_/_0.28)]">
         <p className="text-[17px] font-semibold tracking-tight text-zinc-900">Как оплатили?</p>
         <p className="mt-0.5 break-words text-[14px] text-zinc-500">{(paying.orders.length > 1 ? [nameOf(paying.a), orders(paying.orders.length), paying.orders.map(o => o.client || o.number).filter(Boolean).join(', ')] : [nameOf(paying.a), paying.orders[0].client, paying.orders[0].number && `Заказ ${paying.orders[0].number}`]).filter(Boolean).join(' · ')}</p>
-        <p className="mt-3 text-[30px] font-bold tabular-nums tracking-tight text-zinc-900">{money(sumOf(paying.orders))} <span className="text-[16px] font-medium text-zinc-500">{cur}</span></p>
-        {sumOf(paying.orders) - listed > 0.004 && <p className="mt-1 text-[14px] text-amber-700">{`Запрошено ${money(listed)}. Заказ будет отмечен оплаченным полностью`}</p>}
+        {paying.orders.length === 1 ? <label className="mt-3 flex items-center justify-center gap-2 rounded-2xl bg-black/[0.05] px-4 focus-within:ring-2 focus-within:ring-accent-600/40"><input value={paying.sum} disabled={busy} onChange={e => setPaying({ ...paying, sum: e.target.value })} inputMode="decimal" aria-label="Сколько оплатили" className="h-14 w-full min-w-0 bg-transparent text-center text-[28px] font-bold tabular-nums tracking-tight text-zinc-900 outline-none" /><span className="text-[16px] font-medium text-zinc-500">{cur}</span></label>
+          : <p className="mt-3 text-[30px] font-bold tabular-nums tracking-tight text-zinc-900">{money(listed)} <span className="text-[16px] font-medium text-zinc-500">{cur}</span></p>}
+        {stays > 0.004 && listed > 0 && <p className="mt-1.5 text-[14px] text-zinc-600">{`Останется оплатить ${money(stays)} из ${money(sumOf(paying.orders))}`}</p>}
+        {stays < -0.004 && <p role="alert" className="mt-1.5 text-[14px] text-red-600">{`Больше, чем осталось: ${money(sumOf(paying.orders))}`}</p>}
         {blank > 0 && <p className="mt-1 text-[14px] text-amber-700">Без цены закупки: {blank}. Тоже будет отмечено как оплаченное</p>}
         {receipts.ready === 'ok' && <><input ref={slipInput} type="file" accept={RECEIPT_TYPES} className="hidden" aria-label="Файл чека" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const no = receiptWrong(f); setWrong(no); setSlip(no ? null : f); }} />
           <button type="button" disabled={busy} onClick={() => (slip ? setSlip(null) : slipInput.current?.click())} aria-label={slip ? 'Убрать чек' : 'Приложить чек'} className={`mt-3 inline-flex h-9 max-w-full items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium transition ${slip ? 'bg-accent-50 text-accent-700' : 'bg-black/[0.05] text-zinc-600'}`}>{slip ? <><Check size={16} className="shrink-0" /><span className="min-w-0 truncate">{slip.name}</span><X size={15} className="shrink-0" /></> : <><Paperclip size={16} className="shrink-0" />Чек из банка, необязательно</>}</button></>}
-        <div className="mt-4 space-y-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy} onClick={() => paid(h.id)} className="h-12 w-full rounded-full bg-accent-600 text-[17px] font-medium text-white transition disabled:opacity-40">{h.label}</button>)}
+        <div className="mt-4 space-y-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy || !okSum} onClick={() => paid(h.id)} className="h-12 w-full rounded-full bg-accent-600 text-[17px] font-medium text-white transition disabled:opacity-40">{h.label}</button>)}
           <button type="button" disabled={busy} onClick={() => setPaying(null)} className="h-10 w-full text-[16px] text-accent-600">Отмена</button></div>
         {wrong && <p role="alert" className="mt-1 text-[14px] text-red-600">{wrong}</p>}
       </div>

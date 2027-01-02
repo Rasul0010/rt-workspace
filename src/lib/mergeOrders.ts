@@ -1,5 +1,5 @@
 import { supabase, type Proforma, type ProformaItem } from './supabase';
-import { parseExpenseLabels, serializeExpenseLabels, type OffersByLine } from './expenseLabels';
+import { joinSupParts, parseExpenseLabels, serializeExpenseLabels, type OffersByLine } from './expenseLabels';
 import { leadingNumber } from './orderGroup';
 
 // «Объединить заказы»: several orders of one client that are still «В процессе»
@@ -84,7 +84,7 @@ export async function mergeOrders(owner: string, ids: string[]): Promise<{ id: s
   const firstLabels = parseExpenseLabels(list[0].extra_delivery_label);
   const label = serializeExpenseLabels({
     cost: firstLabels.cost, delivery: firstLabels.delivery, zone: firstLabels.zone,
-    orderType: firstLabels.orderType ?? '', offers, paid: 0, payments: [],
+    orderType: firstLabels.orderType ?? '', offers, paid: 0, payments: [], supParts: joinSupParts(list.map(p => p.extra_delivery_label)),
   });
 
   const number = mergedNumber(list.map(p => p.number));

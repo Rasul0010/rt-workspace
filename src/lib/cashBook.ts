@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { othersOf, type Supplier } from './suppliers';
+import { supplierKey } from './supplierSums';
 
 // «Бухгалтер» and the account of the bookkeeper show one and the same cash: the table says whose it is, his account how much of it there is.
 // «На картах» is never his. What is sent to him in «Поставщики → Выплаты» is linked to its line in «Оплата поставщикам»;
@@ -12,6 +13,10 @@ export interface BookLine {
   /** the order and the supplier of a ticked pale line, see src/lib/askedMoney.ts; due_into: the line was there before the tick */ due?: string; due_into?: boolean; /** some of those who give have brought their part, the rest is still pale */ due_part?: boolean;
   /** it left with «Оплатил» of the order, so it comes back when the payment is cancelled; kept: who gives, put aside meanwhile */ settled?: boolean; kept?: unknown[];
   /** only in the hidden row of the pale lines: shown or taken away by hand, and the sum the owner wrote himself */ on?: boolean; want?: number;
+  /** the order is paid to the supplier: what is left of it here. Less than nothing: given out of other money; more: the cash stayed, the bank has paid. Who still owes is in debtors */ closed?: boolean;
+  /** in «Оплачено поставщикам», see settled() in askedMoney.ts: how and how much was paid, and the line before the payment */ how?: string; gave?: number; from?: BookLine;
+  /** only in the hidden row: paid to the supplier before the line was touched here, so it has nothing to do with this cash */ past?: number;
+  /** the order and the supplier of a payout of the bookkeeper: «Оплатил» must not take the same money again */ order?: string;
   /** the payout that waits at the bookkeeper for this line */ payout?: string;
   /** made from the payout, not by hand */ auto?: boolean;
   /** the payout that has already changed the cash through this line */ paid_by?: string;
@@ -23,7 +28,7 @@ export interface BookRow {
 }
 export interface BookPayout {
   id: string; sum: number; kind: 'out' | 'in' | 'own' | 'card' | 'note'; name: string; note: string; done_at: string | null; off_at: string | null; failed: string; book: '' | 'line' | 'done';
-  /** the order and every name of the supplier; empty for a payout without an order */ codes: string[]; names: string[];
+  /** the order and every name of the supplier; empty for a payout without an order */ codes: string[]; names: string[]; /** askedKey of the order and the supplier */ order?: string;
 }
 export interface BookChange { rows: BookRow[]; books: { id: string; book: BookPayout['book'] }[] }
 
@@ -76,7 +81,7 @@ export function planBook(rows: BookRow[], payouts: BookPayout[], now: { day: str
   const free = (p: BookPayout) => {
     let best: { r: BookRow; i: number; l: BookLine } | null = null, top = 0;
     for (const r of list.filter(isPay)) (r.merged_children ?? []).forEach((l, i) => {
-      if (l.payout || l.paid_by) return;
+      if (l.payout || l.paid_by || l.closed) return;
       const text = `${l.description} ${l.notes}`;
       if (!p.codes.some(c => hasCode(text, c))) return;
       const score = (hasName(text, p.names) ? 2 : 0) + (near(Math.max(l.sum_amount, l.should_be_amount), p.sum) ? 1 : 0);
@@ -90,7 +95,7 @@ export function planBook(rows: BookRow[], payouts: BookPayout[], now: { day: str
       const mine = (r.merged_children ?? []).filter(c => c.paid_by === p.id);
       if (!mine.length) continue;
       const was = isArchive(r) ? mine[0] : null;
-      if (was) { const { paid_at: _a, from_group: _g, from_month: _m, paid_by: _p, was: w, ...rest } = was; void _a; void _g; void _m; void _p; back = { ...rest, sum_amount: w?.sum ?? was.sum_amount, should_be_amount: w?.should ?? was.should_be_amount, ...(w?.auto ? { auto: true } : {}) }; }
+      if (was) { const { paid_at: _a, from_group: _g, from_month: _m, paid_by: _p, was: w, order: _o, ...rest } = was; void _o; void _a; void _g; void _m; void _p; back = { ...rest, sum_amount: w?.sum ?? was.sum_amount, should_be_amount: w?.should ?? was.should_be_amount, ...(w?.auto ? { auto: true } : {}) }; }
       set(r, (r.merged_children ?? []).filter(c => c.paid_by !== p.id));
     }
     if (back) add(pay(), p.off_at ? back : { ...back, payout: p.id });
@@ -117,7 +122,7 @@ export function planBook(rows: BookRow[], payouts: BookPayout[], now: { day: str
     const { payout: _p, auto, ...plain } = line, whole = Math.max(line.sum_amount, line.should_be_amount) < p.sum + 1;
     void _p;
     if (hit) set(group, (group.merged_children ?? []).flatMap((c, i) => (i !== hit.i ? [c] : whole ? [] : [{ ...plain, ...(auto ? { auto } : {}), sum_amount: cents(c.sum_amount - Math.min(Math.max(c.sum_amount, 0), p.sum)), should_be_amount: cents(Math.max(0, c.should_be_amount - p.sum)) }])));
-    add(archive(), { ...(whole ? plain : { description: line.description, notes: line.notes, must_give_amount: 0 }), sum_amount: p.sum, should_be_amount: p.sum, paid_at: now.day, from_group: group.merged_title || group.description, from_month: group.month, paid_by: p.id,
+    add(archive(), { ...(whole ? plain : { description: line.description, notes: line.notes, must_give_amount: 0 }), sum_amount: p.sum, should_be_amount: p.sum, paid_at: now.day, from_group: group.merged_title || group.description, from_month: group.month, paid_by: p.id, ...(p.order ? { order: p.order } : {}),
       was: whole ? { sum: line.sum_amount, should: line.should_be_amount, ...(auto ? { auto } : {}) } : { sum: Math.min(Math.max(line.sum_amount, 0), p.sum), should: p.sum, part: true } });
     even(p, before, -p.sum, { description: `${line.description} · из других денег`, notes: line.notes }, () => group);
   }
@@ -141,7 +146,7 @@ export function planBook(rows: BookRow[], payouts: BookPayout[], now: { day: str
   return { rows: list.filter(r => touched.has(r.id) && !(isCash(r) && !(r.merged_children ?? []).length && !rows.some(x => x.id === r.id))), books: [...books].map(([id, book]) => ({ id, book })) };
 }
 
-const COLS = 'id, sum, kind, name, note, done_at, off_at, failed, book, supplier, proformas (client_code, number)';
+const COLS = 'id, proforma_id, sum, kind, name, note, done_at, off_at, failed, book, supplier, proformas (client_code, number)';
 /** Open payouts, and those the table does not know yet. null: cash-book.sql is not run in the base. */
 async function loadPayouts(owner: string): Promise<BookPayout[] | null> {
   const { data, error } = await supabase.from('payouts').select(COLS).eq('owner', owner).or('and(off_at.is.null,done_at.is.null),and(off_at.is.null,book.neq.done),and(off_at.not.is.null,book.eq.done)').order('sent_at').limit(1000);
@@ -150,7 +155,7 @@ async function loadPayouts(owner: string): Promise<BookPayout[] | null> {
   if (refs.length) { const s = await supabase.from('suppliers').select('id, company, nick, kinds').in('id', refs); if (s.error) throw s.error; (s.data ?? []).forEach(x => saved.set(x.id as string, x as unknown as Supplier)); }
   return (data ?? []).map(p => {
     const o = p.proformas as unknown as { client_code: string | null; number: string | null } | null, s = p.supplier ? saved.get(p.supplier) : undefined;
-    return { id: p.id, sum: Number(p.sum), kind: p.kind, name: p.name ?? '', note: p.note ?? '', done_at: p.done_at, off_at: p.off_at, failed: p.failed ?? '', book: p.book, codes: [o?.client_code, o?.number].map(x => (x ?? '').trim()).filter(Boolean), names: s ? [s.nick, s.company, ...othersOf(s)].map(x => (x ?? '').trim()).filter(Boolean) : p.supplier ? [p.supplier] : [] } as BookPayout;
+    return { ...(p.proforma_id && p.supplier ? { order: `${p.proforma_id}|${s ? supplierKey(s.company, [s]) : p.supplier}` } : {}), id: p.id, sum: Number(p.sum), kind: p.kind, name: p.name ?? '', note: p.note ?? '', done_at: p.done_at, off_at: p.off_at, failed: p.failed ?? '', book: p.book, codes: [o?.client_code, o?.number].map(x => (x ?? '').trim()).filter(Boolean), names: s ? [s.nick, s.company, ...othersOf(s)].map(x => (x ?? '').trim()).filter(Boolean) : p.supplier ? [p.supplier] : [] } as BookPayout;
   });
 }
 export interface Synced { rows: BookRow[]; /** what waits at the bookkeeper now */ open: BookPayout[]; /** false: cash-book.sql is not run yet */ on: boolean }

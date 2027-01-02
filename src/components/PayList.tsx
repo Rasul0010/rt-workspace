@@ -5,12 +5,12 @@ import { PAID_HOW, type PaidHow } from '../lib/expenseLabels';
 import { money } from '../lib/supplierStatement';
 
 /** One supplier and his orders for which the payment is asked. */
-export interface ToPay { key: string; name: string; orders: { id: string; client: string; sum: number; /** all that is left of the order: the mark closes it whole */ left: number; /** goods without a price */ blank: number }[] }
+export interface ToPay { key: string; name: string; orders: { id: string; client: string; sum: number; /** all that is left of the order: what was not asked for stays */ left: number; /** goods without a price */ blank: number }[] }
 /** «Оплатил всем»: who got the money. Everyone is ticked, the one who has not come is taken off. */
 export default function PayAll({ list, currency, busy, wrong, onAll, onClose }: { list: ToPay[]; currency: string; busy: boolean; wrong: string; /** true: it is written */ onAll: (who: { key: string; orders: string[] }[], how: PaidHow) => Promise<boolean>; onClose: () => void }) {
   const [picked, setPicked] = useState(() => list.map(p => p.key));
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [busy, onClose]);
-  const sumOf = (p: ToPay) => p.orders.reduce((n, o) => n + o.sum, 0), on = (p: ToPay) => picked.includes(p.key), chosen = list.filter(on), less = chosen.filter(p => p.orders.some(o => o.left - o.sum > 0.004)), blank = chosen.reduce((n, p) => n + p.orders.reduce((s, o) => s + o.blank, 0), 0);
+  const sumOf = (p: ToPay) => p.orders.reduce((n, o) => n + o.sum, 0), on = (p: ToPay) => picked.includes(p.key), chosen = list.filter(on), less = chosen.filter(p => p.orders.some(o => o.left - o.sum > 0.004)), blank = chosen.reduce((n, p) => n + p.orders.reduce((s, o) => s + (o.left - o.sum > 0.004 ? 0 : o.blank), 0), 0);
   return createPortal(
       <div className="fixed inset-0 z-[165] flex items-start justify-center overflow-y-auto bg-black/30 p-4 sm:pt-[8vh]" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
         <div role="dialog" aria-modal="true" aria-label="Оплатил всем" className="w-full max-w-[480px] rounded-[26px] bg-white p-5 shadow-[0_24px_64px_rgb(0_0_0_/_0.28)]">
@@ -24,7 +24,7 @@ export default function PayAll({ list, currency, busy, wrong, onAll, onClose }: 
             ))}</div>
             <div className="flex items-baseline justify-between gap-3 border-t-2 border-zinc-900 pt-3"><p className="text-[16px] font-semibold text-zinc-900">{`Отмечено ${chosen.length} из ${list.length}`}</p><p className="text-[22px] font-bold tabular-nums tracking-tight text-zinc-900">{money(chosen.reduce((n, p) => n + sumOf(p), 0))} <span className="text-[14px] font-medium text-zinc-500">{currency}</span></p></div>
             <>
-              {less.length > 0 && <p className="mt-2 text-[14px] text-amber-700">{`Запрошено меньше суммы заказа: ${less.map(p => p.name).join(', ')}. Эти заказы будут отмечены оплаченными полностью`}</p>}
+              {less.length > 0 && <p className="mt-2 text-[14px] text-amber-700">{`Запрошено меньше суммы заказа: ${less.map(p => p.name).join(', ')}. Остальное останется неоплаченным`}</p>}
               {blank > 0 && <p className="mt-2 text-[14px] text-amber-700">Без цены закупки: {blank}. Тоже будет отмечено как оплаченное</p>}
               {wrong && <p role="alert" className="mt-2 text-[14px] text-red-600">{wrong}</p>}
               <div className="mt-4 flex gap-2">{PAID_HOW.map(h => <button key={h.id} type="button" disabled={busy || !chosen.length} onClick={() => void onAll(chosen.map(p => ({ key: p.key, orders: p.orders.map(o => o.id) })), h.id).then(ok => { if (ok) onClose(); })} className="h-12 min-w-0 flex-1 rounded-full bg-accent-600 px-2 text-[16px] font-medium text-white transition disabled:opacity-40">{h.label}</button>)}</div>
