@@ -11,7 +11,7 @@ import { othersOf, whoIs, type Named, type SupplierAccount } from './supplierSum
 /** Who gives the money for it, as in «Кто даст» of the table. */
 export interface Giver { amount: number; who: string; since?: string; due?: string; paid?: boolean }
 export type Notes = Record<string, { on?: boolean; want?: number; givers: Giver[] }>;
-export const notesOf = (rows: Pick<BookRow, 'merged_title' | 'merged_children'>[]): Notes => Object.fromEntries(rows.filter(isPaleRow).flatMap(r => r.merged_children ?? []).filter(l => l.due).map(l => [l.due!, { on: l.on, want: l.want, givers: (l.debtors ?? []) as Giver[] }]));
+export const notesOf = (rows: Pick<BookRow, 'merged_title' | 'merged_children'>[]): Notes => Object.fromEntries(rows.filter(isPaleRow).flatMap(r => r.merged_children ?? []).filter(l => l.due && !l.settled).map(l => [l.due!, { on: l.on, want: l.want, givers: (l.debtors ?? []) as Giver[] }]));
 
 export interface Pale { /** order|supplier */ id: string; /** the client and the number of the order */ code: string; name: string; /** still to come */ sum: number; /** the whole sum */ want: number; /** already counted */ got: number; givers: Giver[]; /** the line of the payout waits without money: the tick fills it */ into?: BookLine; /** something like it is already in «Оплачено поставщикам» */ paid: boolean }
 
@@ -63,7 +63,7 @@ const PLAIN = { sum_amount: 0, should_be_amount: 0, must_give_amount: 0 };
 const newPaleRow = (rows: BookRow[], now: ReturnType<typeof fresh>): BookRow => ({ ...newPayRow(rows, now), merged_title: PALE_TITLE, description: 'Ожидаем', position: -1 });
 /** The hidden row with this line changed. */
 function noted(rows: BookRow[], id: string, text: { code: string; name: string }, to: (l: BookLine) => BookLine): BookRow {
-  const r = rows.find(isPaleRow) ?? newPaleRow(rows, fresh()), l = r.merged_children ?? [], is = l.find(x => x.due === id) ?? { ...PLAIN, description: text.code, notes: text.name, due: id };
+  const r = rows.find(isPaleRow) ?? newPaleRow(rows, fresh()), l = r.merged_children ?? [], is = l.find(x => x.due === id && !x.settled) ?? { ...PLAIN, description: text.code, notes: text.name, due: id };
   return { ...r, merged_children: [...l.filter(x => x.due !== id), { ...to(is), ...PLAIN }] };
 }
 /** The sum, who gives it, shown or not. Touches nothing that is counted. */
@@ -125,20 +125,23 @@ export const dontCount = (owner: string, id: string, one?: number) => change(own
 const stateOf = (accounts: SupplierAccount[]) => { const paid = new Map<string, string>(), open = new Set<string>(); for (const a of accounts) for (const o of a.orders) { const id = askedKey(o.id, a.key); if (o.total > 0 && !(o.left > 0.004)) paid.set(id, o.paidOn); else if (o.left > 0.004 && !(o.paid > 0.004)) open.add(id); } return { paid, open }; };
 /** «Оплатил» is pressed (or the payment cancelled), and the table does not know it yet. null: nothing to do. */
 export function settled(rows: BookRow[], accounts: SupplierAccount[], now = fresh()): BookRow[] | null {
-  const { paid, open } = stateOf(accounts), list = rows.map(r => ({ ...r })), touched = new Set<BookRow>(), kept = new Map(rows.filter(isPaleRow).flatMap(r => r.merged_children ?? []).filter(l => l.due).map(l => [l.due!, l]));
+  const { paid, open } = stateOf(accounts), list = rows.map(r => ({ ...r })), touched = new Set<BookRow>();
   const lines = (r: BookRow, l: BookLine[]) => { r.merged_children = l; touched.add(r); }, place = (of: (r: BookRow) => boolean, make: () => BookRow) => { let r = list.find(of); if (!r) { r = make(); list.push(r); } return r; };
   const leaves = (l: BookLine) => !!l.due && !l.paid_by && !l.payout && paid.has(l.due), returns = (l: BookLine) => !!l.settled && !!l.due && open.has(l.due);
   const out = list.filter(isPay).flatMap(r => (r.merged_children ?? []).filter(leaves).map(l => ({ r, l }))), back = list.filter(isArchive).flatMap(r => (r.merged_children ?? []).filter(returns));
   for (const r of list) if (isPay(r) && r.merged_children?.some(leaves)) lines(r, r.merged_children.filter(l => !leaves(l))); else if (isArchive(r) && r.merged_children?.some(returns)) lines(r, r.merged_children.filter(l => !returns(l)));
-  if (out.length) { const a = place(isArchive, () => newArchiveRow(now)); lines(a, [...(a.merged_children ?? []), ...out.map(({ r, l }) => ({ ...l, paid_at: paid.get(l.due!) || now.at.slice(0, 10), from_group: r.merged_title || r.description, from_month: r.month, settled: true, ...(kept.has(l.due!) ? { kept: kept.get(l.due!) } : {}) }))]); }
+  if (out.length) { const a = place(isArchive, () => newArchiveRow(now)); lines(a, [...(a.merged_children ?? []), ...out.map(({ r, l }) => ({ ...l, paid_at: paid.get(l.due!) || now.at.slice(0, 10), from_group: r.merged_title || r.description, from_month: r.month, settled: true}))]); }
   if (back.length) {
-    const p = place(isPay, () => newPayRow(list, now)), notes = back.flatMap(l => (l.kept ? [l.kept] : []));
-    lines(p, [...(p.merged_children ?? []), ...back.map(({ paid_at: _a, from_group: _g, from_month: _m, settled: _s, kept: _k, ...l }) => { void _a; void _g; void _m; void _s; void _k; return l; })]);
-    if (notes.length) { const n = place(isPaleRow, () => newPaleRow(list, now)); lines(n, [...(n.merged_children ?? []).filter(l => !notes.some(x => x.due === l.due)), ...notes]); }
+    const p = place(isPay, () => newPayRow(list, now));
+    lines(p, [...(p.merged_children ?? []), ...back.map(({ paid_at: _a, from_group: _g, from_month: _m, settled: _s, ...l }) => { void _a; void _g; void _m; void _s; return l; })]);
   }
-  // Nobody has to be reminded of this money any more.
-  const waits = new Set(list.filter(isPay).flatMap(r => r.merged_children ?? []).map(l => l.due)), old = (l: BookLine) => !!l.due && paid.has(l.due) && !waits.has(l.due);
-  for (const r of list) if (isPaleRow(r) && r.merged_children?.some(old)) lines(r, r.merged_children.filter(l => !old(l)));
+  // Nobody has to be reminded of this money any more: who gives is put aside, where the reminders do not look, until the payment is cancelled.
+  const waits = new Set(list.filter(isPay).flatMap(r => r.merged_children ?? []).map(l => l.due)), old = (l: BookLine) => !!l.due && !l.settled && paid.has(l.due) && !waits.has(l.due);
+  for (const r of list) if (isPaleRow(r) && r.merged_children?.some(l => old(l) || returns(l))) lines(r, r.merged_children.map(l => {
+    if (returns(l)) { const { settled: _s, kept, ...x } = l; void _s; return { ...x, ...(kept?.length ? { debtors: kept } : {}) }; }
+    if (!old(l)) return l;
+    const { debtors, ...x } = l; return { ...x, settled: true, ...(debtors?.length ? { kept: debtors } : {}) };
+  }));
   return touched.size ? [...touched] : null;
 }
 /** Puts into the table what was paid in «Поставщики», or cancelled there. true: something was written. */
